@@ -1294,6 +1294,9 @@ bool GenericSurrogate::predictInto(const double* inputs,
       } else if (transform == OutputTransform::kSigmoid) {
         // Each exponential has a non-positive argument, including extreme
         // finite logits. Saturation at 0/1 is valid; arithmetic overflow is not.
+        // Trech.Methods.OutputLink: both branches equal the logistic function
+        // (stableSigmoid_eq), in (0, 1) over the reals, and decoding the trainer's
+        // logit encoding returns the label (sigmoid_logit_roundtrip).
         const double decay = std::exp(-std::abs(value));
         value = value >= 0.0 ? 1.0 / (1.0 + decay) : decay / (1.0 + decay);
       }

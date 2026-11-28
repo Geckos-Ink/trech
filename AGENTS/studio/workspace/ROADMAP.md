@@ -23,7 +23,7 @@ dated record below, and queue its residuals in the same change.
 - **P2** · R6 · Models dock: per-candidate search report, two-checkpoint metric diff, runs that used a checkpoint, summary rebuild on store change, `models: [...]` cursor check for inserted snippets. ([detail](#models-dock-2026-11-10))
 - **P2** · R6 · Spectra: re-inspect target choices after **Use trained run** and compare two runs' leaderboards side by side. ([detail](#spectrum-prediction-extension-2026-11-07))
 - **P3** · R6 · Code editor: mark the source line behind an unknown config key (engine reports config paths only). ([detail](#event-multiplicity-in-run-summary-2026-11-10))
-- **P3** · R4 · GPU timestamps and measured VRAM; streaming/out-of-core emits; convergence control beyond the event-deposit precision target (other tallies and model-error targets, which need engine error estimates for them). ([detail](#adaptive-precision-and-resources))
+- **P3** · R4 · GPU timestamps and measured VRAM; out-of-core playback frames (emits stream since 2026-11-28, but `build_playback`/material-frame playbacks still hold every frame) and worker-thread surface extraction; convergence control beyond the event-deposit precision target (other tallies and model-error targets, which need engine error estimates for them). ([detail](#adaptive-precision-and-resources))
 - **gated** · R6 · Native screenshots of the Models and Spectra docks (media gates). ([detail](#models-dock-2026-11-10))
 
 ## Test isolation fixed (2026-11-26)
@@ -47,8 +47,13 @@ dated record below, and queue its residuals in the same change.
   samples), representation metadata, engine stop reasons and limited-stage ladder badges.
 - [ ] Residual: GPU timestamps and measured available VRAM are unavailable; CPU submission timing
   and RAM-based defaults are scheduling estimates, not a measured GPU throughput or hard memory cap.
-- [ ] Residual: hook emits/particle frames still load in memory. Streaming/out-of-core loading and
-  worker-thread surface extraction are needed for very large runs; surface neck construction can
+- [x] (2026-11-28) Hook emits stream from disk: `EmitStore` indexes `trech_hook_emits.jsonl` and
+  parses payloads on demand, for files of 64 MB or more. Measured on a 459 MB glass-furnace run
+  (4,106 emits, 17 tags): open 0.59 s and 24 MB peak RSS against 4.08 s and 1.14 GB loaded
+  whole; identical headers, payloads and run summary. Studio pytest 403/403 both with the default
+  threshold and with streaming forced on every file.
+- [ ] Residual: particle frames built into playbacks still load in memory. Out-of-core playback
+  and worker-thread surface extraction are needed for very large runs; surface neck construction can
   still require quadratic temporary memory. Trajectory budget changes apply on reopening output.
 - [x] (2026-11-28) Automatic convergence control on the engine's own sampling error: the dock's
   **Statistical precision** control (percent, starting from the scenario's `run.precisionTarget`,

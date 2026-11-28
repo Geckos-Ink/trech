@@ -570,6 +570,15 @@ working allowance also controls preview trajectory loading and GPU cache lengths
 time is unmeasured and this is not a hard process-memory cap. Capture CLI overrides are fixed.
 See [adaptive precision](../docs/engine/adaptive_precision.md) for options and limits.
 
+**Large emit files stream from disk.** When a run's `trech_hook_emits.jsonl` is 64 MB or larger,
+Studio opens it out of core: one pass records each emit's position, hook, tag, event and step,
+and a payload is parsed only when a panel reads it (the last 256 stay cached). Panels that
+filter by tag first never load the payloads they skip. On a 459 MB glass-furnace run this opens
+in 0.6 s with a 24 MB peak, against 4.1 s and 1.1 GB when loaded whole, and the run summary is
+identical. Set `TRECH_STUDIO_STREAM_EMITS_BYTES` to change the threshold (0 streams every file).
+As before, emits appended after the output was opened appear when it is reopened. Playbacks
+built from the emits (fluid or material frames) still hold their frames in memory.
+
 
 Chemistry's **States & particles** tab lists computed orbital energies/occupations and particle
 counts; select an occupied or virtual state to inspect its recorded spatial probability. Nuclear

@@ -1253,6 +1253,73 @@ void setPoolPairs() {
                                 {loaded ? 1.0 : 0.0, noted ? 1.0 : 0.0}, {0.0, 1.0}, 0.0, 0.0));
 }
 
+void outputLinkPairs() {
+  // Trech.Methods.OutputLink on GenericSurrogate::predictInto: a v2 model whose two outputs are
+  // the input itself (unit weights, mean 0, std 1) through exp and sigmoid, swept over encoded
+  // values. Strict bounds are checked where doubles can hold them: exp is normal above -708
+  // and the sigmoid stays inside (0, 1) for |v| <= 36. The round trips use the trainer's own
+  // encodings (log y; log p - log1p(-p)).
+  const trech::test::TemporaryDirectory fixture;
+  const auto path = (fixture.path() / "links.json").string();
+  std::ofstream(path) << nlohmann::json{
+      {"model", "generic_surrogate_v2"}, {"input_features", {"v"}}, {"output_features", {"positive", "fraction"}},
+      {"output_mean", {0.0, 0.0}}, {"output_std", {1.0, 1.0}}, {"output_transforms", {"exp", "sigmoid"}},
+      {"network", {{"layers", {{{"weights", {{1.0}, {1.0}}}, {"bias", {0.0, 0.0}}, {"activation", "none"}}}}}}};
+  trech::ml::GenericSurrogate model;
+  if (!model.load(path)) throw std::runtime_error("Output-link model failed to load: " + model.note());
+  std::vector<double> positive, logistic, reference, inside, rises, y;
+  double previous = -1.0;
+  std::size_t saturated = 0, underflowed = 0, refused = 0;
+  for (int k = -8000; k <= 8000; ++k) {
+    const double v = k * 0.1;  // -800 .. 800
+    if (!model.predictVector({v}, &y)) {
+      // exp overflows above ~709.78: the engine refuses the whole prediction, never publishes inf.
+      if (v > 709.7) { ++refused; continue; }
+      throw std::runtime_error("Output-link prediction failed at " + std::to_string(v));
+    }
+    if (v >= -708.0) positive.push_back(y[0] > 0.0 ? 1.0 : 0.0);
+    else if (y[0] == 0.0) ++underflowed;
+    if (std::abs(v) <= 700.0) {
+      logistic.push_back(y[1]);
+      reference.push_back(1.0 / (1.0 + std::exp(-v)));
+    }
+    if (std::abs(v) <= 36.0) inside.push_back(y[1] > 0.0 && y[1] < 1.0 ? 1.0 : 0.0);
+    else if (y[1] == 0.0 || y[1] == 1.0) ++saturated;
+    rises.push_back(y[1] >= previous ? 1.0 : 0.0);
+    previous = y[1];
+  }
+  expect(formal::checkAgreement("model.exp_output_positive", "Trech.Methods.OutputLink.exp_output_pos", positive,
+                                std::vector<double>(positive.size(), 1.0), 0.0, 0.0));
+  expect(formal::checkAgreement("model.sigmoid_logistic", "Trech.Methods.OutputLink.stableSigmoid_eq", logistic,
+                                reference, 1e-300, 4e-16));
+  expect(formal::checkAgreement("model.sigmoid_open_interval", "Trech.Methods.OutputLink.stableSigmoid_mem", inside,
+                                std::vector<double>(inside.size(), 1.0), 0.0, 0.0));
+  expect(formal::checkAgreement("model.sigmoid_monotone", "Trech.Methods.OutputLink.stableSigmoid_strictMono", rises,
+                                std::vector<double>(rises.size(), 1.0), 0.0, 0.0));
+  // Round trips through the trainer's encodings.
+  std::vector<double> decoded, labels;
+  for (int k = 1; k < 2000; ++k) {
+    const double p = std::pow(10.0, -12.0 + 12.0 * k / 2000.0) * (k % 2 ? 1.0 : 0.5);
+    for (double label : {p, 1.0 - p}) {
+      if (!(label > 0.0 && label < 1.0)) continue;
+      if (!model.predictVector({std::log(label) - std::log1p(-label)}, &y)) throw std::runtime_error("logit decode failed");
+      decoded.push_back(y[1]); labels.push_back(label);
+    }
+    const double positiveLabel = std::pow(10.0, -300.0 + 600.0 * k / 2000.0);
+    if (!model.predictVector({std::log(positiveLabel)}, &y)) throw std::runtime_error("log decode failed");
+    decoded.push_back(y[0]); labels.push_back(positiveLabel);
+  }
+  expect(formal::checkAgreement("model.link_roundtrip", "Trech.Methods.OutputLink.sigmoid_logit_roundtrip", decoded,
+                                labels, 1e-16, 1e-12));
+  std::printf("%-40s %zu exp underflows to 0 below -708, %zu overflows refused above 709.7, %zu sigmoid "
+              "saturations beyond |v| = 36\n",
+              "model.output_link_float_limits", underflowed, refused, saturated);
+  if (refused == 0) {
+    std::printf("model.exp_overflow_refused FAIL (an overflowing exp output was published)\n");
+    ++failures;
+  }
+}
+
 void absentSlotPairs() {
   // Trech.Methods.AbsentSlot on GenericSurrogate::coverageVector: every slot of the committed
   // lift fixtures filled the way GroupHierarchy::run fills an absent slot (present = 0, every
@@ -2039,6 +2106,7 @@ int main(int argc, char** argv) {
     domainPairs();
     setPoolPairs();
     absentSlotPairs();
+    outputLinkPairs();
     groupPairs();
     liftLineagePairs();
     leastSquaresPairs();

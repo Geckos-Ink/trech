@@ -362,6 +362,27 @@
       "conformance": {"test": "tests/test_formal_laws.cpp", "checks": ["set.absent_fill_in_domain", "set.absent_mask_needs_trained_absence", "set.absent_fill_not_starved"]}
     },
     {
+      "id": "model.output_link",
+      "role": "method_property",
+      "statement": "A learned model's exp output is positive; its overflow-safe sigmoid (1/(1+d) for v >= 0, d/(1+d) otherwise, d = exp(-|v|)) equals the logistic function, lies in (0, 1), increases with the encoded value and evaluates only exp of a non-positive argument; decoding the trainer's encodings (log y, log p - log1p(-p)) returns the label.",
+      "lean": {
+        "file": "formal/Trech/Methods/OutputLink.lean",
+        "declarations": [
+          "Trech.Methods.OutputLink.exp_output_pos",
+          "Trech.Methods.OutputLink.decay_le_one",
+          "Trech.Methods.OutputLink.stableSigmoid_eq",
+          "Trech.Methods.OutputLink.stableSigmoid_mem",
+          "Trech.Methods.OutputLink.stableSigmoid_strictMono",
+          "Trech.Methods.OutputLink.exp_log_roundtrip",
+          "Trech.Methods.OutputLink.sigmoid_logit_roundtrip"
+        ]
+      },
+      "classic": [
+        {"path": "src/ml/GenericSurrogate.cpp", "cites": "Trech.Methods.OutputLink"}
+      ],
+      "conformance": {"test": "tests/test_formal_laws.cpp", "checks": ["model.exp_output_positive", "model.sigmoid_logistic", "model.sigmoid_open_interval", "model.sigmoid_monotone", "model.link_roundtrip"]}
+    },
+    {
       "id": "group.assembly_conserves",
       "role": "method_property",
       "statement": "One lifting level puts every element in exactly one group; the group weights add up to the population's total weight, and when no group weighs zero the groups' weighted first moment (weight times centroid) equals the elements', so total weight and centre of weight are the same at every level.",

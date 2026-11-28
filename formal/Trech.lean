@@ -19,3 +19,4 @@ public import Trech.Methods.Cascade
 public import Trech.Methods.Coverage
 public import Trech.Methods.Domain
 public import Trech.Methods.AbsentSlot
+public import Trech.Methods.OutputLink

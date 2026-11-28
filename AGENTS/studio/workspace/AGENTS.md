@@ -176,6 +176,15 @@ per-output error; `stage_summaries` is the flat form tests assert on),
   labelled binomial standard error and percentages). The Emits panel filters
   `trech_hook_emits.jsonl` by tag, pretty-prints payloads with disclosed display truncation, and
   jumps a played frame tag onto the timeline cursor.
+- **Out-of-core emits (2026-11-28).** `engine/outputs.py` `EmitStore` (a read-only sequence of
+  `StreamedHookEmit`, same attributes as `HookEmit`) indexes `trech_hook_emits.jsonl` by byte
+  offset and header, reading the engine's sorted-key line layout from both ends (any other
+  layout falls back to a full parse of that line) and parsing payloads on demand behind a
+  256-entry LRU and a lock. `load_run_result` streams files of at least
+  `STREAM_EMITS_BYTES` (64 MB; env `TRECH_STUDIO_STREAM_EMITS_BYTES`), or as forced by
+  `stream_emits=`; `RunResult.emits_streamed` and the summary's `emits_streamed` report it.
+  Every consumer only reads, so none changed; the whole Studio suite passes with streaming
+  forced on every file. Tests: `studio/tests/test_emit_store.py`.
 - **Event deposit distribution in Run summary (2026-11-09).** When a run's scores carry
   `system_event_edep_zero_fraction`, [`run_summary.py`](../../../studio/trech_studio/run_summary.py) adds a
   section that reads mean ± engine stderr, stddev, min/max, zero-deposit fraction and (only when

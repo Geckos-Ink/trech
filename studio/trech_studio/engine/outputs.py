@@ -15,9 +15,14 @@ Files consumed:
 from __future__ import annotations
 
 import json
+import os
+import re
+import threading
+from collections import OrderedDict
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Dict, Iterator, List, Optional
+from typing import Any, Dict, Iterator, List, Optional, Union
 
 
 # --- filenames (single source of truth) ------------------------------------------------
@@ -70,6 +75,157 @@ class HookEmit:
             step_index=int(raw.get("step_index", -1)),
             payload=raw.get("payload"),
         )
+
+
+class StreamedHookEmit:
+    """A hook emit whose payload stays on disk until read (see :class:`EmitStore`).
+
+    It has the same attributes as :class:`HookEmit`. ``payload`` parses the record's line each
+    time it is not in the store's cache, so a consumer that filters by ``tag`` first never
+    loads the payloads it skips. Payloads are read-only: a change to one is not kept.
+    """
+
+    __slots__ = ("hook", "tag", "event_id", "step_index", "_store", "_index")
+
+    def __init__(self, store: "EmitStore", index: int, hook: str, tag: str, event_id: int,
+                 step_index: int):
+        self._store, self._index = store, index
+        self.hook, self.tag, self.event_id, self.step_index = hook, tag, event_id, step_index
+
+    @property
+    def payload(self) -> Any:
+        return self._store.payload(self._index)
+
+    def __repr__(self) -> str:
+        return (f"StreamedHookEmit(hook={self.hook!r}, tag={self.tag!r}, event_id={self.event_id}, "
+                f"step_index={self.step_index})")
+
+
+# The engine writes each emit as one line of a JSON object with sorted keys (nlohmann::json):
+# {"event_id":N,"hook":"...","payload":...,"step_index":N,"tag":"..."}. The index reads the
+# header fields from the line's two ends without parsing the payload; any other layout falls
+# back to a full parse of that line.
+_JSON_STRING = rb'"(?:[^"\\]|\\.)*"'
+_HEAD = re.compile(rb'^\{"event_id":(-?\d+),"hook":(' + _JSON_STRING + rb'),"payload":')
+_TAIL = re.compile(rb',"step_index":(-?\d+),"tag":(' + _JSON_STRING + rb')\}\s*$')
+
+# Emit files at least this large are streamed instead of loaded whole
+# (environment TRECH_STUDIO_STREAM_EMITS_BYTES overrides; 0 streams every file).
+STREAM_EMITS_BYTES = 64 * 1024 * 1024
+
+
+def stream_emits_threshold() -> int:
+    value = os.environ.get("TRECH_STUDIO_STREAM_EMITS_BYTES")
+    try:
+        return max(0, int(value)) if value is not None else STREAM_EMITS_BYTES
+    except ValueError:
+        return STREAM_EMITS_BYTES
+
+
+class EmitStore(Sequence):
+    """Out-of-core view of ``trech_hook_emits.jsonl``: a read-only sequence of emits.
+
+    Opening it makes one pass over the file and keeps, per record, its byte offset and its
+    header (hook, tag, event and step), not its payload. Payloads are parsed on demand and the
+    last ``cache_size`` are kept. Records match the in-memory loader: blank, ``#`` and
+    unparseable lines are skipped, and a line appended after opening is not seen (reopen the
+    output, as before). Safe to read from several threads.
+    """
+
+    def __init__(self, path: Union[str, Path], cache_size: int = 256):
+        self.path = Path(path)
+        self.cache_size = max(1, int(cache_size))
+        self._offsets: List[int] = []
+        self._headers: List[tuple] = []
+        self._cache: "OrderedDict[int, Any]" = OrderedDict()
+        self._lock = threading.Lock()
+        self._handle = None
+        self.payload_reads = 0  # lines parsed for a payload (cache misses), for diagnostics
+        self.bytes = self.path.stat().st_size if self.path.is_file() else 0
+        if self.path.is_file():
+            self._index()
+
+    def _index(self) -> None:
+        with self.path.open("rb") as fh:
+            offset = 0
+            for line in fh:
+                start, offset = offset, offset + len(line)
+                stripped = line.strip()
+                if not stripped or stripped.startswith(b"#"):
+                    continue
+                head, tail = _HEAD.match(stripped), _TAIL.search(stripped)
+                if head and tail:
+                    try:
+                        hook, tag = json.loads(head.group(2)), json.loads(tail.group(2))
+                    except ValueError:
+                        continue
+                    header = (hook, tag, int(head.group(1)), int(tail.group(1)))
+                else:
+                    try:
+                        obj = json.loads(stripped)
+                    except ValueError:
+                        continue
+                    if not isinstance(obj, dict):
+                        continue
+                    e = HookEmit.from_raw(obj)
+                    header = (e.hook, e.tag, e.event_id, e.step_index)
+                self._offsets.append(start)
+                self._headers.append(header)
+
+    def __len__(self) -> int:
+        return len(self._offsets)
+
+    def _emit(self, i: int) -> StreamedHookEmit:
+        hook, tag, event_id, step_index = self._headers[i]
+        return StreamedHookEmit(self, i, hook, tag, event_id, step_index)
+
+    def __getitem__(self, i):
+        if isinstance(i, slice):
+            return [self._emit(k) for k in range(*i.indices(len(self)))]
+        n = len(self)
+        if i < 0:
+            i += n
+        if not 0 <= i < n:
+            raise IndexError("emit index out of range")
+        return self._emit(i)
+
+    def __iter__(self) -> Iterator[StreamedHookEmit]:
+        for i in range(len(self)):
+            yield self._emit(i)
+
+    def tags(self) -> List[str]:
+        seen: Dict[str, None] = {}
+        for header in self._headers:
+            seen.setdefault(header[1], None)
+        return list(seen.keys())
+
+    def payload(self, i: int) -> Any:
+        with self._lock:
+            if i in self._cache:
+                self._cache.move_to_end(i)
+                return self._cache[i]
+            if self._handle is None:
+                self._handle = self.path.open("rb")
+            self._handle.seek(self._offsets[i])
+            raw = json.loads(self._handle.readline())
+            self.payload_reads += 1
+            value = raw.get("payload") if isinstance(raw, dict) else None
+            self._cache[i] = value
+            if len(self._cache) > self.cache_size:
+                self._cache.popitem(last=False)
+            return value
+
+    def close(self) -> None:
+        with self._lock:
+            if self._handle is not None:
+                self._handle.close()
+                self._handle = None
+
+    def __del__(self):  # pragma: no cover - interpreter shutdown order varies
+        try:
+            self.close()
+        except Exception:
+            pass
 
 
 @dataclass
@@ -136,7 +292,8 @@ class RunResult:
     output_dir: Path
     provenance: List[Dict[str, Any]] = field(default_factory=list)
     scores: List[Dict[str, Any]] = field(default_factory=list)
-    emits: List[HookEmit] = field(default_factory=list)
+    # A list of HookEmit, or an EmitStore (a read-only sequence) for a large emit file.
+    emits: Sequence = field(default_factory=list)
     viz_scene_path: Optional[Path] = None
     trajectories_path: Optional[Path] = None
 
@@ -208,9 +365,17 @@ class RunResult:
             "primaries_uncollided_fraction": scores.get("primaries_uncollided_fraction"),
             "analytic_checks_within_tolerance": scores.get("analytic_checks_within_tolerance"),
             "hook_emit_count": scores.get("hook_emit_count", prov.get("hook_emit_count")),
+            "emits_streamed": self.emits_streamed,
         }
 
+    @property
+    def emits_streamed(self) -> bool:
+        """True when the emits are read from disk on demand (an :class:`EmitStore`)."""
+        return isinstance(self.emits, EmitStore)
+
     def emit_tags(self) -> List[str]:
+        if isinstance(self.emits, EmitStore):
+            return self.emits.tags()
         seen: Dict[str, None] = {}
         for e in self.emits:
             seen.setdefault(e.tag, None)
@@ -220,13 +385,23 @@ class RunResult:
         return [e for e in self.emits if e.tag == tag]
 
 
-def load_run_result(output_dir: Path) -> RunResult:
-    """Parse an output directory. Missing files are tolerated (partial runs still view)."""
+def load_run_result(output_dir: Path, stream_emits: Optional[bool] = None) -> RunResult:
+    """Parse an output directory. Missing files are tolerated (partial runs still view).
+
+    ``stream_emits`` None streams the hook emits when the file is at least
+    :func:`stream_emits_threshold` bytes; True or False forces either way.
+    """
     output_dir = Path(output_dir)
     result = RunResult(output_dir=output_dir)
     result.provenance = list(_iter_jsonl(output_dir / PROVENANCE_FILE))
     result.scores = list(_iter_jsonl(output_dir / SCORES_FILE))
-    result.emits = [HookEmit.from_raw(r) for r in _iter_jsonl(output_dir / EMITS_FILE)]
+    emits_path = output_dir / EMITS_FILE
+    if stream_emits is None:
+        stream_emits = emits_path.is_file() and emits_path.stat().st_size >= stream_emits_threshold()
+    if stream_emits and emits_path.is_file():
+        result.emits = EmitStore(emits_path)
+    else:
+        result.emits = [HookEmit.from_raw(r) for r in _iter_jsonl(emits_path)]
 
     viz_scene = output_dir / VIZ_SCENE_FILE
     if viz_scene.is_file():
