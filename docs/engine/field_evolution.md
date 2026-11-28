@@ -45,7 +45,8 @@ flowchart LR
 | Candidate | How it proposes the next field |
 | --- | --- |
 | `persistence` | Carries the previous state forward as a baseline. |
-| `lattice_conductive` | Uses a D3Q7 scalar lattice for diffusion and exchanges. |
+| `lattice_conductive` | Uses a D3Q7 scalar lattice for diffusion and exchanges, with zero-flux walls. |
+| `lattice_dirichlet` | The same lattice with the declared `boundary.walls` held at their values. It is a candidate only when walls are declared. |
 | `lattice_convective` | Couples D3Q19 flow and D3Q7 scalar transport with buoyancy. |
 | `learned_operator` | Learns cell increments from earlier transitions. It can abstain when a cell's context is outside its support. |
 

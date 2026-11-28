@@ -1253,6 +1253,71 @@ void setPoolPairs() {
                                 {loaded ? 1.0 : 0.0, noted ? 1.0 : 0.0}, {0.0, 1.0}, 0.0, 0.0));
 }
 
+void absentSlotPairs() {
+  // Trech.Methods.AbsentSlot on GenericSurrogate::coverageVector: every slot of the committed
+  // lift fixtures filled the way GroupHierarchy::run fills an absent slot (present = 0, every
+  // other member feature its input mean, context at its mean). A mean-filled feature is never
+  // named out of domain; a slot training saw absent (its trained mask minimum is 0) has neither
+  // its mask named nor a starved feature. Where training never saw the slot absent the mask may
+  // be named (the radius is symmetric, so it need not be) and a mean fill may be starved.
+  const std::string dir = std::string(TRECH_SOURCE_DIR) + "/tests/fixtures/ml_group_hierarchy/";
+  std::vector<double> meanFillNamed, seenMaskNamed, seenStarved;
+  std::size_t masks = 0, unseenSlots = 0, unseenMaskNamed = 0, unseenStarved = 0;
+  for (const std::string name : {"cell", "block", "system"}) {
+    const auto spec = nlohmann::json::parse(std::ifstream(dir + name + ".json"));
+    trech::ml::GenericSurrogate model;
+    if (!model.load(dir + name + ".json")) throw std::runtime_error("Lift fixture failed to load: " + name);
+    const std::size_t E = spec["network"]["elements"], F = spec["network"]["element_features"];
+    const std::size_t mask = spec["network"]["mask_feature"];
+    const auto names = spec["input_features"].get<std::vector<std::string>>();
+    const auto mean = spec["input_mean"].get<std::vector<double>>();
+    const auto lo = spec["input_domain"]["input_min"].get<std::vector<double>>();
+    std::vector<double> row = mean;
+    for (std::size_t s = 0; s < E; ++s) row[s * F + mask] = 0.0;
+    const auto cov = model.coverageVector(row);
+    const std::set<std::string> out(cov.outOfDomainInputs.begin(), cov.outOfDomainInputs.end());
+    const std::set<std::string> starved(cov.starvedInputs.begin(), cov.starvedInputs.end());
+    for (std::size_t s = 0; s < E; ++s) {
+      const bool trainedAbsent = lo[s * F + mask] <= 0.0;
+      for (std::size_t f = 0; f < F; ++f) {
+        const auto& n = names[s * F + f];
+        if (f == mask) {
+          ++masks;
+          if (trainedAbsent) {
+            seenMaskNamed.push_back(out.count(n) ? 1.0 : 0.0);
+          } else if (out.count(n)) {
+            ++unseenMaskNamed;
+          }
+        } else {
+          meanFillNamed.push_back(out.count(n) ? 1.0 : 0.0);
+        }
+        if (trainedAbsent) {
+          seenStarved.push_back(starved.count(n) ? 1.0 : 0.0);
+        } else if (starved.count(n)) {
+          ++unseenStarved;
+        }
+      }
+      if (!trainedAbsent) ++unseenSlots;
+    }
+  }
+  expect(formal::checkAgreement("set.absent_fill_in_domain", "Trech.Methods.AbsentSlot.fill_mean_in_domain",
+                                meanFillNamed, std::vector<double>(meanFillNamed.size(), 0.0), 0.0, 0.0));
+  expect(formal::checkAgreement("set.absent_mask_needs_trained_absence",
+                                "Trech.Methods.AbsentSlot.fill_seen_in_domain", seenMaskNamed,
+                                std::vector<double>(seenMaskNamed.size(), 0.0), 0.0, 0.0));
+  expect(formal::checkAgreement("set.absent_fill_not_starved", "Trech.Methods.AbsentSlot.fill_seen_not_starved",
+                                seenStarved, std::vector<double>(seenStarved.size(), 0.0), 0.0, 0.0));
+  // The counterexamples must occur on the fixtures, or the checks above prove nothing about them.
+  std::printf("%-40s %zu mean-filled features, %zu masks; %zu slots never trained absent: %zu masks "
+              "out of domain, %zu features starved\n",
+              "set.absent_slot_counts", meanFillNamed.size(), masks, unseenSlots, unseenMaskNamed,
+              unseenStarved);
+  if (unseenMaskNamed < 1 || unseenStarved < 1) {
+    std::printf("set.absent_slot_counterexamples FAIL (expected an untrained mask and a starved mean fill)\n");
+    ++failures;
+  }
+}
+
 void groupPairs() {
   // Trech.Methods.Group on GroupHierarchy::run: the committed three-level lift fixtures (cell,
   // block and system models) with unequal member weights, and an explicit first level. At each
@@ -1973,6 +2038,7 @@ int main(int argc, char** argv) {
     coveragePairs();
     domainPairs();
     setPoolPairs();
+    absentSlotPairs();
     groupPairs();
     liftLineagePairs();
     leastSquaresPairs();

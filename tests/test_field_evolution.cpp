@@ -11,6 +11,9 @@
 //     on its own regime it beats learning from scratch and learns nothing; on a held-out
 //     exchange regime it falls back to the prior where its evidence never reached and stays
 //     near the oracle.
+//  6. declared Dirichlet walls: lattice_dirichlet, excluded where no wall is declared, holds
+//     the declared faces at their values and emerges against the exact series solution of
+//     conduction between two held walls, where the zero-flux lattice cannot follow.
 #include "trech/ml/FieldEvolution.hpp"
 #include "trech/ml/MethodArbiter.hpp"
 
@@ -174,9 +177,81 @@ nlohmann::json runRegime(double rate, double target, const nlohmann::json* warm,
   return evolution.summary();
 }
 
+// 6. Conduction between two held walls: T(z, 0) = 0, T(0, t) = 1, T(L, t) = 0. The exact
+// solution is 1 - z/L + sum_n b_n sin(n pi z / L) exp(-kappa (n pi / L)^2 t), b_n = -2 / (n pi);
+// the reference is its exact average over each field cell.
+nlohmann::json runWalls(bool declareWalls) {
+  const int cells = 8;
+  const double L = 0.12, slab = L / cells, kappa = 1e-5, pi = 3.14159265358979323846;
+  std::vector<std::array<double, 3>> lo, hi;
+  for (int c = 0; c < cells; ++c) { lo.push_back({0, 0, c * slab * 1e3}); hi.push_back({30, 30, (c + 1) * slab * 1e3}); }
+  trech::ml::FieldRegion region;
+  region.shape = "box"; region.sizeMm = {30, 30, L * 1e3};
+  if (declareWalls) region.walls = {{"z-", 1.0}, {"z+", 0.0}};
+  trech::ml::FieldProperties props;
+  props.diffusivityM2S = kappa;  // no viscosity: no flow method
+  trech::ml::FieldEvolutionOptions opt;
+  opt.cellMm = 5; opt.minElements = 16; opt.seed = 7;
+  FieldEvolution evolution(region, lo, hi, props, std::vector<double>(cells, 0.0), opt);
+  auto exact = [&](double t) {
+    std::vector<double> out(cells);
+    for (int c = 0; c < cells; ++c) {
+      const double a = c * slab, b = (c + 1) * slab;
+      double v = 1.0 - 0.5 * (a + b) / L;  // cell mean of the linear part
+      for (int n = 1; n <= 400; ++n) {
+        const double k = n * pi / L;
+        v += -2.0 / (n * pi) * (std::cos(k * a) - std::cos(k * b)) / (k * slab) * std::exp(-kappa * k * k * t);
+      }
+      out[static_cast<std::size_t>(c)] = v;
+    }
+    return out;
+  };
+  for (int frame = 0; frame <= 60; ++frame) {
+    trech::ml::FieldEvolutionInput in;
+    in.timeS = 4.0 * frame;
+    in.reference = frame ? exact(in.timeS) : std::vector<double>(cells, 0.0);
+    evolution.step(in);
+  }
+  return evolution.summary();
+}
+
+void dirichletWalls() {
+  const auto walled = runWalls(true), open = runWalls(false);
+  print("held walls", walled);
+  check(!open.at("methods").at("lattice_dirichlet").value("available", true) &&
+            open.at("methods").at("lattice_dirichlet").at("reason") == "no Dirichlet walls declared",
+        "lattice_dirichlet was a candidate without declared walls");
+  check(walled.at("methods").at("lattice_dirichlet").value("available", false), "lattice_dirichlet was not built for declared walls");
+  const double dirichlet = rmse(walled, "lattice_dirichlet"), conductive = rmse(walled, "lattice_conductive");
+  std::printf("held walls: lattice_dirichlet rmse %.5f, lattice_conductive %.5f, persistence %.5f, arbitrated %.5f\n",
+              dirichlet, conductive, rmse(walled, "persistence"), walled.at("arbitrated_rmse").get<double>());
+  check(dirichlet < 0.25 * conductive, "held walls: the Dirichlet lattice did not beat the zero-flux lattice by 4x");
+  check(dirichlet < 0.25 * rmse(walled, "persistence"), "held walls: the Dirichlet lattice did not beat persistence by 4x");
+  check(share(walled, "lattice_dirichlet") > 0.5, "held walls: the Dirichlet lattice did not emerge as the main choice");
+  // The whole-run arbitrated figure carries the blind first informative call; after it the
+  // choice follows the evidence and the arbitrated field tracks the Dirichlet lattice.
+  for (std::size_t w = 1; w < 3; ++w) {
+    const auto& p = walled.at("phases").at(w);
+    check(p.at("arbitrated_rmse").get<double>() <= 1.5 * p.at("methods").at("lattice_dirichlet").at("rmse").get<double>(),
+          "held walls: a later window's arbitration did not follow the Dirichlet lattice");
+  }
+  const auto& info = walled.at("methods").at("lattice_dirichlet").at("lattice").at("dirichlet_walls");
+  check(info.at("z-") == 1.0 && info.at("z+") == 0.0, "held walls: the summary does not record the declared walls");
+  bool refused = false;
+  try {
+    trech::ml::FieldRegion region;
+    region.shape = "box"; region.sizeMm = {1, 1, 1}; region.walls = {{"side", 1.0}};
+    FieldEvolution bad(region, {{0, 0, 0}}, {{1, 1, 1}}, trech::ml::FieldProperties{}, {0.0}, trech::ml::FieldEvolutionOptions{});
+  } catch (const std::invalid_argument&) {
+    refused = true;
+  }
+  check(refused, "a cylinder face on a box wall was accepted");
+}
+
 int main() {
   try {
     arbiterDomains();
+    dirichletWalls();
 
     // 2. Evidence decides among the built-in methods. Whole-run figures include the first
     //    informative call, which no method can be chosen for by evidence; the later windows

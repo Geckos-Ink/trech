@@ -341,6 +341,27 @@
       "conformance": {"test": "tests/test_formal_laws.cpp", "checks": ["set.permutation_invariance", "set.absent_element_ignored", "set.shared_slot_standardisation"]}
     },
     {
+      "id": "set.absent_slot_coverage",
+      "role": "method_property",
+      "statement": "A ctx.lift absent slot (mask 0, every other member feature filled with its input mean) standardises those features to exactly zero, so they are never out of domain; a fill value the training rows contain is within the trained radius and lands in a populated occupancy bin. The mask fill 0 is not its mean, so where training never saw a slot absent that slot's mask can be out of domain, and a mean fill need not be a training value.",
+      "lean": {
+        "file": "formal/Trech/Methods/AbsentSlot.lean",
+        "declarations": [
+          "Trech.Methods.AbsentSlot.fill_mean_zero",
+          "Trech.Methods.AbsentSlot.radius_nonneg",
+          "Trech.Methods.AbsentSlot.fill_mean_in_domain",
+          "Trech.Methods.AbsentSlot.fill_seen_in_domain",
+          "Trech.Methods.AbsentSlot.fill_seen_not_starved",
+          "Trech.Methods.AbsentSlot.mask_unseen_out_of_domain",
+          "Trech.Methods.AbsentSlot.mean_not_training_value"
+        ]
+      },
+      "classic": [
+        {"path": "src/ml/GroupHierarchy.cpp", "cites": "Trech.Methods.AbsentSlot"}
+      ],
+      "conformance": {"test": "tests/test_formal_laws.cpp", "checks": ["set.absent_fill_in_domain", "set.absent_mask_needs_trained_absence", "set.absent_fill_not_starved"]}
+    },
+    {
       "id": "group.assembly_conserves",
       "role": "method_property",
       "statement": "One lifting level puts every element in exactly one group; the group weights add up to the population's total weight, and when no group weighs zero the groups' weighted first moment (weight times centroid) equals the elements', so total weight and centre of weight are the same at every level.",

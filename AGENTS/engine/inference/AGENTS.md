@@ -116,7 +116,13 @@ trainer tested on synthetic data only; one scenario (`particle_observer_cascade`
 - **Member inputs:** level-below features by name, or engine-synthesized `present`, `weight` and
   `rel_x/y/z` = (member − centroid) / length. The length is the call's `length`, else the lattice
   edge, else the model's carried `group_lift.length`. Absent slots are filled with the model's
-  input means (`present = 0`), so they standardize to zero and never trip coverage.
+  input means (`present = 0`). The filled features standardize to exactly zero and are never out
+  of domain; the mask fill 0 is in domain, and no filled value starved, wherever training saw that
+  slot absent (the lift trainer fills the same way). A slot training never saw absent can trip
+  the mask: the `block.json` fixture's slots 0–1 (every trained block had two or more cells), so a
+  one-cell block reads out of domain
+  ([`Trech.Methods.AbsentSlot`](../../../docs/engine/formal_laws.md), 2026-11-28; the claim
+  "never trips coverage" was wrong).
 - **Order is fixed:** cells by (ix, iy, iz), explicit ids ascending, members ascending; centroids
   accumulate in that order. The TU is compiled `-ffp-contract=off` like `GenericSurrogate`
   because `trech_torch/hierarchy.py` replays the same sums.

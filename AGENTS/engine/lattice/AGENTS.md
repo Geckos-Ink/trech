@@ -23,7 +23,9 @@ statistics favour it.
 1. **Engine-owned methods in a registry.** Field methods implement `FieldMethod` in
    [`FieldMethods.hpp`](../../../include/trech/ml/FieldMethods.hpp) and are registered in
    `fieldMethodRegistry()`. Built-ins:
-   - `lattice_convective` and `lattice_conductive`, from
+   - `lattice_convective`, `lattice_conductive` and `lattice_dirichlet` (conduction with the
+     declared `boundary.walls` held by anti-bounce-back links; excluded when none is declared,
+     2026-11-28), from
      [`LatticeContinuum`](../../../include/trech/core/LatticeContinuum.hpp) and its kernel
      [`LatticeKinetic`](../../../include/trech/core/LatticeKinetic.hpp);
    - `learned_operator`;

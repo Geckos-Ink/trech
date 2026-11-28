@@ -12,12 +12,24 @@
 
 namespace trech::ml {
 
+// A face of the declared region held at a declared boundary value (field units): a Dirichlet
+// wall. Box faces "x-", "x+", "y-", "y+", "z-", "z+"; cylinder faces "z-" (bottom), "z+" (top)
+// and "side". An undeclared face exchanges only through the declared cell exchanges.
+struct FieldWall {
+  std::string face;
+  double value = 0.0;
+};
+
 // Declared system of ctx.evolveField (see FieldEvolution.hpp). Shared by every field method.
 struct FieldRegion {
   std::string shape = "box";          // "box": [0,size]^3; "cylinder": axis z, x,y in [-R,R], z in [0,L]
   std::array<double, 3> sizeMm{0, 0, 0};
   double radiusMm = 0.0, lengthMm = 0.0;
+  std::vector<FieldWall> walls;       // declared boundary values (empty: none declared)
 };
+
+// The faces a region shape has, and whether `face` is one of them.
+bool fieldRegionHasFace(const std::string& shape, const std::string& face);
 
 struct FieldProperties {
   double kinematicViscosityM2S = 0.0;

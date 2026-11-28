@@ -50,9 +50,12 @@ class GenericSurrogate;
 //     (or starved) when its own inputs are, or when any member's lineage is.
 //   * Deterministic: lattice cells are ordered by (ix, iy, iz), explicit ids
 //     ascending, members by ascending index; centroids accumulate in that order.
-//   * Absent member slots are filled with the model's input means (present = 0)
-//     so they standardize to zero: they take no part in the set arithmetic and
-//     cannot trip the training-domain check.
+//   * Absent member slots are filled with the model's input means (present = 0):
+//     they take no part in the set arithmetic, and every filled feature
+//     standardizes to exactly zero, so it never trips the training-domain check.
+//     The mask is the exception (Trech.Methods.AbsentSlot): its fill 0 is in
+//     domain only where training saw that slot absent, so a group smaller than
+//     every trained group reads out of domain (block.json: a one-cell block).
 struct GroupLevelSpec {
   enum class Grouping { kCell, kExplicit, kAll };
   std::string name;  // model registry name (trace/provenance)

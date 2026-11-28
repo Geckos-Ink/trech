@@ -79,8 +79,26 @@ std::vector<double> fieldOf(const FieldSystem& sys, LatticeRun& m) {
   return out;
 }
 
-// Build one lattice. `flow` selects convective (D3Q19 + D3Q7, Boussinesq) vs conductive numerics.
-void buildLattice(const FieldSystem& sys, LatticeRun& m, double dxMm, bool flow) {
+// The Dirichlet value of a scalar link from wall cell (wx,wy,wz) of a lattice of `shape`, from
+// the region's declared walls; false for an undeclared face (that link stays zero-flux).
+bool wallValue(const FieldSystem& sys, const std::array<int, 3>& shape, int wx, int wy, int wz, double& value) {
+  std::string face;
+  if (wz < 0) face = "z-";
+  else if (wz >= shape[2]) face = "z+";
+  else if (sys.region.shape == "cylinder") face = "side";
+  else if (wx < 0) face = "x-";
+  else if (wx >= shape[0]) face = "x+";
+  else if (wy < 0) face = "y-";
+  else if (wy >= shape[1]) face = "y+";
+  else return false;
+  for (const auto& w : sys.region.walls)
+    if (w.face == face) { value = w.value - sys.offset; return true; }
+  return false;
+}
+
+// Build one lattice. `flow` selects convective (D3Q19 + D3Q7, Boussinesq) vs conductive numerics;
+// `dirichlet` holds the region's declared walls at their boundary values (anti-bounce-back).
+void buildLattice(const FieldSystem& sys, LatticeRun& m, double dxMm, bool flow, bool dirichlet = false) {
   const auto& props = sys.properties;
   const auto& opt = sys.options;
   m.dxM = dxMm * 1e-3;
@@ -90,6 +108,12 @@ void buildLattice(const FieldSystem& sys, LatticeRun& m, double dxMm, bool flow)
   if (!(kappa > 0)) { m.reason = "no positive scalar diffusivity declared"; return; }
   lattice::LatticeSpec s;
   s.shape = shape; s.solid = solid;
+  if (dirichlet) {
+    if (sys.region.walls.empty()) { m.reason = "no Dirichlet walls declared"; return; }
+    s.dirichlet = [&sys, shape](int wx, int wy, int wz, int, int, int, double& value) {
+      return wallValue(sys, shape, wx, wy, wz, value);
+    };
+  }
   double g = 0;
   const int axis = gravityAxis(props, g);
   if (flow) {
@@ -153,6 +177,11 @@ void buildLattice(const FieldSystem& sys, LatticeRun& m, double dxMm, bool flow)
   m.info = {{"cell_mm", dxMm}, {"shape", shape}, {"fluid_cells", m.lattice->domain().count()}, {"dt_s", m.dt},
             {"tau", flow ? s.tau : kNaN}, {"scalar_diffusivity_lattice", s.diffusivity},
             {"free_fall_velocity_m_s", m.freeFall}, {"field_span", sys.span}};
+  if (dirichlet) {
+    nlohmann::json walls = nlohmann::json::object();
+    for (const auto& w : sys.region.walls) walls[w.face] = w.value;
+    m.info["dirichlet_walls"] = walls;
+  }
 }
 
 void advanceLattice(const FieldSystem& sys, LatticeRun& m, const FieldEvolutionInput& in) {
@@ -200,14 +229,16 @@ void synchronise(const FieldSystem& sys, LatticeRun& m, const std::vector<double
 }
 
 // Lattice Boltzmann method: convective (with a coarser twin for self-consistency evidence and
-// lattice-local descriptors) or conductive (scalar only).
+// lattice-local descriptors) or conductive (scalar only), the latter optionally with the
+// region's declared Dirichlet walls.
 class LatticeFieldMethod final : public FieldMethod {
  public:
-  LatticeFieldMethod(std::string name, bool flow) : FieldMethod(std::move(name)), flow_(flow) {}
+  LatticeFieldMethod(std::string name, bool flow, bool dirichlet = false)
+      : FieldMethod(std::move(name)), flow_(flow), dirichlet_(dirichlet) {}
 
   std::string build(const FieldSystem& sys, const FieldEvolutionInput&) override {
     sys_ = &sys;
-    buildLattice(sys, main_, sys.options.cellMm, flow_);
+    buildLattice(sys, main_, sys.options.cellMm, flow_, dirichlet_);
     if (!main_.available) return main_.reason;
     if (flow_) buildLattice(sys, twin_, sys.options.cellMm * sys.options.twinRatio, true);
     descriptors_.assign(sys.cells() * descriptorNames().size(), 0.0);
@@ -331,7 +362,7 @@ class LatticeFieldMethod final : public FieldMethod {
     return out;
   }
 
-  bool flow_;
+  bool flow_, dirichlet_;
   const FieldSystem* sys_ = nullptr;
   LatticeRun main_, twin_;
   std::vector<double> descriptors_;
@@ -472,6 +503,10 @@ std::vector<FieldMethodEntry>& registry() {
        [] { return std::make_unique<LatticeFieldMethod>("lattice_convective", true); }},
       {"lattice_conductive", "lattice", "scalar lattice Boltzmann without flow (D3Q7 conduction)",
        [] { return std::make_unique<LatticeFieldMethod>("lattice_conductive", false); }},
+      {"lattice_dirichlet", "lattice",
+       "scalar lattice Boltzmann without flow, the declared faces held at their boundary values "
+       "(anti-bounce-back Dirichlet walls); applicable only when walls are declared",
+       [] { return std::make_unique<LatticeFieldMethod>("lattice_dirichlet", false, true); }},
       {"learned_operator", "learned",
        "online domain-learned local operator over the method-independent call context (increment per interval)",
        [] { return std::make_unique<LearnedOperatorMethod>(); }},
@@ -487,6 +522,12 @@ std::mutex& registryMutex() {
 }
 
 }  // namespace
+
+bool fieldRegionHasFace(const std::string& shape, const std::string& face) {
+  if (face == "z-" || face == "z+") return true;
+  if (shape == "cylinder") return face == "side";
+  return face == "x-" || face == "x+" || face == "y-" || face == "y+";
+}
 
 const std::vector<FieldMethodEntry>& fieldMethodRegistry() {
   std::lock_guard<std::mutex> lock(registryMutex());

@@ -81,6 +81,14 @@ choice is statistical); strict mode returns `null`. The arbiter persists across 
 - `values`: the initial field per cell;
 - `properties`: `kinematic_viscosity_m2_s`, `diffusivity_m2_s`, `expansion_per_unit`,
   `body_acceleration_m_s2`;
+- optional `boundary`: `{walls: [{face, value}…]}`, faces of the region held at a declared
+  value in field units (Dirichlet walls). Box faces are `x-`, `x+`, `y-`, `y+`, `z-` and `z+`;
+  cylinder faces are `z-` (bottom), `z+` (top) and `side`. An unknown face, a repeated face or
+  a non-finite value throws. A declared wall is part of the system, not a choice of method: it
+  makes `lattice_dirichlet` a candidate and widens the field span; the other methods are
+  unchanged by it. For example
+  `boundary: {walls: [{face: "z-", value: 340}, {face: "z+", value: 300}]}` holds the floor at
+  340 and the roof at 300;
 - optional `options`: `cell_mm`, `mach_target`, `twin_ratio` and `min_elements`. These are
   method numerics, not a choice of method. `options.warm_start` restores the learned state an
   earlier run exported (`export_state`), and `options.frozen: true` deploys it unchanged: the
@@ -110,7 +118,10 @@ reported (for example, the convective lattice without a declared viscosity). The
 methods are:
 
 - `lattice_convective`: lattice Boltzmann D3Q19 + D3Q7 with Boussinesq buoyancy;
-- `lattice_conductive`: D3Q7 without flow;
+- `lattice_conductive`: D3Q7 without flow, every wall zero-flux;
+- `lattice_dirichlet`: D3Q7 without flow, the declared `boundary.walls` held at their values by
+  anti-bounce-back links (undeclared faces stay zero-flux). Excluded, with the reason
+  `no Dirichlet walls declared`, when no wall is declared;
 - `learned_operator`: an online domain-learned local operator over the call context. It learns
   each cell's increment per interval from the observed transitions. It predicts persistence
   before it has a law, and abstains (no prediction) where it is far from its learned support;

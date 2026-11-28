@@ -109,6 +109,7 @@ struct FieldEvolution::Impl {
       lo = std::min(lo, sys.initial[c]); hi = std::max(hi, sys.initial[c]);
       if (c < in.rate.size() && in.rate[c] > 0 && c < in.target.size()) { lo = std::min(lo, in.target[c]); hi = std::max(hi, in.target[c]); }
     }
+    for (const auto& w : sys.region.walls) { lo = std::min(lo, w.value); hi = std::max(hi, w.value); }
     sys.span = hi > lo ? hi - lo : 1.0;
     sys.contextNames = kContext;
     buildAdjacency(sys);
@@ -181,6 +182,14 @@ FieldEvolution::FieldEvolution(FieldRegion region, std::vector<std::array<double
     for (std::size_t a = 0; a < 3; ++a)
       if (!(cellMax[c][a] > cellMin[c][a])) throw std::invalid_argument("every field cell needs max > min");
   for (double v : initialValues) if (!std::isfinite(v)) throw std::invalid_argument("initial values must be finite");
+  for (std::size_t i = 0; i < region.walls.size(); ++i) {
+    const auto& w = region.walls[i];
+    if (!fieldRegionHasFace(region.shape, w.face))
+      throw std::invalid_argument("boundary wall face '" + w.face + "' is not a face of a " + region.shape);
+    if (!std::isfinite(w.value)) throw std::invalid_argument("boundary wall '" + w.face + "' needs a finite value");
+    for (std::size_t j = 0; j < i; ++j)
+      if (region.walls[j].face == w.face) throw std::invalid_argument("boundary wall '" + w.face + "' declared twice");
+  }
   if (!(options.cellMm > 0) || !(options.machTarget > 0) || !(options.twinRatio > 1) || !(options.conductiveTau > 0.5))
     throw std::invalid_argument("invalid field-evolution options");
   s.sys.region = region; s.sys.cellMin = std::move(cellMin); s.sys.cellMax = std::move(cellMax);

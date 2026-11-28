@@ -312,6 +312,9 @@ GroupHierarchyResult GroupHierarchy::run(const GroupLiftInput& input,
       }
       // Assemble the raw input row: member slots (ascending member index),
       // mean-filled absent slots with present = 0, then the context.
+      // Trech.Methods.AbsentSlot: a mean fill standardises to exactly 0 and is never
+      // out of domain; the mask fill 0 is in domain (and a mean fill populated) only
+      // where training saw that slot absent, which the lift trainer fills the same way.
       for (std::size_t slot = 0; slot < layout.elements; ++slot) {
         double* row = raw.data() + slot * layout.features;
         if (slot >= list.size()) {

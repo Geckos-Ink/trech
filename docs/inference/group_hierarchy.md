@@ -85,8 +85,21 @@ id, or `"all"`) mean the same thing in labels and at run time.
   domain, where it used to read as in domain. The rule is proved for any depth in
   [`Trech.Methods.Group`](../engine/formal_laws.md): a flagged element always flags its ancestors. `localOutOfDomain`/`localStarved` keep the model's own checks. A level
   run at a band its model was not trained on, or above such a level, reports `scaleMismatch`.
-- **Absent slots never trip coverage.** They are filled with the model's input means
-  (`present = 0`), so they standardize to zero and take no part in the set arithmetic.
+- **Absent slots trip coverage only where training never saw them.** They are filled with the
+  model's input means and `present = 0`, and take no part in the set arithmetic. Every filled
+  feature standardizes to exactly zero, so it is never out of domain. The mask is the
+  exception: 0 is not its mean. The lift trainer fills its own training rows the same way, so
+  wherever training saw a slot absent the mask fill lies inside the trained radius and every
+  filled value lands in a populated occupancy bin. A slot training never saw absent can trip
+  it. In the committed `block.json` fixture every trained block had at least two cells, so
+  slots 0–1 were never absent: a block of one cell reads slot 1's `present` out of domain
+  (z = −1.82 against a trained radius of 0.55). That is the honest verdict, since the model never
+  saw so small a block. Proved in
+  [`Trech.Methods.AbsentSlot`](../engine/formal_laws.md) (2026-11-28); earlier versions of this
+  guide said absent slots never trip coverage.
+- **Set operators fill their own slots.** An operator called through `ctx.evolve` or
+  `ctx.interact` receives the slot values its caller passes; the furnace's conduction set fills
+  absent neighbours with zeros, as its trainer did. The rule above covers `ctx.lift` only.
 - **Accounting.** Each group evaluation is one inference in `hook_predict_count`; strict mode
   returns `null`.
 - **Latents are not quantities.** `latentOutputs` marks levels that pass learned channels upward.

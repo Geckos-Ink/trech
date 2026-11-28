@@ -23,7 +23,9 @@ dated record below, and queue its residuals in the same change.
 - **P2** · R4 · Teacher-only grading. On the lamp and the furnace, the reference is the scenario's own authored column or operator output. The `learned_operator`'s wins (0.067 K lamp, 2.3 K furnace on its cells) therefore measure how well it distils that teacher, not physical accuracy. Label teacher-graded results as such in the `field_evolution` summary (a `reference_kind` the arbiter reports per run). Add a teacher-free score next to them: twin self-consistency for every method, or a Geant4/measured anchor where one exists. Gate 4 (independent anchor) still blocks adoption until then. ([detail](AGENTS.md#recorded-arbitration-on-the-lava-lamp-default-600-s-2026-11-19))
 - **P2** · R4 · Twin evidence is biased high. The self-consistency twin is coarser than the main lattice (`twin_ratio` default 1.5, `FieldMethods.hpp`), so the twin-vs-main difference overstates the main lattice's own error. Where no reference exists, that biases the arbiter against the lattice methods. Estimate the main lattice's error instead, for example with a Richardson-style correction from two twin ratios or a finer twin on a sub-window, and check on the lamp that the corrected estimate tracks the reference-graded error. ([detail](AGENTS.md#recorded-arbitration-on-the-lava-lamp-default-600-s-2026-11-19))
 - **P2** · R2 · The furnace's declared diffusivity, the cascade `conduction_coefficient` (0.0185 s⁻¹ per face) times pitch², makes the conductive lattice 74–85 K off in every window. The run's own illustrative pair law is 0.004 s⁻¹ for batch|batch. Either the cascade output or the declaration mapping is wrong; the engine's verdict says the declared property does not describe the charge. Reconcile them, and the floor/roof coupling declared at the same coefficient. ([detail](AGENTS.md#recorded-arbitration-on-the-glass-furnace-default-150-ticks-2026-11-19))
-- **P2** · R3 · More registered methods: a lattice with Dirichlet walls from declared boundary values, a free-surface lattice, a set-network learned operator over each cell's neighbours, and offline-trained surrogate checkpoints registered as field methods. The registry takes each as one `registerFieldMethod` call. ([detail](AGENTS.md#points-to-keep-stable))
+- **P2** · R3 · More registered methods: a free-surface lattice, a set-network learned operator over each cell's neighbours, and offline-trained surrogate checkpoints registered as field methods. The registry takes each as one `registerFieldMethod` call. (`lattice_dirichlet` landed 2026-11-28.) ([detail](AGENTS.md#points-to-keep-stable))
+- **P2** · R5 · Declared walls on a real system: `lattice_dirichlet` is graded only on the exact two-wall conduction solution in `trech_field_evolution`; no validation companion declares `boundary.walls`. Declare the furnace's floor and roof (or the lamp's heater plate) where the authored model holds a face, and record whether `lattice_dirichlet` wins those cells over the exchange-driven lattices. A wall value must be a declared condition of the system, never a fitted number. ([detail](#2026-11-28--dirichlet-walls-from-declared-boundary-values))
+- **P3** · R3 · Walls for the flow lattice: `lattice_convective` ignores `boundary.walls` (its scalar walls stay zero-flux). Add the Dirichlet links to its D3Q7 scalar and to its twin, so a heated-floor convection case can be represented, with a Rayleigh–Bénard onset check as the analytic cross-check. ([detail](#2026-11-28--dirichlet-walls-from-declared-boundary-values))
 - **P2** · R3 · Declare continuum fields in more scenarios:
   - solute transport in `testscenario_osmotic`/`testscenario_efflux`, a particle-count field that needs a `sphere` region and noise-aware grading;
   - the `aerodynamics_reference` gas, which is strict-only today and needs a predictive switch; its compressible flow is outside every current method, so persistence or the learned operator should emerge;
@@ -37,6 +39,26 @@ dated record below, and queue its residuals in the same change.
 - **P2** · R5 · Temporal convergence of the convective lattice (Mach target 0.15 → 0.075) since the staggered-mode fix, and an independent 3D convection anchor with uncertainty at the lamp's aspect ratio. ([detail](#promotion-gates))
 - **P3** · R6 · Studio: show the per-cell selection, method fields, coverage, policies and per-method error domains from the `field_evolution` emits. ([detail](AGENTS.md#source-map))
 - **gated** · Adoption (owner): once the gates below pass, decide whether a scenario such as the lamp adopts the engine's arbitrated `field` instead of its authored column, retiring the column to a validation reference through the [migration ledger](../../scenarios/migrations/ROADMAP.md). ([detail](#promotion-gates))
+
+## 2026-11-28 · Dirichlet walls from declared boundary values
+
+- [x] Declaration: `ctx.evolveField` takes `boundary: {walls: [{face, value}]}` (box faces
+  `x±`, `y±`, `z±`; cylinder `z-`, `z+`, `side`), parsed into `FieldRegion::walls`.
+  `FieldEvolution` refuses an unknown or repeated face and a non-finite value; wall values
+  widen the field span. Declarations without walls are unchanged apart from one new excluded
+  entry in the summary (`lattice_dirichlet`, reason `no Dirichlet walls declared`).
+- [x] Method: `lattice_dirichlet` (family `lattice`), the conductive D3Q7 lattice whose links
+  into a declared face use the lattice's anti-bounce-back Dirichlet rule at the face value;
+  undeclared faces stay zero-flux. The summary records `lattice.dirichlet_walls`. One registry
+  entry: arbitration, reports and export pick it up unchanged.
+- [x] Validation (`trech_field_evolution` case 6): a 120 mm box of 8 cells starting at 0 with
+  walls `z-` = 1 and `z+` = 0, graded every 4 s for 240 s against the exact series solution
+  averaged over each cell (400 terms). RMSE: `lattice_dirichlet` 0.0012, `lattice_conductive`
+  0.031, persistence 0.024, learned operator 0.024; `lattice_dirichlet` selected for 96 % of
+  cells. Arbitrated 0.021 over the run because the blind first informative call dominates
+  (first window 0.036 against 0.0020); the later windows track it (0.0002 and 0.0001, oracle
+  0.0001), which the case checks. `trech_js_runtime` checks the JS declaration and the refusal
+  of a `side` face on a box.
 
 ## Promotion gates
 

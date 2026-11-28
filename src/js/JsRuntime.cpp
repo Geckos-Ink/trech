@@ -2392,6 +2392,18 @@ static JSValue jsHookEvolveField(JSContext* ctx, JSValueConst, int argc, JSValue
         if (size.size() != 3) throw std::invalid_argument("region.size_mm needs three numbers");
         region.sizeMm = {size[0], size[1], size[2]};
       }
+      // Declared boundary values: faces held at a value (Dirichlet walls), for the methods that
+      // can represent them (lattice_dirichlet); the other methods are unchanged by them.
+      if (spec.contains("boundary") && spec.at("boundary").is_object() && spec.at("boundary").contains("walls")) {
+        const auto& walls = spec.at("boundary").at("walls");
+        if (!walls.is_array()) throw std::invalid_argument("boundary.walls must be an array of {face, value}");
+        for (const auto& w : walls) {
+          if (!w.is_object() || !w.contains("face") || !w.at("face").is_string() || !w.contains("value") ||
+              !w.at("value").is_number())
+            throw std::invalid_argument("boundary.walls entries need a face name and a numeric value");
+          region.walls.push_back({w.at("face").get<std::string>(), w.at("value").get<double>()});
+        }
+      }
       std::vector<std::array<double, 3>> lo, hi;
       for (const char* key : {"min_mm", "max_mm"}) {
         const auto& rows = spec.at("cells").at(key);
