@@ -234,7 +234,7 @@
       "classic": [
         {"path": "src/ml/ScaleCascade.cpp", "cites": "Trech.Methods.Cascade"}
       ],
-      "conformance": {"test": "tests/test_formal_laws.cpp", "checks": ["cascade.registration_order", "cascade.producers_first", "cascade.stale_read_negative_control", "cascade.rivals_negative_control"]}
+      "conformance": {"test": "tests/test_formal_laws.cpp", "checks": ["cascade.registration_order", "cascade.producers_first", "cascade.stale_read_waits", "cascade.rivals_negative_control", "cascade.in_place_updaters_negative_control"]}
     },
     {
       "id": "coverage.joint_scan",
@@ -381,6 +381,28 @@
         {"path": "src/ml/GenericSurrogate.cpp", "cites": "Trech.Methods.OutputLink"}
       ],
       "conformance": {"test": "tests/test_formal_laws.cpp", "checks": ["model.exp_output_positive", "model.sigmoid_logistic", "model.sigmoid_open_interval", "model.sigmoid_monotone", "model.link_roundtrip"]}
+    },
+    {
+      "id": "domains.withhold_extrapolated",
+      "role": "method_property",
+      "statement": "The ctx.learnDomains trust gate publishes no prediction or standard deviation (NaN) for any target of a row the learner flagged as extrapolating and leaves every other row unchanged; it is idempotent, the applied value is the caller's own law exactly on flagged rows, and the withheld count is the flagged rows, at most the rows without a prediction and equal to them only when every unflagged row has one.",
+      "lean": {
+        "file": "formal/Trech/Methods/Withhold.lean",
+        "declarations": [
+          "Trech.Methods.Withhold.withhold_flagged",
+          "Trech.Methods.Withhold.withhold_unflagged",
+          "Trech.Methods.Withhold.withhold_idem",
+          "Trech.Methods.Withhold.deploy_flagged",
+          "Trech.Methods.Withhold.deploy_unflagged",
+          "Trech.Methods.Withhold.withheld_le_absent",
+          "Trech.Methods.Withhold.absent_eq_withheld",
+          "Trech.Methods.Withhold.absent_ne_withheld_example"
+        ]
+      },
+      "classic": [
+        {"path": "src/ml/DomainLearner.cpp", "cites": "Trech.Methods.Withhold"}
+      ],
+      "conformance": {"test": "tests/test_formal_laws.cpp", "checks": ["withhold.flagged_rows_absent", "withhold.other_rows_unchanged", "withhold.count_is_flagged", "withhold.idempotent", "withhold.deploy_selects", "withhold.state_untouched", "withhold.absent_is_withheld_negative_control"]}
     },
     {
       "id": "group.assembly_conserves",

@@ -138,11 +138,11 @@ CascadeResult ScaleCascade::run(
   // disjoint facts and do not read each other's commute (run_comm), so every
   // producer-first order of a band gives the same context (runAll_perm) and the
   // chained result does not depend on registration order (cascade_perm). The
-  // ready-stage choice below is producer-first when no fact an in-band stage
-  // writes is already present at band start; a seeded or lower-band fact an
-  // in-band stage replaces is read stale by a consumer registered first
-  // (stale_read_order_matters), and rivals keep the last writer's value unless
-  // arbitrated (rivals_order_matters).
+  // ready-stage choice below waits for every unrun in-band producer of an
+  // input, so a seeded or lower-band fact an in-band stage replaces is never
+  // read stale (stale_read_order_matters) and the choice is producer-first
+  // unless a band's stages read their own outputs through a cycle; rivals keep
+  // the last writer's value unless arbitrated (rivals_order_matters).
   std::vector<const Stage*> ordered;
   ordered.reserve(stages_.size());
   for (const Stage& s : stages_) {
@@ -263,11 +263,27 @@ CascadeResult ScaleCascade::run(
     // A band may contain any number of dependent models. Prefer the first
     // ready stage in that band, retaining registration order among ready
     // peers. Never pull facts down from a higher band or retry a stage.
+    // Ready: every declared input is present AND no other unrun stage of this
+    // band still declares that input as an output. A fact already present (a
+    // seed or a lower band's value) that an in-band stage replaces is not
+    // final until that producer has run (stale_read_order_matters), so the
+    // consumer waits. When no stage is ready (a cycle, or two in-place
+    // updaters of one fact) the registered stage runs, as before.
+    auto pendingProducer = [&](const Stage* candidate, const std::string& key) {
+      for (std::size_t other = index;
+           other < ordered.size() && ordered[other]->scale == ordered[index]->scale; ++other) {
+        const Stage* s = ordered[other];
+        if (s == candidate || !s->model || !s->model->loaded()) continue;
+        const auto& outs = s->model->outputNames();
+        if (std::find(outs.begin(), outs.end(), key) != outs.end()) return true;
+      }
+      return false;
+    };
     auto ready = [&](const Stage* candidate) {
       if (!candidate->model || !candidate->model->loaded()) return true;
       const auto& inputs = candidate->model->inputNames();
       return std::all_of(inputs.begin(), inputs.end(), [&](const std::string& key) {
-        return result.context.count(key) != 0;
+        return result.context.count(key) != 0 && !pendingProducer(candidate, key);
       });
     };
     if (!ready(ordered[index])) {

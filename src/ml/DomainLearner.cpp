@@ -1845,6 +1845,9 @@ DomainLearner DomainLearner::fromState(const nlohmann::json& state, bool frozen)
   return learner;
 }
 
+// Trech.Methods.Withhold (formal/Trech/Methods/Withhold.lean): a flagged row publishes nothing,
+// every other row is unchanged, the gate is idempotent, and the count is the flagged rows (not the
+// NaN rows: a row with no model yet is NaN without being flagged, absent_ne_withheld_example).
 std::size_t withholdExtrapolated(DomainLearnerResult& result, std::size_t targets) {
   const double nan = std::numeric_limits<double>::quiet_NaN();
   std::size_t withheld = 0;

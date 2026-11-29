@@ -28,7 +28,9 @@ which strict, byte-reproducible runs depend on. That evaluator is a format, not 
 The core-doctrine engine: chains scenario-declared `scale`-tagged `GenericSurrogate` models
 (ascending `atomic/nano/micro/meso/macro`, unscaled runs last) in one deterministic pass. Each
 stage reads named inputs from the current context (seed + lower stages' outputs), predicts, and
-merges outputs back. Non-owning over the `JsRuntime`'s registry.
+merges outputs back. Non-owning over the `JsRuntime`'s registry. Inside a band a stage waits until every unrun in-band
+producer of its inputs has run (2026-11-29), so a seeded fact a band stage replaces is never read
+stale (`Trech.Methods.Cascade`, [formal handbook](../formal/AGENTS.md)).
 
 - **Key symbols:** the chaining pass returning the flat augmented context + reserved `__cascade`
   (`stagesRun`, `stagesExtrapolating`, `stagesScaleMismatched`, `stagesStarved`, per-stage `trace` of
@@ -335,8 +337,8 @@ approximates the smooth SiLU operator piecewise; agreement is reported against
 cleared/permeant/retained classes applied afterwards.
 **Trust gate.** `trech::ml::withholdExtrapolated(result, targets)` (JS `withhold_extrapolated: true`,
 per call) blanks predictions and standard deviations on rows the learner flags as extrapolating
-and records `withheldCount`; routing, grading and state are untouched (`trech_domain_learner`
-checks it). A caller that applies predictions keeps its own law there. The lava lamp's deploy
+and records `withheldCount` (the flagged rows, not the NaN rows); routing, grading and state are
+untouched (`trech_domain_learner` and the `Trech.Methods.Withhold` conformance check it). A caller that applies predictions keeps its own law there. The lava lamp's deploy
 uses it by default (`deploy_trust_gate`).
 `ctx.cascade(seed, modelNames)` can narrow a property pass when the same config also declares
 independent operator models. Operator models declare `operator_role`, `element_kind`, and

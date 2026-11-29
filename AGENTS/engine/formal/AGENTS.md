@@ -6,13 +6,13 @@ Related owners: [Builds and dependencies](../../tooling/dependencies/AGENTS.md) 
 
 Read the root principles and the parent handbook first; then open only the subcategory relevant to the task. Source paths and shell commands in code spans/blocks are repository-relative unless stated otherwise; Markdown links resolve from this file.
 
-**Maturity (2026-11-28): twenty-four law pairs, 123 proofs verified. Lean stays optional.** The pairs
+**Maturity (2026-11-29): twenty-five law pairs, 131 proofs verified. Lean stays optional.** The pairs
 ([`formal/laws.json`](../../../formal/laws.json)) are Compton kinematics, the Compton relation
 from four-momentum conservation, the energy balance of a recorded step, Beer–Lambert attenuation, lattice mass conservation, scalar-lattice conservation, `ctx.react` step
 probabilities and declared count conservation, antisymmetric `ctx.interact` exchange, the bounded explicit step of `ctx.evolve` and `ctx.interact`, the order independence of set networks, the coverage of `ctx.lift`'s absent slots, learned models' `exp`/`sigmoid` output transforms, `ctx.lift` group assembly, its recursion to any depth and its lineage flags, the domain learner's split score, the
 method arbiter's proper squared score and its decayed prequential scores, stage order inside a `ctx.evolve` band, `ctx.learnDomains` routing the registration order of `ctx.cascade`, the pruned joint-coverage scan of learned models, and their per-feature domain verdict and occupancy bin. Their classic C++/JS code is
 checked against each Lean statement by `trech_formal_laws`, and the pair links by
-`trech_formal_law_pairs` (both in the normal suite, no Lean needed). The 123 Lean theorems
+`trech_formal_law_pairs` (both in the normal suite, no Lean needed). The 131 Lean theorems
 compile with Lean `v4.37.0-rc1` and Mathlib `348837d` and depend only on the standard
 axioms (`propext`, `Classical.choice`, `Quot.sound`), checked by the opt-in
 `trech_formal_lean_build`. The count proof uses mathematical integers. The exchange proof uses
@@ -159,9 +159,17 @@ conservation, exponential attenuation from a constant interaction rate, energy c
   `Trech.Methods.Evolve`, `Trech.Methods.Arbiter` or `Trech.Methods.Decay` covers: update the Lean pair and its conformance check in the same change.
 - **`ctx.cascade` order is covered only for producer-first bands.** `Trech.Methods.Cascade`
   assumes each fact has one writer per band and that no stage runs before an in-band producer
-  of its inputs. `ScaleCascade::run`'s ready-stage choice meets this unless a fact an in-band
-  stage writes is already present at band start (a stale read); changing readiness or the band
-  sort changes what the pair covers: update it and `cascadePairs` in the same change.
+  of its inputs. Since 2026-11-29 `ScaleCascade::run` counts a stage ready only when its inputs
+  are present and no unrun stage of its band still writes one of them, so a seeded or
+  lower-band fact an in-band stage replaces is never read stale; only a band whose stages read
+  their own outputs through a cycle (two in-place updaters of one fact) falls back to
+  registration order. Changing readiness or the band sort changes what the pair covers: update
+  it and `cascadePairs` in the same change.
+- **`withhold_extrapolated` acts after the update.** `withholdExtrapolated`
+  (`ml/DomainLearner.hpp`) only rewrites the published predictions of flagged rows to NaN, and
+  `JsRuntime` calls it after `DomainLearner::update`, so routing, grading and learner state do
+  not see the flag (`Trech.Methods.Withhold`, checked by `withholdPairs`). Its `withheld` count is
+  the flagged rows, not the NaN rows: a row with no model yet is NaN and not flagged.
 - **Occupancy bins follow `numpy.histogram` exactly.** Training counts each value with
   `numpy.histogram`, and the engine's `GenericSurrogate::occupancyBin` applies numpy's one-bin
   correction against the linspace edges `k * ((hi - lo) / n) + lo`. The C++ trainer

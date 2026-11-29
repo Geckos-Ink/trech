@@ -36,7 +36,8 @@ Each stage reads named facts from a shared context and merges its outputs into t
 context. The ambient seed can include Geant4 event tallies, material probes and derived
 optics available at the selected hook boundary. Explicit caller values can supply or
 override individual facts. In each band, ready stages run first, with stable registration
-order for ties. Required facts that remain absent are reported as missing. Upper bands
+order for ties. A stage is ready once its inputs are present and no unrun stage of its band
+still writes one of them, so a seeded fact that a band stage replaces is never read stale. Required facts that remain absent are reported as missing. Upper bands
 can consume lower-band outputs. A lower band is never revisited to use a later band's
 outputs. `maxStages` and `targetOutputs` can bound the pass.
 

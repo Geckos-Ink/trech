@@ -783,13 +783,25 @@ void cascadePairs() {
   expect(first);
 
   // stale_read_order_matters: n1 already present at band start (a seed). Registered before its
-  // in-band producer a, the ready stage b reads the seed; after a, it reads a's value.
+  // in-band producer a, b would read the seed. Readiness waits for every unrun in-band producer
+  // of an input (2026-11-29), so b runs after a in both registrations and reads a's value.
   auto facts = seed;
   facts["n1"] = 2.5;
-  const auto stale = run({&stages[1], &stages[0], &stages[2], &stages[3]}, facts);
+  const auto late = run({&stages[1], &stages[0], &stages[2], &stages[3]}, facts);
   const auto fresh = run({&stages[0], &stages[1], &stages[2], &stages[3]}, facts);
-  if (stale.keys != fresh.keys) throw std::runtime_error("Stale-read control must produce the same facts");
-  expect(formal::checkAgreement("cascade.stale_read_negative_control", "", fresh.values, stale.values, 1e-12, 0.0),
+  if (late.keys != fresh.keys) throw std::runtime_error("Stale-read check must produce the same facts");
+  if (late.result.stages.size() < 2 || late.result.stages[0].model != "a" || late.result.stages[1].model != "b")
+    throw std::runtime_error("A seeded fact's consumer must run after its in-band producer");
+  expect(formal::checkAgreement("cascade.stale_read_waits", "Trech.Methods.Cascade.runAll_perm", fresh.values,
+                                late.values, 0.0, 0.0));
+  // What waiting cannot order: two in-place updaters of one fact (each reads and writes n1) wait
+  // for each other, so the registered one runs first and the result depends on registration.
+  const Declared update1 = declare("u1", nano, {"n1"}, "n1", 0.8);
+  const Declared update2 = declare("u2", nano, {"n1"}, "n1", -0.6);
+  const auto u12 = run({&update1, &update2}, facts);
+  const auto u21 = run({&update2, &update1}, facts);
+  expect(formal::checkAgreement("cascade.in_place_updaters_negative_control", "", u12.values, u21.values, 1e-12,
+                                0.0),
          false);
   // rivals_order_matters: two nano stages writing n1; with no arbiter the last writer's value stays.
   const Declared rival = declare("a_rival", nano, {"x0"}, "n1", -0.4);
@@ -1383,6 +1395,113 @@ void absentSlotPairs() {
     std::printf("set.absent_slot_counterexamples FAIL (expected an untrained mask and a starved mean fill)\n");
     ++failures;
   }
+}
+
+void withholdPairs() {
+  // Trech.Methods.Withhold on withholdExtrapolated: two learners see the same drifting batches
+  // (late calls reach outside the trained envelope); one withholds. Flagged rows publish NaN for
+  // every target, other rows match bit for bit, the count is the flagged rows, withholding twice
+  // changes nothing, the applied value selects the caller's law exactly on flagged rows, and the
+  // learners' exported states stay identical (the gate acts after the update).
+  trech::ml::DomainLearnerOptions o;
+  o.features = {"a", "b"};
+  o.targets = {"y", "z"};
+  o.seed = 11;
+  o.capacity.maxDomains = 8;
+  o.capacity.bufferRows = 1024;
+  o.capacity.basisDegree = 1;
+  o.minElements = 24;
+  trech::ml::DomainLearner plain(o), gated(o);
+  std::uint64_t state = 5;
+  auto uniform = [&]() {
+    state = state * 6364136223846793005ULL + 1442695040888963407ULL;
+    return static_cast<double>(state >> 11) * 0x1.0p-53;
+  };
+  const std::size_t t = 2;
+  auto same = [](double a, double b) { return (std::isnan(a) && std::isnan(b)) || a == b; };
+  std::size_t rows = 0, flaggedRows = 0, unflaggedRows = 0, absentRows = 0, deployed = 0;
+  std::size_t flaggedViolations = 0, otherViolations = 0, countViolations = 0, idemViolations = 0;
+  std::size_t deployViolations = 0, stateViolations = 0;
+  for (int call = 0; call < 60; ++call) {
+    trech::ml::DomainLearnerBatch batch;
+    batch.time = call;
+    batch.count = 200;
+    for (std::size_t i = 0; i < batch.count; ++i) {
+      const bool far = call >= 40 && i % 2 == 1;
+      const double a = far ? 1.0 + 0.6 * uniform() : uniform(), b = uniform();
+      batch.features.insert(batch.features.end(), {a, b});
+      batch.targets.insert(batch.targets.end(), {1.0 + 2.0 * a - b, -0.5 + 0.3 * a * a + b});
+    }
+    const auto open = plain.update(batch);
+    auto r = gated.update(batch);
+    const std::size_t returned = trech::ml::withholdExtrapolated(r, t);
+    std::size_t flagged = 0;
+    for (std::size_t i = 0; i < batch.count; ++i) {
+      ++rows;
+      const bool f = open.extrapolated[i] != 0;
+      flagged += f;
+      bool rowAbsent = true;
+      for (std::size_t k = 0; k < t; ++k) {
+        const double p = r.predictions[i * t + k], sd = r.predictionStd[i * t + k];
+        rowAbsent = rowAbsent && std::isnan(p);
+        if (f) {
+          if (!std::isnan(p) || !std::isnan(sd)) ++flaggedViolations;
+        } else if (!same(p, open.predictions[i * t + k]) || !same(sd, open.predictionStd[i * t + k])) {
+          ++otherViolations;
+        }
+        // deploy: published prediction, else the caller's own law (here -1000 - row).
+        const double own = -1000.0 - static_cast<double>(i);
+        const double applied = std::isnan(p) ? own : p;
+        const bool hasModel = !std::isnan(open.predictions[i * t + k]);
+        if (f ? applied != own : (hasModel && applied != open.predictions[i * t + k])) ++deployViolations;
+        deployed += f || hasModel;
+      }
+      flaggedRows += f;
+      unflaggedRows += !f;
+      absentRows += rowAbsent;
+    }
+    if (returned != flagged || r.withheldCount != flagged) ++countViolations;
+    auto again = r;
+    trech::ml::withholdExtrapolated(again, t);
+    for (std::size_t j = 0; j < r.predictions.size(); ++j)
+      if (!same(again.predictions[j], r.predictions[j]) || !same(again.predictionStd[j], r.predictionStd[j]))
+        ++idemViolations;
+    if (plain.exportState(true).dump() != gated.exportState(true).dump()) ++stateViolations;
+  }
+  if (flaggedRows == 0 || unflaggedRows == 0 || absentRows == flaggedRows) {
+    throw std::runtime_error("Withhold conformance needs flagged, unflagged and model-less rows (flagged " +
+                             std::to_string(flaggedRows) + ", absent " + std::to_string(absentRows) + ")");
+  }
+  auto verdict = [&](const char* law, const char* lean, const char* kind, std::size_t samples, std::size_t violations) {
+    formal::LawCheck c;
+    c.law = law;
+    c.leanDeclaration = lean;
+    c.kind = kind;
+    c.samples = samples;
+    c.violations = violations;
+    c.passed = violations == 0;
+    if (!c.passed) c.detail = std::to_string(violations) + " violations";
+    expect(c);
+  };
+  verdict("withhold.flagged_rows_absent", "Trech.Methods.Withhold.withhold_flagged", "invariant", flaggedRows * t,
+          flaggedViolations);
+  verdict("withhold.other_rows_unchanged", "Trech.Methods.Withhold.withhold_unflagged", "agreement",
+          unflaggedRows * t, otherViolations);
+  verdict("withhold.count_is_flagged", "Trech.Methods.Withhold.withheld", "invariant", 60, countViolations);
+  verdict("withhold.idempotent", "Trech.Methods.Withhold.withhold_idem", "agreement", rows * t, idemViolations);
+  verdict("withhold.deploy_selects", "Trech.Methods.Withhold.deploy_flagged", "agreement", deployed, deployViolations);
+  verdict("withhold.state_untouched", "", "agreement", 60, stateViolations);
+  // Negative control (absent_ne_withheld_example): early rows have no model and publish NaN
+  // without being flagged, so the NaN rows outnumber the withheld rows.
+  formal::LawCheck nanRows;
+  nanRows.law = "withhold.absent_is_withheld_negative_control";
+  nanRows.kind = "invariant";
+  nanRows.samples = rows;
+  nanRows.violations = absentRows - flaggedRows;
+  nanRows.passed = absentRows == flaggedRows;
+  expect(nanRows, false);
+  std::printf("%-40s %zu rows, %zu flagged, %zu without a prediction\n", "withhold.rows", rows, flaggedRows,
+              absentRows);
 }
 
 void groupPairs() {
@@ -2106,6 +2225,7 @@ int main(int argc, char** argv) {
     domainPairs();
     setPoolPairs();
     absentSlotPairs();
+    withholdPairs();
     outputLinkPairs();
     groupPairs();
     liftLineagePairs();

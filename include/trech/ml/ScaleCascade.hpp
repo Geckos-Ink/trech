@@ -190,7 +190,9 @@ class ScaleCascade {
 
   // Run the cascade: copy `seed` into the context, then evaluate every stage in
   // ascending scale order (dependency-ready stages first within a band;
-  // registration order breaks ties). A loaded stage predicts only when every declared input is
+  // registration order breaks ties). Ready means every declared input is present and no
+  // unrun stage of the band still writes one of them, so an input an in-band stage replaces
+  // is read after the replacement. A loaded stage predicts only when every declared input is
   // available; missing inputs are recorded and block it. Successful outputs
   // merge into the context for the next-higher stage.
   CascadeResult run(const std::unordered_map<std::string, double>& seed,

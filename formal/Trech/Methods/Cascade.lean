@@ -35,16 +35,22 @@ depends only on the facts it reads; readiness is part of that dependence.
 No real arithmetic is involved: each stage evaluates the same model on the same inputs in every
 order, so in doubles the agreement is exact.
 
-Not proved: that the engine's greedy "first ready stage" choice is producer-first. It is when no
-fact an in-band stage writes is present at band start; the conformance test checks the chosen
-orders. Rival sets are arbitrated at band end (`arbitrateRivals`), outside this statement.
+Not proved: that the engine's greedy "first ready stage" choice is producer-first. Since
+2026-11-29 a stage is ready only when its inputs are present *and* no unrun stage of its band
+still writes one of them, so `stale_read_order_matters` cannot happen through a seed or a
+lower band's value: the choice is producer-first whenever no stage of a band reads, directly or
+through other stages, a fact it writes itself. When every unrun stage waits (two in-place
+updaters of one fact, or a longer cycle), the registered stage runs and the order matters; the
+conformance test checks the chosen orders and shows that case. Rival sets are arbitrated at band
+end (`arbitrateRivals`), outside this statement.
 
 Classic implementation (the running path): `src/ml/ScaleCascade.cpp` (the band sort and the
 ready-stage rotation in `ScaleCascade::run`).
 
 Conformance: `tests/test_formal_laws.cpp` (`cascadePairs`) registers a layered set of stages
 across three bands in many orders and compares the contexts bit for bit, checks that every stage
-that ran ran after its in-band producers, and shows both counterexamples on the engine.
+that ran ran after its in-band producers, checks that a seeded fact's consumer waits for its
+in-band producer, and shows the rival and in-place-updater counterexamples on the engine.
 -/
 
 @[expose] public section

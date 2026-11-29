@@ -359,11 +359,15 @@ load. Changing either after startup requires a restart.
 ### `ctx.cascade`
 
 - `ctx.cascade(seed?, modelNames?, options?)`: run declared scale-tagged models in ascending scale order.
-  Within a band, dependency-ready models run first, with registration order breaking ties. When
-  every fact has one writer per band and no fact a band's model writes is already present when the
-  band starts, the result does not depend on the order the models were registered in (the
-  [`ctx.cascade` registration-order law](formal_laws.md)); a seeded fact that a model in its band
-  replaces is read as seeded by models registered before that producer. There
+  Within a band, dependency-ready models run first, with registration order breaking ties. A
+  model is ready when its inputs are present *and* no model of its band that has not run yet
+  writes one of them, so a seeded or lower-band fact that a model in the band replaces is read
+  only after that replacement (since 2026-11-29; before, a model registered ahead of the producer
+  read the seeded value). When every fact has one writer per band, the result does not depend on
+  the order the models were registered in (the [`ctx.cascade` registration-order
+  law](formal_laws.md)). The exception is a band whose models read their own outputs through a
+  cycle, such as two models that each read and rewrite one fact: they wait for each other, so the
+  one registered first runs first. There
   is no fixed stage-depth limit. Optional `maxStages` (0 = all) and `targetOutputs` bound work
   deterministically; metadata reports omitted stages and stop reasons. See
   [adaptive precision](adaptive_precision.md#prediction-depth).
@@ -862,6 +866,8 @@ load. Changing either after startup requires a restart.
     adds `withheld`, the number of rows withheld. Routing, grading and the learner's state are
     unchanged. A caller that applies predictions keeps its own law on those rows. The lava lamp's
     `deploy` does this by default: with it, the frozen learner's closed loop stops running away.
+    `withheld` counts flagged rows only: a row with no model yet is `null` without being flagged
+    (the [withhold law](formal_laws.md) proves this behaviour and checks it on the engine).
   - **Change and drift.** A domain's own-law error far above its history (`drift_z`²×) marks a
     change point. A forgetting learner (`forgetting` < 1, default 0.97) then drops the domain's
     pre-change rows. A stationary learner (`forgetting: 1`) keeps reservoir-sampled rows of
