@@ -239,7 +239,7 @@
     {
       "id": "coverage.joint_scan",
       "role": "method_property",
-      "statement": "GenericSurrogate's joint coverage check stops summing a centre's squared standardized differences once the partial sum reaches the best distance so far, and stops scanning once a centre lies within the acceptance radius. With non-negative terms the pruned sum is the full sum or lies between the best and the full sum, so the scan is covered exactly when some centre's full distance is within the radius, and when it is not covered its best value is the minimum over all centres; a covered scan's distance need not be the minimum.",
+      "statement": "GenericSurrogate's joint coverage check stops summing a centre's squared standardized differences once the partial sum reaches the best distance so far. With non-negative terms the pruned sum is the full sum or lies between the best and the full sum, so the scan's best value is the minimum over all centres and it is covered exactly when some centre's full distance is within the radius. The earlier scan that also stopped at the first covering centre had the same verdict, but its covered distance need not be the minimum.",
       "lean": {
         "file": "formal/Trech/Methods/Coverage.lean",
         "declarations": [
@@ -247,13 +247,16 @@
           "Trech.Methods.Coverage.pruned_lt_iff",
           "Trech.Methods.Coverage.foldl_step_covered",
           "Trech.Methods.Coverage.scan_spec",
-          "Trech.Methods.Coverage.covered_distance_not_min"
+          "Trech.Methods.Coverage.covered_distance_not_min",
+          "Trech.Methods.Coverage.scanAll_min",
+          "Trech.Methods.Coverage.foldl_min_le_iff",
+          "Trech.Methods.Coverage.scanAll_covered"
         ]
       },
       "classic": [
         {"path": "src/ml/GenericSurrogate.cpp", "cites": "Trech.Methods.Coverage"}
       ],
-      "conformance": {"test": "tests/test_formal_laws.cpp", "checks": ["coverage.joint_verdict", "coverage.starved_distance_exact", "coverage.covered_distance_negative_control"]}
+      "conformance": {"test": "tests/test_formal_laws.cpp", "checks": ["coverage.joint_verdict", "coverage.starved_distance_exact", "coverage.covered_distance_exact", "coverage.first_covering_negative_control"]}
     },
     {
       "id": "domain.per_feature",
@@ -403,6 +406,25 @@
         {"path": "src/ml/DomainLearner.cpp", "cites": "Trech.Methods.Withhold"}
       ],
       "conformance": {"test": "tests/test_formal_laws.cpp", "checks": ["withhold.flagged_rows_absent", "withhold.other_rows_unchanged", "withhold.count_is_flagged", "withhold.idempotent", "withhold.deploy_selects", "withhold.state_untouched", "withhold.absent_is_withheld_negative_control"]}
+    },
+    {
+      "id": "lattice.dirichlet_wall",
+      "role": "method_property",
+      "statement": "With anti-bounce-back links (streamed value -post(src l) + 2 w v), the scalar lattice's total after streaming equals the post-collision total plus the sum over wall links of 2 w v - 2 post(src l), so the walls are the only exchange and it vanishes when every wall link leaves at the wall's equilibrium; a wall link's outgoing and returned populations average to w v, and a population at the wall's equilibrium returns unchanged.",
+      "lean": {
+        "file": "formal/Trech/Methods/Wall.lean",
+        "declarations": [
+          "Trech.Methods.Wall.streamAnti_sum",
+          "Trech.Methods.Wall.streamAnti_closed",
+          "Trech.Methods.Wall.antiBounce_midpoint",
+          "Trech.Methods.Wall.antiBounce_fixed",
+          "Trech.Methods.Wall.wall_exchanges_example"
+        ]
+      },
+      "classic": [
+        {"path": "src/core/LatticeKinetic.cpp", "cites": "Trech.Methods.Wall"}
+      ],
+      "conformance": {"test": "tests/test_formal_laws.cpp", "checks": ["wall.streaming_bijection", "wall.balance", "wall.collision_conserves", "wall.midpoint", "wall.exchange_negative_control", "wall.linear_steady_state", "wall.fixed_point"]}
     },
     {
       "id": "group.assembly_conserves",

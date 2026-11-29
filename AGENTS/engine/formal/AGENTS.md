@@ -6,13 +6,13 @@ Related owners: [Builds and dependencies](../../tooling/dependencies/AGENTS.md) 
 
 Read the root principles and the parent handbook first; then open only the subcategory relevant to the task. Source paths and shell commands in code spans/blocks are repository-relative unless stated otherwise; Markdown links resolve from this file.
 
-**Maturity (2026-11-29): twenty-five law pairs, 131 proofs verified. Lean stays optional.** The pairs
+**Maturity (2026-11-30): twenty-six law pairs, 139 proofs verified. Lean stays optional.** The pairs
 ([`formal/laws.json`](../../../formal/laws.json)) are Compton kinematics, the Compton relation
 from four-momentum conservation, the energy balance of a recorded step, Beer–Lambert attenuation, lattice mass conservation, scalar-lattice conservation, `ctx.react` step
 probabilities and declared count conservation, antisymmetric `ctx.interact` exchange, the bounded explicit step of `ctx.evolve` and `ctx.interact`, the order independence of set networks, the coverage of `ctx.lift`'s absent slots, learned models' `exp`/`sigmoid` output transforms, `ctx.lift` group assembly, its recursion to any depth and its lineage flags, the domain learner's split score, the
 method arbiter's proper squared score and its decayed prequential scores, stage order inside a `ctx.evolve` band, `ctx.learnDomains` routing the registration order of `ctx.cascade`, the pruned joint-coverage scan of learned models, and their per-feature domain verdict and occupancy bin. Their classic C++/JS code is
 checked against each Lean statement by `trech_formal_laws`, and the pair links by
-`trech_formal_law_pairs` (both in the normal suite, no Lean needed). The 131 Lean theorems
+`trech_formal_law_pairs` (both in the normal suite, no Lean needed). The 139 Lean theorems
 compile with Lean `v4.37.0-rc1` and Mathlib `348837d` and depend only on the standard
 axioms (`propext`, `Classical.choice`, `Quot.sound`), checked by the opt-in
 `trech_formal_lean_build`. The count proof uses mathematical integers. The exchange proof uses
@@ -170,6 +170,14 @@ conservation, exponential attenuation from a constant interaction rate, energy c
   `JsRuntime` calls it after `DomainLearner::update`, so routing, grading and learner state do
   not see the flag (`Trech.Methods.Withhold`, checked by `withholdPairs`). Its `withheld` count is
   the flagged rows, not the NaN rows: a row with no model yet is NaN and not flagged.
+- **The joint scan is exact.** Since 2026-11-30 `GenericSurrogate::coverageVector` scans every
+  joint centre (partial-sum pruning only), so `jointDistance` is the nearest-centre distance for
+  covered and starved inputs alike (`scanAll_min`). Reintroducing an early stop keeps the verdict
+  but breaks `coverage.covered_distance_exact`.
+- **Dirichlet links exchange only at the wall.** `scalarStep` streams an anti link as
+  `-post[src] + dirichlet` with `dirichlet = 2 w v` (`LatticeContinuum.cpp`); `Trech.Methods.Wall`
+  covers exactly that form. A different wall term (a moving or flux wall) needs its own pair and
+  `wallPairs` check.
 - **Occupancy bins follow `numpy.histogram` exactly.** Training counts each value with
   `numpy.histogram`, and the engine's `GenericSurrogate::occupancyBin` applies numpy's one-bin
   correction against the linspace edges `k * ((hi - lo) / n) + lo`. The C++ trainer

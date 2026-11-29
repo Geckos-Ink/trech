@@ -87,6 +87,9 @@ void scalarStep(LatticeScalarView& s, const double* ux, const double* uy, const 
     }
   }
   const std::size_t total = Q * F;
+  // Trech.Methods.Wall (formal/Trech/Methods/Wall.lean): an anti link returns -post + 2 w v, so
+  // the total changes only by the wall links' 2 w v - 2 post (streamAnti_sum) and the link's
+  // outgoing and returned populations average to the wall's equilibrium w v (antiBounce_midpoint).
   for (std::size_t k = 0; k < total; ++k)
     s.g[k] = (s.anti && s.anti[k]) ? -s.post[s.src[k]] + s.dirichlet[k] : s.post[s.src[k]];
 }

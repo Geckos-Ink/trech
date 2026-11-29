@@ -25,7 +25,7 @@ statistics favour it.
    `fieldMethodRegistry()`. Built-ins:
    - `lattice_convective`, `lattice_conductive` and `lattice_dirichlet` (conduction with the
      declared `boundary.walls` held by anti-bounce-back links; excluded when none is declared,
-     2026-11-28), from
+     2026-11-28; the walls are its only exchange, `Trech.Methods.Wall`, 2026-11-30), from
      [`LatticeContinuum`](../../../include/trech/core/LatticeContinuum.hpp) and its kernel
      [`LatticeKinetic`](../../../include/trech/core/LatticeKinetic.hpp);
    - `learned_operator`;

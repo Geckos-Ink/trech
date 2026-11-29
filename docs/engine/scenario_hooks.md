@@ -991,9 +991,10 @@ signals that let a stage flag a low-confidence guess instead of silently extrapo
   `quantile` of the training set (`radius`); the engine reports the standardized distance to the
   nearest covered region and flags a point beyond it. `jointMeasured:false` means the model carries
   no joint reference and **the check was not performed** — unknown, not a pass; the other fields are
-  then `null`. `jointDistance` is exact when starved (the case worth measuring) and the distance to
-  a covering center otherwise; the shortcuts behind this never change the verdict (the
-  [joint-coverage law](formal_laws.md)). Joint starvation counts into the run-level `stagesStarved`, and the
+  then `null`. `jointDistance` is the exact distance to the nearest center, covered or starved. Until
+  2026-11-30 a covered input reported the first covering center's distance instead, which could
+  overstate the nearest one by up to 65% of the radius on the committed models; the remaining
+  shortcut never changes the verdict or the distance (the [joint-coverage law](formal_laws.md)). Joint starvation counts into the run-level `stagesStarved`, and the
   batched operators report `elementsJointStarved` / `pairsJointStarved` + `maxJointDistance`.
   `python -m trech_torch.plan_experiments --models <model.json>` turns the same evidence into the
   operating points to simulate next, in the model's own raw input units.

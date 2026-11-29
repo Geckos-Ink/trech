@@ -180,8 +180,10 @@ dated record below, and queue its residuals in the same change.
    (cold, fast) corner comes back `inDomain:true`, no out-of-domain input, no starved input, and
    `jointStarved:true` at distance 1.661 vs the trained covering radius 0.133, while both trained
    clusters sit at ~0.08. Calibration is asserted, not assumed: replaying the training set through
-   its own exported check flags 1.3% of it against a nominal 1%. The verdict short-circuits on the
-   first covering center, so the exact full scan is paid only in the starved case. **Cost, measured:**
+   its own exported check flags 1.3% of it against a nominal 1%. The verdict short-circuited on the
+   first covering center, so the exact full scan was paid only in the starved case (until
+   2026-11-30, when the scan became exact for every input: +90–210 ns per call on the committed
+   models, [formal record](../../formal/ROADMAP.md#walls-and-exact-joint-distance-2026-11-30)). **Cost, measured:**
    on a 16-input/24-center model at real training points, coverage goes 82 → 158 ns while a realistic
    MLP prediction is ~700 ns — roughly +10–20% of total inference, and exactly zero for the models
    that carry no joint reference (which is all nine committed ones until they are retrained).

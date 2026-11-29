@@ -142,10 +142,9 @@ class GenericSurrogate {
     // check passes while the model interpolates across a hole it never saw.
     // `jointStarved` is true when NO carried training-region center lies within
     // `jointRadius` (the distance covering the training set's own quantile).
-    // `jointDistance` is the exact standardized distance to the nearest center
-    // when starved -- the case worth measuring -- and the distance to a
-    // covering center (so, <= jointRadius) when not, because the verdict needs
-    // only one covering center and the scan stops there.  Only meaningful when
+    // `jointDistance` is the exact standardized distance to the nearest center,
+    // covered or starved (since 2026-11-30; before, a covered input reported the
+    // first covering center's distance).  Only meaningful when
     // `jointMeasured` -- a model with no joint reference reports false/0 and
     // must be read as "not checked", not as "fine".
     bool jointMeasured = false;

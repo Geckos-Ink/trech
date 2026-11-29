@@ -17,6 +17,7 @@ Contract: [formal-laws handbook](../AGENTS/engine/formal/AGENTS.md).
 | [`Trech/Methods/SetPool.lean`](Trech/Methods/SetPool.lean) | `Trech.Methods.SetPool` | [`GenericSurrogate.cpp`](../src/ml/GenericSurrogate.cpp) (set-network pooling and message passing) |
 | [`Trech/Methods/OutputLink.lean`](Trech/Methods/OutputLink.lean) | `Trech.Methods.OutputLink` | [`GenericSurrogate.cpp`](../src/ml/GenericSurrogate.cpp) (`exp` and `sigmoid` output transforms) |
 | [`Trech/Methods/Withhold.lean`](Trech/Methods/Withhold.lean) | `Trech.Methods.Withhold` | [`DomainLearner.cpp`](../src/ml/DomainLearner.cpp) (`withholdExtrapolated`, the `ctx.learnDomains` trust gate) |
+| [`Trech/Methods/Wall.lean`](Trech/Methods/Wall.lean) | `Trech.Methods.Wall` | [`LatticeKinetic.cpp`](../src/core/LatticeKinetic.cpp) (`scalarStep`, anti-bounce-back Dirichlet links) |
 | [`Trech/Methods/AbsentSlot.lean`](Trech/Methods/AbsentSlot.lean) | `Trech.Methods.AbsentSlot` | [`GroupHierarchy.cpp`](../src/ml/GroupHierarchy.cpp) (coverage of the absent slots `ctx.lift` fills) |
 | [`Trech/Methods/Group.lean`](Trech/Methods/Group.lean) | `Trech.Methods.Group` | [`GroupHierarchy.cpp`](../src/ml/GroupHierarchy.cpp) (group assembly of `ctx.lift`, its recursion to any depth and its lineage flags) |
 | [`Trech/Methods/LeastSquares.lean`](Trech/Methods/LeastSquares.lean) | `Trech.Methods.LeastSquares` | [`LeastSquaresStatistics.hpp`](../include/trech/ml/LeastSquaresStatistics.hpp), called by [`DomainLearner.cpp`](../src/ml/DomainLearner.cpp) (split score) |
@@ -33,7 +34,7 @@ Contract: [formal-laws handbook](../AGENTS/engine/formal/AGENTS.md).
 exist and cite each other; `tests/test_formal_laws.cpp` runs the classic code against each
 statement. Neither needs Lean.
 
-**Status (2026-11-29): all 131 theorems compile and use only the standard axioms**
+**Status (2026-11-30): all 139 theorems compile and use only the standard axioms**
 (`propext`, `Classical.choice`, `Quot.sound`), with Lean `v4.37.0-rc1` and Mathlib
 `348837d`, on macOS arm64. Transition counts are proved over mathematical integers.
 Checks for real-valued proofs state a tolerance where the classic results round.

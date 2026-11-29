@@ -1495,10 +1495,11 @@ GenericSurrogate::Coverage GenericSurrogate::coverageVector(
   // entirely (and reported unmeasured) for a model with no joint reference, so
   // it costs nothing for models that do not carry one.
   // Trech.Methods.Coverage (formal/Trech/Methods/Coverage.lean): the partial-sum
-  // break and the stop at the first covering centre give the full scan's verdict,
-  // and a starved distance is the true minimum (scan_spec); a covered distance is
-  // the first covering centre's, not necessarily the nearest
-  // (covered_distance_not_min).
+  // break gives the full scan's minimum (scanAll_min), so both the verdict and the
+  // reported distance are exact, covered or starved (scanAll_covered). Until
+  // 2026-11-30 the scan also stopped at the first covering centre, which kept the
+  // verdict but overstated a covered input's distance (covered_distance_not_min);
+  // measured on the committed models the exact scan costs 90-210 ns more per call.
   if (checkJoint) {
     const std::size_t nIn = inputNames_.size();
     // Tolerance so a training point sitting exactly on the covering radius is
@@ -1506,8 +1507,7 @@ GenericSurrogate::Coverage GenericSurrogate::coverageVector(
     const double accept = jointRadius_ * (1.0 + 1e-9) + 1e-12;
     const double acceptSquared = accept * accept;
     double best = std::numeric_limits<double>::infinity();
-    bool covered = false;
-    for (std::size_t c = 0; c < jointCenterCount_ && !covered; ++c) {
+    for (std::size_t c = 0; c < jointCenterCount_; ++c) {
       const double* center = jointCenters_.data() + c * nIn;
       double sum = 0.0;
       for (std::size_t i = 0; i < nIn; ++i) {
@@ -1517,20 +1517,12 @@ GenericSurrogate::Coverage GenericSurrogate::coverageVector(
           break;  // this center cannot win; stop before finishing the row
         }
       }
-      if (sum < best) {
-        best = sum;
-        // The VERDICT only needs one covering center, so stop as soon as one is
-        // found: the expensive full scan is reserved for the starved case,
-        // which is the one worth measuring exactly.  Centers are exported in
-        // farthest-point order from the training mean, so a typical
-        // in-distribution point matches an early one.
-        covered = sum <= acceptSquared;
-      }
+      if (sum < best) best = sum;
     }
     cov.jointMeasured = true;
     cov.jointRadius = jointRadius_;
     cov.jointDistance = std::sqrt(best);
-    cov.jointStarved = !covered;
+    cov.jointStarved = !(best <= acceptSquared);
   }
   return cov;
 }

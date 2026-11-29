@@ -680,6 +680,114 @@ void bandPairs() {
          false);
 }
 
+void wallPairs() {
+  // Trech.Methods.Wall on the classic scalarStep: a D2Q5 channel, periodic in y, between two
+  // declared walls (x = -1 at 1.0, x = nx at 3.0) built as the engine builds them (a wall link
+  // pulls the cell's own opposite slot and is marked anti with d = 2 w v).
+  const int nx = 10, ny = 3;
+  const std::size_t Q = 5, F = static_cast<std::size_t>(nx * ny), total = Q * F;
+  const double cx[Q] = {0, 1, 0, -1, 0}, cy[Q] = {0, 0, 1, 0, -1}, cz[Q] = {0, 0, 0, 0, 0};
+  const double w[Q] = {1.0 / 3, 1.0 / 6, 1.0 / 6, 1.0 / 6, 1.0 / 6};
+  const int32_t opp[Q] = {0, 3, 4, 1, 2};
+  struct Channel {
+    std::vector<int32_t> src;
+    std::vector<uint8_t> anti;
+    std::vector<double> d, g, post, value;
+    trech::LatticeScalarView view;
+  };
+  auto build = [&](double left, double right, auto initial) {
+    auto c = std::make_unique<Channel>();
+    c->src.resize(total);
+    c->anti.assign(total, 0);
+    c->d.assign(total, 0.0);
+    c->g.resize(total);
+    c->post.resize(total);
+    c->value.resize(F);
+    for (std::size_t q = 0; q < Q; ++q)
+      for (int y = 0; y < ny; ++y)
+        for (int x = 0; x < nx; ++x) {
+          const std::size_t i = static_cast<std::size_t>(y * nx + x), k = q * F + i;
+          const int ux = x - static_cast<int>(cx[q]), uy = ((y - static_cast<int>(cy[q])) % ny + ny) % ny;
+          if (ux < 0 || ux >= nx) {
+            c->src[k] = static_cast<int32_t>(static_cast<std::size_t>(opp[q]) * F + i);
+            c->anti[k] = 1;
+            c->d[k] = 2 * w[q] * (ux < 0 ? left : right);
+          } else {
+            c->src[k] = static_cast<int32_t>(q * F + static_cast<std::size_t>(uy * nx + ux));
+          }
+          c->g[k] = w[q] * initial(x, y);
+        }
+    auto& v = c->view;
+    v.set = {Q, cx, cy, cz, w, opp, 1.0 / 3.0};
+    v.cells = F;
+    v.omegaMinus = 1.0 / 0.8;                       // diffusivity 0.1
+    v.omegaPlus = 1.0 / (0.5 + 0.25 / (0.8 - 0.5));  // magic parameter 1/4
+    v.g = c->g.data();
+    v.post = c->post.data();
+    v.src = c->src.data();
+    v.anti = c->anti.data();
+    v.dirichlet = c->d.data();
+    v.value = c->value.data();
+    return c;
+  };
+  expect(formal::checkPermutation("wall.streaming_bijection", "Trech.Methods.Wall.streamAnti_sum",
+                                  build(1.0, 3.0, [](int, int) { return 0.0; })->src.data(), total));
+
+  auto channel = build(1.0, 3.0, [](int x, int y) { return 2.0 + 0.3 * std::sin(x + 2.0 * y); });
+  std::vector<double> balanceExpected, balanceObserved, postTotals, oldTotals, midExpected, midObserved;
+  std::vector<double> plainObserved;
+  for (int step = 0; step < 4000; ++step) {
+    const std::vector<double> old = channel->g;
+    trech::advanceScalarLattice(channel->view, nullptr, nullptr, nullptr, 1);
+    if (step >= 200 && step % 50 != 0) continue;  // every early step, then a sample
+    double exchange = 0.0;
+    for (std::size_t k = 0; k < total; ++k) {
+      if (!channel->anti[k]) continue;
+      const double out = channel->post[static_cast<std::size_t>(channel->src[k])];
+      exchange += channel->d[k] - 2 * out;
+      midExpected.push_back(channel->d[k] / 2);
+      midObserved.push_back((out + channel->g[k]) / 2);
+    }
+    const double postTotal = formal::compensatedSum(channel->post.data(), total);
+    const double newTotal = formal::compensatedSum(channel->g.data(), total);
+    balanceExpected.push_back(postTotal + exchange);
+    balanceObserved.push_back(newTotal);
+    plainObserved.push_back(postTotal);
+    postTotals.push_back(postTotal);
+    oldTotals.push_back(formal::compensatedSum(old.data(), total));
+  }
+  expect(formal::checkAgreement("wall.balance", "Trech.Methods.Wall.streamAnti_sum", balanceExpected,
+                                balanceObserved, 1e-12, 0.0));
+  expect(formal::checkAgreement("wall.collision_conserves", "Trech.Methods.Lattice.relaxTRT_sum_eq", oldTotals,
+                                postTotals, 1e-12, 0.0));
+  expect(formal::checkAgreement("wall.midpoint", "Trech.Methods.Wall.antiBounce_midpoint", midExpected, midObserved,
+                                1e-15, 0.0));
+  // Negative control (wall_exchanges_example): ignoring the wall term misses the exchange.
+  expect(formal::checkAgreement("wall.exchange_negative_control", "", balanceObserved, plainObserved, 1e-12, 0.0),
+         false);
+  // Steady state: a linear profile from 1 at x = -1/2 to 3 at x = nx - 1/2.
+  std::vector<double> linear, steady;
+  for (int y = 0; y < ny; ++y)
+    for (int x = 0; x < nx; ++x) {
+      double v = 0.0;
+      for (std::size_t q = 0; q < Q; ++q) v += channel->g[q * F + static_cast<std::size_t>(y * nx + x)];
+      linear.push_back(1.0 + 2.0 * (x + 0.5) / nx);
+      steady.push_back(v);
+    }
+  expect(formal::checkAgreement("wall.linear_steady_state", "", linear, steady,
+                                1e-10, 0.0));
+  // Fixed point (antiBounce_fixed): a field equal to both walls, at rest, stays put.
+  auto still = build(2.0, 2.0, [](int, int) { return 2.0; });
+  trech::advanceScalarLattice(still->view, nullptr, nullptr, nullptr, 300);
+  std::vector<double> two(F, 2.0), held(F);
+  for (std::size_t i = 0; i < F; ++i) {
+    double v = 0.0;
+    for (std::size_t q = 0; q < Q; ++q) v += still->g[q * F + i];
+    held[i] = v;
+  }
+  expect(formal::checkAgreement("wall.fixed_point", "Trech.Methods.Wall.antiBounce_fixed", two, held, 1e-14, 0.0));
+}
+
 void cascadePairs() {
   // Trech.Methods.Cascade on ScaleCascade::run: nine stages over three bands, with in-band and
   // cross-band dependencies, registered in many orders. Every stage evaluates the same model on
@@ -869,7 +977,7 @@ void coveragePairs() {
       }
   formal::LawCheck verdict;
   verdict.law = "coverage.joint_verdict";
-  verdict.leanDeclaration = "Trech.Methods.Coverage.scan_spec";
+  verdict.leanDeclaration = "Trech.Methods.Coverage.scanAll_covered";
   verdict.kind = "invariant";
   verdict.samples = samples;
   verdict.violations = verdictErrors;
@@ -878,10 +986,28 @@ void coveragePairs() {
                                   : detail;
   expect(verdict);
   std::printf("coverage.events                          %zu covered, %zu starved\n", covered, starved);
-  expect(formal::checkAgreement("coverage.starved_distance_exact", "Trech.Methods.Coverage.scan_spec", starvedFull,
+  expect(formal::checkAgreement("coverage.starved_distance_exact", "Trech.Methods.Coverage.scanAll_min", starvedFull,
                                 starvedEngine, 0.0, 0.0));
-  // covered_distance_not_min: a covered scan stops at its first covering centre.
-  expect(formal::checkAgreement("coverage.covered_distance_negative_control", "", coveredFull, coveredEngine, 1e-12,
+  // scanAll_min: since 2026-11-30 the scan no longer stops at its first covering centre, so a
+  // covered distance is the nearest too (covered_distance_not_min was the reason).
+  expect(formal::checkAgreement("coverage.covered_distance_exact", "Trech.Methods.Coverage.scanAll_min", coveredFull,
+                                coveredEngine, 0.0, 0.0));
+  // Negative control: the nearest distance is not the first covering centre's.
+  std::vector<double> firstCovering;
+  for (int i = -6; i <= 6; ++i)
+    for (int j = -6; j <= 6; ++j)
+      for (int k = -3; k <= 3; ++k) {
+        const std::vector<double> x = {0.29 * i, 0.23 * j, 0.31 * k};
+        double best = std::numeric_limits<double>::infinity();
+        for (const auto& center : centers) {
+          double sum = 0.0;
+          for (std::size_t d = 0; d < dims; ++d) sum += (x[d] - center[d]) * (x[d] - center[d]);
+          best = std::min(best, sum);
+          if (sum <= accept * accept) break;
+        }
+        if (best <= accept * accept) firstCovering.push_back(std::sqrt(best));
+      }
+  expect(formal::checkAgreement("coverage.first_covering_negative_control", "", coveredEngine, firstCovering, 1e-12,
                                 0.0),
          false);
 }
@@ -2215,6 +2341,7 @@ int main(int argc, char** argv) {
     attenuationPairs();
     latticePairs();
     scalarLatticePairs();
+    wallPairs();
     transitionPairs();
     transitionConservation();
     pairConservation();

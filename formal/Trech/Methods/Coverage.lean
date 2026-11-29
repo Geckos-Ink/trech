@@ -19,7 +19,7 @@ training centres: *covered* when some centre lies within the acceptance radius `
 * while summing one centre's squared differences it stops as soon as the partial sum reaches
   the best distance so far (`partialBreak`; the terms are non-negative, so the full sum could
   only be larger), and
-* it stops scanning centres as soon as one covers the input.
+* until 2026-11-30 it also stopped scanning centres as soon as one covered the input.
 
 These theorems say the shortcuts change nothing the engine reports as a verdict:
 
@@ -28,8 +28,12 @@ These theorems say the shortcuts change nothing the engine reports as a verdict:
 * `scan_spec`: from a best value above `A` (the engine starts at `+∞`), the scan is covered
   exactly when some centre's full distance is at most `A`, and when it is not covered its best
   value is the true minimum over all centres.
-* `covered_distance_not_min`: when covered, the reported distance need not be the minimum (the
-  scan stopped early); only the starved distance is exact.
+* `covered_distance_not_min`: with the stop at the first covering centre, a covered input's
+  reported distance need not be the minimum; only the starved distance is exact. This is why the
+  engine dropped that stop on 2026-11-30.
+* `scanAll_min`, `scanAll_covered`: the scan the engine runs now (`stepAll`: partial-sum
+  pruning, no early stop) reports the true minimum distance for every input, and its verdict is
+  the same as before. Measured on the committed models it costs 90 to 210 ns more per call.
 
 Over the reals. In doubles the pruned and full sums add the same terms in the same order, so the
 comparison is the same one the full scan would make, and the starved distance is bit-identical
@@ -39,7 +43,7 @@ Classic implementation (the running path): `src/ml/GenericSurrogate.cpp`
 (`GenericSurrogate::coverageVector`, the joint check).
 
 Conformance: `tests/test_formal_laws.cpp` (`coveragePairs`) compares the engine's verdict and
-starved distance with a brute-force scan of every centre on a grid of inputs.
+its covered and starved distances with a brute-force scan of every centre on a grid of inputs.
 -/
 
 @[expose] public section
@@ -130,5 +134,54 @@ theorem covered_distance_not_min :
     let r := [(1 : ℝ), 0].foldl (step 2 fun _ d => d) (3, false)
     r.2 = true ∧ r.1 ≠ ([(1 : ℝ), 0].map id).foldl min 3 := by
   norm_num [step]
+
+/-- One centre of the exact scan (the engine since 2026-11-30): keep a smaller pruned distance,
+never stop early. -/
+noncomputable def stepAll {α : Type*} (pruned : ℝ → α → ℝ) (b : ℝ) (c : α) : ℝ :=
+  if pruned b c < b then pruned b c else b
+
+/-- The exact scan's best value is the minimum of the full distances, whatever the pruning. -/
+theorem scanAll_min {α : Type*} (full : α → ℝ) (pruned : ℝ → α → ℝ)
+    (hp : ∀ b c, Pruned b (full c) (pruned b c)) (cs : List α) (b : ℝ) :
+    cs.foldl (stepAll pruned) b = (cs.map full).foldl min b := by
+  induction cs generalizing b with
+  | nil => rfl
+  | cons c cs ih =>
+    simp only [List.foldl_cons, List.map_cons]
+    have hlt := pruned_lt_iff (hp b c)
+    have hs : stepAll pruned b c = min b (full c) := by
+      by_cases hc : full c < b
+      · have heq : pruned b c = full c := by
+          rcases hp b c with e | ⟨h1, h2⟩
+          · exact e
+          · linarith
+        simp [stepAll, heq, hc, min_eq_right hc.le]
+      · have : ¬ pruned b c < b := fun h => hc (hlt.mp h)
+        simp [stepAll, this, min_eq_left (le_of_not_gt hc)]
+    rw [hs]
+    exact ih _
+
+theorem foldl_min_le_iff (A : ℝ) (xs : List ℝ) (b : ℝ) :
+    xs.foldl min b ≤ A ↔ b ≤ A ∨ ∃ x ∈ xs, x ≤ A := by
+  induction xs generalizing b with
+  | nil => simp
+  | cons x xs ih =>
+    simp only [List.foldl_cons, List.mem_cons, exists_eq_or_imp]
+    rw [ih, min_le_iff]
+    tauto
+
+/-- From a start above `A`, the exact scan's best value is within `A` exactly when some centre
+is: the verdict is the same as before, and now the distance is exact in both cases. -/
+theorem scanAll_covered {α : Type*} (A : ℝ) (full : α → ℝ) (pruned : ℝ → α → ℝ)
+    (hp : ∀ b c, Pruned b (full c) (pruned b c)) (cs : List α) (b : ℝ) (hA : A < b) :
+    cs.foldl (stepAll pruned) b ≤ A ↔ ∃ c ∈ cs, full c ≤ A := by
+  rw [scanAll_min full pruned hp, foldl_min_le_iff]
+  constructor
+  · rintro (h | ⟨x, hx, h⟩)
+    · linarith
+    · obtain ⟨c, hc, rfl⟩ := List.mem_map.mp hx
+      exact ⟨c, hc, h⟩
+  · rintro ⟨c, hc, h⟩
+    exact Or.inr ⟨full c, List.mem_map.mpr ⟨c, hc, rfl⟩, h⟩
 
 end Trech.Methods.Coverage
