@@ -572,6 +572,29 @@
       "conformance": {"test": "tests/test_formal_laws.cpp", "checks": ["stop.last_completed_state", "stop.next_step_fails", "stop.resume_stopped", "stop.split_advance", "stop.scratch_negative_control"]}
     },
     {
+      "id": "lattice.velocity_set_moments",
+      "role": "method_property",
+      "statement": "The engine's four lattice velocity tables (D2Q9 and D3Q19 with cs2 = 1/3, D2Q5 with cs2 = 1/3, D3Q7 with cs2 = 1/4) have weights summing to 1, zero first and third moments, second moments cs2 delta over the axes they span, and an opposite table that negates each velocity and keeps its weight; so Guo forcing on the flow tables keeps mass and adds exactly g of momentum, and the advected equilibrium on the scalar tables carries the flux v u, with no remaining hypothesis on the table. D3Q7 at cs2 = 1/3 fails.",
+      "lean": {
+        "file": "formal/Trech/Methods/VelocitySets.lean",
+        "declarations": [
+          "Trech.Methods.VelocitySets.d2q9",
+          "Trech.Methods.VelocitySets.d3q19",
+          "Trech.Methods.VelocitySets.d2q5",
+          "Trech.Methods.VelocitySets.d3q7",
+          "Trech.Methods.VelocitySets.d3q7_not_third",
+          "Trech.Methods.VelocitySets.d2q9_guo_step",
+          "Trech.Methods.VelocitySets.d3q19_guo_step",
+          "Trech.Methods.VelocitySets.d2q5_advEq_moment",
+          "Trech.Methods.VelocitySets.d3q7_advEq_moment"
+        ]
+      },
+      "classic": [
+        {"path": "src/core/LatticeContinuum.cpp", "cites": "Trech.Methods.VelocitySets"}
+      ],
+      "conformance": {"test": "tests/test_formal_laws.cpp", "checks": ["velocity_sets.D2Q9.table", "velocity_sets.D3Q19.table", "velocity_sets.D2Q5.table", "velocity_sets.D3Q7.table", "velocity_sets.D3Q7.wrong_cs2_negative_control"]}
+    },
+    {
       "id": "group.assembly_conserves",
       "role": "method_property",
       "statement": "One lifting level puts every element in exactly one group; the group weights add up to the population's total weight, and when no group weighs zero the groups' weighted first moment (weight times centroid) equals the elements', so total weight and centre of weight are the same at every level.",

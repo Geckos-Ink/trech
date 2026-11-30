@@ -34,6 +34,8 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <cctype>
+#include <sstream>
 #include <filesystem>
 #include <fstream>
 #include <functional>
@@ -728,6 +730,89 @@ void splittingPairs() {
     }
   expect(formal::checkAgreement("splitting.flux_velocity_sensitivity",
                                 "Trech.Methods.Splitting.flux_velocity_sensitivity", shift, predicted, 1e-16, 1e-10));
+}
+
+// Numbers of the first ![...] literal after `-- table <set> <field>` in a Lean file, flattened.
+// Accepts integers, negatives and fractions a/b (evaluated as double(a) / double(b)).
+std::vector<double> leanTable(const std::string& text, const std::string& set, const std::string& field) {
+  const std::string marker = "-- table " + set + " " + field + "\n";
+  const std::size_t at = text.find(marker);
+  if (at == std::string::npos) return {};
+  std::size_t open = text.find("![", at + marker.size());
+  if (open == std::string::npos) return {};
+  int depth = 0;
+  std::size_t end = open;
+  for (std::size_t i = open; i < text.size(); ++i) {
+    if (text[i] == '[') ++depth;
+    if (text[i] == ']' && --depth == 0) { end = i; break; }
+  }
+  std::vector<double> out;
+  std::string token;
+  auto flush = [&] {
+    if (token.empty()) return;
+    const std::size_t slash = token.find('/');
+    out.push_back(slash == std::string::npos ? std::stod(token)
+                                             : std::stod(token.substr(0, slash)) / std::stod(token.substr(slash + 1)));
+    token.clear();
+  };
+  for (std::size_t i = open; i <= end; ++i) {
+    const char ch = text[i];
+    if (std::isdigit(static_cast<unsigned char>(ch)) || ch == '-' || ch == '/' || ch == '.') token += ch;
+    else flush();
+  }
+  return out;
+}
+
+void velocitySetPairs() {
+  // Trech.Methods.VelocitySets: the engine's tables (src/core/LatticeContinuum.cpp) must equal the
+  // tables proved to have the lattice moments, read from the Lean file itself, so the moment
+  // hypotheses of the lattice laws are theorems about the tables the kernel runs.
+  std::ifstream in(std::string(TRECH_SOURCE_DIR) + "/formal/Trech/Methods/VelocitySets.lean");
+  std::stringstream buffer;
+  buffer << in.rdbuf();
+  const std::string text = buffer.str();
+  struct Case { const char* name; const char* theorem; int d; const char* check; };
+  const Case cases[] = {{"D2Q9", "d2q9", 2, "velocity_sets.D2Q9.table"},
+                        {"D3Q19", "d3q19", 3, "velocity_sets.D3Q19.table"},
+                        {"D2Q5", "d2q5", 2, "velocity_sets.D2Q5.table"},
+                        {"D3Q7", "d3q7", 3, "velocity_sets.D3Q7.table"}};
+  for (const auto& c : cases) {
+    const auto& set = trech::lattice::velocitySet(c.name);
+    const std::vector<double> lc = leanTable(text, c.name, "c"), lw = leanTable(text, c.name, "w"),
+                              lo = leanTable(text, c.name, "opp");
+    const std::size_t q = set.q();
+    // The sound speed is the third argument of `theorem <name> : LatticeSet w c (cs2) ...`.
+    double cs2 = std::numeric_limits<double>::quiet_NaN();
+    const std::string head = std::string("theorem ") + c.theorem + " : LatticeSet ";
+    const std::size_t at = text.find(head);
+    if (at != std::string::npos) {
+      const std::size_t open = text.find('(', at), close = text.find(')', open);
+      cs2 = leanTable("-- table x y\n![" + text.substr(open + 1, close - open - 1) + "]", "x", "y").at(0);
+    }
+    std::vector<double> diff;
+    const bool shaped = lc.size() == q * static_cast<std::size_t>(c.d) && lw.size() == q && lo.size() == q;
+    diff.push_back(shaped && set.dimensions == c.d ? 0.0 : 1.0);
+    diff.push_back(cs2 == set.cs2 ? 0.0 : 1.0);
+    if (shaped)
+      for (std::size_t k = 0; k < q; ++k) {
+        const double axis[3] = {set.cx[k], set.cy[k], set.cz[k]};
+        for (int a = 0; a < 3; ++a) {
+          const double lean = a < c.d ? lc[k * static_cast<std::size_t>(c.d) + static_cast<std::size_t>(a)] : 0.0;
+          diff.push_back(axis[a] == lean ? 0.0 : 1.0);
+        }
+        diff.push_back(set.w[k] == lw[k] ? 0.0 : 1.0);
+        diff.push_back(static_cast<double>(set.opp[k]) == lo[k] ? 0.0 : 1.0);
+      }
+    expect(formal::checkAgreement(c.check,
+                                  std::string("Trech.Methods.VelocitySets.") + c.theorem, diff,
+                                  std::vector<double>(diff.size(), 0.0), 0.0, 0.0));
+  }
+  // d3q7_not_third: the engine's own moment check rejects D3Q7 at the flow sets' cs2 = 1/3.
+  const auto& d3q7 = trech::lattice::velocitySet("D3Q7");
+  expect(formal::checkVelocityMoments("velocity_sets.D3Q7.wrong_cs2_negative_control",
+                                      "Trech.Methods.VelocitySets.d3q7_not_third", d3q7.q(), d3q7.cx.data(),
+                                      d3q7.cy.data(), d3q7.cz.data(), d3q7.w.data(), 1.0 / 3, 3, 1e-15),
+         false);
 }
 
 void stopPairs() {
@@ -3266,6 +3351,7 @@ int main(int argc, char** argv) {
     buoyancyPairs();
     splittingPairs();
     stopPairs();
+    velocitySetPairs();
     wallPairs();
     transitionPairs();
     transitionConservation();

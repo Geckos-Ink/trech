@@ -23,6 +23,9 @@ VelocitySet makeSet(const std::string& name, int d, double cs2, const std::vecto
   return s;
 }
 
+// Trech.Methods.VelocitySets (formal/Trech/Methods/VelocitySets.lean) proves the moment
+// hypotheses of the lattice laws for these four tables; tests/test_formal_laws.cpp
+// (velocitySetPairs) requires them to equal the Lean tables. Change both together.
 const std::map<std::string, VelocitySet>& sets() {
   static const std::map<std::string, VelocitySet> all = [] {
     std::map<std::string, VelocitySet> m;
