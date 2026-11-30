@@ -174,6 +174,13 @@ before Geant4 runs writes one (`geometry_refused` or `run_failed`). Fields:
   prediction, a `ctx.predict` contributes 1, and
   `ctx.evolve`/`ctx.react` contribute each out-of-domain element-stage, `ctx.interact` each
   out-of-domain pair-stage).
+- `hook_non_finite_step_count` (number, **present only when non-zero**): the run's total of
+  `ctx.evolve` and `ctx.interact` field, element and link steps whose increment was not finite
+  or whose result was NaN (the sum of every call's `nonFiniteSteps`, across `onInit` and all
+  worker threads). These steps are outside the bounded-step law and are counted, not rejected
+  or repaired. Omitting the key at zero keeps the provenance of unaffected runs byte-identical;
+  read a missing key as 0. Example: a NaN element in one `ctx.evolve` call over a bounded field
+  records `"hook_non_finite_step_count": 1`. The same key appears in the run's scores.
 - `nuclear_enabled` (boolean): whether nuclear cycle analysis was enabled.
 - `nuclear_cycle_count` (number): number of configured/analyzed nuclear cycles.
 - `nuclear_consistent_cycle_count` (number): number of nuclear cycles that passed all consistency checks.
@@ -405,6 +412,13 @@ Each run emits a single `run_end` record with run-level scoring summaries.
   prediction, a `ctx.predict` contributes 1, and
   `ctx.evolve`/`ctx.react` contribute each out-of-domain element-stage, `ctx.interact` each
   out-of-domain pair-stage).
+- `hook_non_finite_step_count` (number, **present only when non-zero**): the run's total of
+  `ctx.evolve` and `ctx.interact` field, element and link steps whose increment was not finite
+  or whose result was NaN (the sum of every call's `nonFiniteSteps`, across `onInit` and all
+  worker threads). These steps are outside the bounded-step law and are counted, not rejected
+  or repaired. Omitting the key at zero keeps the provenance of unaffected runs byte-identical;
+  read a missing key as 0. Example: a NaN element in one `ctx.evolve` call over a bounded field
+  records `"hook_non_finite_step_count": 1`. The same key appears in the run's scores.
 - `nuclear_enabled` (boolean): whether nuclear cycle analysis was enabled.
 - `nuclear_cycle_count` (number): number of configured/analyzed nuclear cycles.
 - `nuclear_consistent_cycle_count` (number): number of nuclear cycles that passed all consistency checks.

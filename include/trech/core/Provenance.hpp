@@ -73,6 +73,9 @@ struct ProvenanceRecord {
   int hookEmitDroppedCount = 0;
   int hookPredictCount = 0;
   int hookOutOfDomainCount = 0;
+  // ctx.evolve / ctx.interact steps with a non-finite increment or a NaN result (outside
+  // Trech.Methods.Evolve). Serialized only when non-zero, so unaffected runs keep their bytes.
+  int hookNonFiniteStepCount = 0;
   std::vector<std::string> modelsLoaded;
   // Snapshot of scenario models and configured separate loaders. Empty when
   // neither is configured; never reconstructed by reopening files.

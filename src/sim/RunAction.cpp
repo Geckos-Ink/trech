@@ -587,7 +587,8 @@ TrechRunAction::TrechRunAction(const TrechConfig& cfg, const RunOptions& options
       hookEmitCount_(0),
       hookEmitDroppedCount_(0),
       hookPredictCount_(0),
-      hookOutOfDomainCount_(0) {
+      hookOutOfDomainCount_(0),
+      hookNonFiniteStepCount_(0) {
   auto* manager = G4AccumulableManager::Instance();
   totalEdep_.Register(manager, orderedOutput_);
   for (const auto& volume : cfg_.geometry.volumes) {
@@ -770,6 +771,7 @@ TrechRunAction::TrechRunAction(const TrechConfig& cfg, const RunOptions& options
   manager->Register(hookEmitDroppedCount_);
   manager->Register(hookPredictCount_);
   manager->Register(hookOutOfDomainCount_);
+  manager->Register(hookNonFiniteStepCount_);
 
   hookMaxStepCallbacks_ = std::max(0, cfg_.hooks.maxStepCallbacks);
   hookMaxTrackCallbacks_ = std::max(0, cfg_.hooks.maxTrackCallbacks);
@@ -815,7 +817,7 @@ void TrechRunAction::BeginOfRunAction(const G4Run* run) {
   activeHookInit_ = {options_.hookInitDispatched, options_.hookInitPatchCount,
                      options_.hookInitIgnoredPatchPaths, options_.hookInitEmitCount,
                      options_.hookInitEmitDroppedCount, options_.hookInitPredictCount,
-                     options_.hookInitOutOfDomainCount};
+                     options_.hookInitOutOfDomainCount, options_.hookInitNonFiniteStepCount};
   activeLabScriptJson_.clear();
   if (options_.runtimeMetadata) {
     activeNEvents_ = options_.runtimeMetadata->nEvents;
@@ -902,6 +904,8 @@ void TrechRunAction::BeginOfRunAction(const G4Run* run) {
       activeHookInit_.predictCount + hookPredictCount_.GetValue();
   record.hookOutOfDomainCount =
       activeHookInit_.outOfDomainCount + hookOutOfDomainCount_.GetValue();
+  record.hookNonFiniteStepCount =
+      activeHookInit_.nonFiniteStepCount + hookNonFiniteStepCount_.GetValue();
   record.modelsLoaded = options_.modelsLoaded;
   record.modelArtifactsJson = options_.modelArtifactsJson;
   record.labScriptJson = activeLabScriptJson_;
@@ -978,6 +982,8 @@ void TrechRunAction::EndOfRunAction(const G4Run* run) {
       activeHookInit_.predictCount + hookPredictCount_.GetValue();
   const auto hookOutOfDomainCount =
       activeHookInit_.outOfDomainCount + hookOutOfDomainCount_.GetValue();
+  const auto hookNonFiniteStepCount =
+      activeHookInit_.nonFiniteStepCount + hookNonFiniteStepCount_.GetValue();
   const auto eventCount = eventSummaryCount_.GetValue();
   const auto eventEdepSumMeV = eventEdepSumMeV_.GetValue();
   const auto eventEdepSqSumMeV2 = eventEdepSqSumMeV2_.GetValue();
@@ -1579,6 +1585,7 @@ void TrechRunAction::EndOfRunAction(const G4Run* run) {
   scores["hook_emit_dropped_count"] = hookEmitDroppedCount;
   scores["hook_predict_count"] = hookPredictCount;
   scores["hook_predict_out_of_domain_count"] = hookOutOfDomainCount;
+  if (hookNonFiniteStepCount > 0) scores["hook_non_finite_step_count"] = hookNonFiniteStepCount;
   scores["models_loaded"] = options_.modelsLoaded;
   if (!options_.modelArtifactsJson.empty()) {
     scores["model_artifacts"] = nlohmann::json::parse(options_.modelArtifactsJson);
@@ -1988,6 +1995,7 @@ void TrechRunAction::EndOfRunAction(const G4Run* run) {
   record.hookEmitDroppedCount = hookEmitDroppedCount;
   record.hookPredictCount = hookPredictCount;
   record.hookOutOfDomainCount = hookOutOfDomainCount;
+  record.hookNonFiniteStepCount = hookNonFiniteStepCount;
   record.modelsLoaded = options_.modelsLoaded;
   record.modelArtifactsJson = options_.modelArtifactsJson;
   record.labScriptJson = activeLabScriptJson_;
@@ -2593,6 +2601,9 @@ HookInferenceCounts TrechRunAction::dispatchHookContext(const std::string& hookN
   }
   if (report.outOfDomainCount > 0) {
     hookOutOfDomainCount_ += static_cast<int>(report.outOfDomainCount);
+  }
+  if (report.nonFiniteStepCount > 0) {
+    hookNonFiniteStepCount_ += static_cast<int>(report.nonFiniteStepCount);
   }
   return {report.outOfDomainCount, report.starvedCount, report.scaleMismatchCount};
 }

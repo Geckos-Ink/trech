@@ -23,7 +23,6 @@ implementation as the running path, with the Lean definition beside it for valid
 - **P2** · R8 · Conformance harness: a Lean reference evaluator (`@[export]` C symbols linked behind an opt-in `TRECH_ENABLE_LEAN`, default OFF, or a separate `lake exe` fed JSON) that checks the classic kernel on sampled or recorded inputs offline. Measure its cost; it never runs per step in production and never changes physics, RNG or emits. ([detail](#route-opened--2026-11-22))
 - **P2** · R8 · Hardware acceleration contract: Lean compiles to scalar CPU code, so accelerated kernels (C++ SIMD, LibTorch, GPU) stay the compute path. Define how a proof about an algorithm's model transfers to its accelerated implementation (shared algorithm spec, sampled conformance, documented reduction-order and fused-operation differences). ([detail](#route-opened--2026-11-22))
 - **P3** · R8 · More runs recording law checks: `analytic_compton_transfer` (validation and engine) and `analytic_beer_lambert` (engine, `attenuation.memoryless` at Geant4's own coefficient) record verdicts. Next: companions of `ctx.react` scenarios checking recorded per-cell probabilities with `checkProbabilityVector`, and an engine `ctx.lift` check of conserved weight per level from the recorded groups. Always observe-only and off the decision path; a companion check runs under the `validation` role. ([detail](#attenuation-at-geant4s-coefficient-2026-11-23))
-- **P3** · R3 · Non-finite steps beyond the per-call count: `nonFiniteSteps` is returned to the calling scenario only. Decide whether a run-level counter belongs in provenance (beside the hook/predict counters) and whether the engine trace should warn on the first such step, conditionally serialized so unaffected configs keep their hashes. ([detail](#non-finite-steps-counted-2026-11-23))
 - **P3** · R8 · Split inequality under the affine fallback: `split_le_parent` and `split_le_parent_ridge` cover full-basis (ridge) minimisers, but `DomainLearner` fits a side with fewer than four rows per quadratic coefficient on the affine part only, a minimiser over a subspace, so that side's error may exceed the parent's full-basis fit. Measure how often it happens on recorded learner calls and decide whether the gate should compare like with like. ([detail](#learner-gate-and-ridge-split-2026-11-23))
 - **P3** · R8 · Reals vs floats: bridge Mathlib's `ℝ` theorems to IEEE-754 kernels with stated error bounds, interval arithmetic or a rounding-model proof; until then label every Lean verdict as covering the real-valued statement only. Concrete case: an `exp` model output underflows to 0 below an encoded value of about −745, so the engine can publish 0 for a quantity `Trech.Methods.OutputLink` proves positive; decide whether to refuse it like an overflow. ([detail](#route-opened--2026-11-22))
 - **P3** · R3 · Leader ranking on shared calls: `decayedMean_needs_common_calls` shows that the leader (decayed mean log error over the calls each method predicted in) can rank a method that abstains on easy calls behind one it beats on every shared call; `decay.needs_common_calls` reproduces it on the engine. Measure how often methods abstain on recorded `ctx.evolveField` and operator runs, and decide whether the leader should rank on calls (or rows) every candidate predicted, as `rmse_common` already does, with a regression on the lamp and furnace either way. ([detail](#decayed-prequential-scores-2026-11-23))
@@ -33,6 +32,21 @@ implementation as the running path, with the Lean definition beside it for valid
 - **P3** · R5 · Geant4 secondary track: Lean statements of Geant4's basic laws (two-body kinematics, the Compton relation from four-momentum conservation, exponential attenuation, energy conservation in `SampleSecondaries`), attached through derived classes in shadow mode (inheritance preferred; `patches/geant4/` only for non-virtual code). Observation first; any replacement needs byte parity or a validated tolerance, a regression against the unpatched build and the owner's go-ahead. ([detail](AGENTS.md#geant4-secondary-track))
 - **gated** · R8 · Owner decision: whether to add a physics-specific Lean library (for example PhysLean) as a further reference checkout, so physical laws are also checked against it before being declared.
 - **gated** · R8 · Owner decision: when (if ever) Lean stops being optional for a given path.
+
+## Run-level non-finite steps (2026-11-30)
+
+- [x] Decision for the P3 item: yes to both. `HookDispatchReport::nonFiniteStepCount` sums each
+  dispatch's `ctx.evolve`/`ctx.interact` `nonFiniteSteps`; `TrechRunAction` accumulates it across
+  worker threads (a `G4Accumulable`) and adds the `onInit` tally, and the run writes
+  `hook_non_finite_step_count` to provenance and scores **only when non-zero**, so unaffected
+  runs keep byte-identical records (config hashes never involved: it is not config). Lab
+  scripts carry it in their init tally the same way. The first such step of a runtime writes one
+  `warn` trace record (on stderr when tracing is off) naming the call and hook.
+- [x] Tests: `trech_js_runtime` dispatches an `onRunEnd` whose `ctx.evolve` holds a NaN element
+  (report count 1; the finite `onEventEnd` reports 0) and the warning prints once;
+  `trech_provenance_writer` checks the key is absent at 0 and written at 4.
+- Not covered: no committed scenario takes a non-finite step today, so no recorded run carries
+  the key yet.
 
 ## Timestep choice (2026-11-30)
 

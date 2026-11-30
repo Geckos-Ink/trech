@@ -40,6 +40,7 @@ struct HookInitTallies {
   int emitDroppedCount = 0;
   int predictCount = 0;
   int outOfDomainCount = 0;
+  int nonFiniteStepCount = 0;  // ctx.evolve / ctx.interact steps outside the bounded-step theorems
 };
 
 // Mutable only between BeamOn calls. A real-time lab keeps one initialized
@@ -133,6 +134,7 @@ struct RunOptions {
   int hookInitEmitDroppedCount = 0;
   int hookInitPredictCount = 0;
   int hookInitOutOfDomainCount = 0;
+  int hookInitNonFiniteStepCount = 0;
   // Names of scenario-declared learned-inference models that actually loaded
   // (for provenance); sorted deterministically by JsRuntime.
   std::vector<std::string> modelsLoaded;

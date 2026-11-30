@@ -1515,6 +1515,14 @@ globalThis.TRECH_HOOKS = {onInit() { return {override: {
       out << "      heat: heat,\n";
       out << "      catalyst: catalyst\n";
       out << "    });\n";
+      out << "  },\n";
+      // A NaN element takes a step outside the bounded-step theorems; the dispatch report and
+      // the run's provenance count it.
+      out << "  onRunEnd(ctx) {\n";
+      out << "    ctx.evolve({ dt: 2.0, fields: [{ name: \"conversion\", min: 0, max: 1 }, \"heat\"],\n";
+      out << "      state: { conversion: [NaN, 0.2], heat: [300, 300] }, aux: { catalyst: [0, 1] },\n";
+      out << "      context: { rate_coefficient: 0.25 }, operator_role: \"reaction_state\",\n";
+      out << "      element_kind: \"parcel\" });\n";
       out << "  }\n";
       out << "};\n";
     }
@@ -1536,6 +1544,11 @@ globalThis.TRECH_HOOKS = {onInit() { return {override: {
                        "Expected 2 stages x 3 elements = 6 counted inferences.");
     failures += expect(eReport.starvedCount == 3 && eReport.scaleMismatchCount == 3,
                        "Expected evolve to count density unions and off-band evaluations per element.");
+    failures += expect(eReport.nonFiniteStepCount == 0,
+                       "Expected finite ctx.evolve calls to report no non-finite steps.");
+    const auto endReport = js.dispatchHook("onRunEnd", eCtx, nullptr, false);
+    failures += expect(endReport.invoked && endReport.nonFiniteStepCount == 1,
+                       "Expected the NaN element's conversion step counted once in the dispatch report.");
     const auto eEmits = js.takeEmittedRecords();
     failures += expect(eEmits.size() == 1, "Expected one evolve emit.");
     if (!eEmits.empty()) {

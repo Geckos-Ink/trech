@@ -183,6 +183,7 @@ void ProvenanceWriter::write(const ProvenanceRecord& record) const {
   j["hook_emit_dropped_count"] = record.hookEmitDroppedCount;
   j["hook_predict_count"] = record.hookPredictCount;
   j["hook_predict_out_of_domain_count"] = record.hookOutOfDomainCount;
+  if (record.hookNonFiniteStepCount > 0) j["hook_non_finite_step_count"] = record.hookNonFiniteStepCount;
   j["models_loaded"] = record.modelsLoaded;
   if (!record.modelArtifactsJson.empty()) {
     j["model_artifacts"] = nlohmann::json::parse(record.modelArtifactsJson);

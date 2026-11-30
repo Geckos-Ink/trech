@@ -142,6 +142,10 @@ struct JsRuntimeState {
   // (low-confidence extrapolations) -- workstream 3a run-level accountability.
   std::size_t callOutOfDomainCount = 0;
   std::size_t totalOutOfDomainCount = 0;
+  // Bounded-step escapes of ctx.evolve / ctx.interact (per dispatch and per runtime); the first one
+  // of a runtime writes one trace warning.
+  std::size_t callNonFiniteSteps = 0;
+  std::size_t totalNonFiniteSteps = 0;
   std::size_t callStarvedCount = 0;
   std::size_t callScaleMismatchCount = 0;
   // Engine-trace attribution for the running hook invocation (only counted while tracing):
@@ -162,6 +166,20 @@ struct JsRuntimeState {
   trech::ml::RivalArbitration cascadeRivalArbitration;  // The same for routed ctx.interact pair rivals.
   trech::ml::RivalArbitration interactRivalArbitration;
 };
+
+// Adds one call's bounded-step escapes (Trech.Methods.Evolve: a non-finite increment or a NaN
+// result) to the dispatch and runtime totals. The runtime's first one writes a trace warning, which
+// reaches stderr when the trace is off, so a run cannot carry NaN state silently.
+void countNonFiniteSteps(JsRuntimeState& state, const char* call, std::size_t steps) {
+  if (steps == 0) return;
+  const bool first = state.totalNonFiniteSteps == 0;
+  state.callNonFiniteSteps += steps;
+  state.totalNonFiniteSteps += steps;
+  if (first)
+    trech::trace::record(trech::trace::Level::Summary, "operator",
+                         std::string(call) + " took a non-finite step (outside the bounded-step theorems)",
+                         {{"call", call}, {"non_finite_steps", steps}, {"hook", state.activeHookName}}, "warn");
+}
 
 struct JsRuntime::Impl {
   JSRuntime* rt = nullptr;
@@ -2999,6 +3017,7 @@ static JSValue jsHookEvolve(JSContext* ctx, JSValueConst /*this_val*/, int argc,
   state->totalPredictCount += run.inferenceCount;
   state->callOutOfDomainCount += run.outOfDomainInferenceCount;
   state->totalOutOfDomainCount += run.outOfDomainInferenceCount;
+  countNonFiniteSteps(*state, "ctx.evolve", run.nonFiniteSteps);
   state->callStarvedCount += run.starvedInferenceCount;
   state->callScaleMismatchCount += run.scaleMismatchedInferenceCount;
 
@@ -4688,6 +4707,7 @@ static JSValue jsHookInteract(JSContext* ctx, JSValueConst /*this_val*/,
   runtime->totalOutOfDomainCount += run.outOfDomainInferenceCount;
   runtime->callStarvedCount += run.starvedInferenceCount;
   runtime->callScaleMismatchCount += run.scaleMismatchedInferenceCount;
+  countNonFiniteSteps(*runtime, "ctx.interact", run.nonFiniteSteps);
 
   JSValue result = JS_NewObject(ctx);
   JS_SetPropertyStr(ctx, result, "ran", JS_NewBool(ctx, run.ran));
@@ -6890,6 +6910,7 @@ void JsRuntime::loadDeclaredModels() {
   impl_->state.modelOperatorMetadata.clear();
   impl_->state.totalPredictCount = 0;
   impl_->state.totalOutOfDomainCount = 0;
+  impl_->state.totalNonFiniteSteps = 0;
   nlohmann::json root;
   try {
     root = nlohmann::json::parse(impl_->state.lastConfigJson);
@@ -7007,6 +7028,7 @@ HookDispatchReport JsRuntime::dispatchHook(const std::string& hookName,
   impl_->state.callDroppedEmits = 0;
   impl_->state.callPredictCount = 0;
   impl_->state.callOutOfDomainCount = 0;
+  impl_->state.callNonFiniteSteps = 0;
   impl_->state.callStarvedCount = 0;
   impl_->state.callScaleMismatchCount = 0;
   impl_->state.callReactSequence = 0;
@@ -7287,6 +7309,7 @@ HookDispatchReport JsRuntime::dispatchHook(const std::string& hookName,
   report.emitDroppedCount = impl_->state.callDroppedEmits;
   report.predictCount = impl_->state.callPredictCount;
   report.outOfDomainCount = impl_->state.callOutOfDomainCount;
+  report.nonFiniteStepCount = impl_->state.callNonFiniteSteps;
   report.starvedCount = impl_->state.callStarvedCount;
   report.scaleMismatchCount = impl_->state.callScaleMismatchCount;
 

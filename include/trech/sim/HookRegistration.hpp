@@ -102,6 +102,7 @@ inline void fillPreRunHookProvenance(ProvenanceRecord& record, const TrechConfig
   record.hookEmitDroppedCount = options.hookInitEmitDroppedCount;
   record.hookPredictCount = options.hookInitPredictCount;
   record.hookOutOfDomainCount = options.hookInitOutOfDomainCount;
+  record.hookNonFiniteStepCount = options.hookInitNonFiniteStepCount;
 }
 
 }  // namespace trech::sim

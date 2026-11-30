@@ -44,13 +44,15 @@ nlohmann::json sourceIdentity(const std::string& entry, const std::vector<JsSour
 }
 
 nlohmann::json tallyJson(const HookInitTallies& init) {
-  return {{"dispatched", init.dispatched},
-          {"patch_count", init.patchCount},
-          {"ignored_patch_paths", init.ignoredPatchPaths},
-          {"emit_count", init.emitCount},
-          {"emit_dropped_count", init.emitDroppedCount},
-          {"predict_count", init.predictCount},
-          {"predict_out_of_domain_count", init.outOfDomainCount}};
+  nlohmann::json out = {{"dispatched", init.dispatched},
+                        {"patch_count", init.patchCount},
+                        {"ignored_patch_paths", init.ignoredPatchPaths},
+                        {"emit_count", init.emitCount},
+                        {"emit_dropped_count", init.emitDroppedCount},
+                        {"predict_count", init.predictCount},
+                        {"predict_out_of_domain_count", init.outOfDomainCount}};
+  if (init.nonFiniteStepCount > 0) out["non_finite_step_count"] = init.nonFiniteStepCount;
+  return out;
 }
 
 }  // namespace
@@ -111,6 +113,7 @@ LabScriptCandidate LabScriptHost::prepare(const nlohmann::json& changes) const {
   candidate.init.emitDroppedCount = static_cast<int>(report.emitDroppedCount);
   candidate.init.predictCount = static_cast<int>(report.predictCount);
   candidate.init.outOfDomainCount = static_cast<int>(report.outOfDomainCount);
+  candidate.init.nonFiniteStepCount = static_cast<int>(report.nonFiniteStepCount);
   return candidate;
 }
 

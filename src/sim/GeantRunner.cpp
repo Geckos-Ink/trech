@@ -752,6 +752,7 @@ int GeantLabRunner::run(const TrechConfig& cfg) {
     impl_->options.hookInitEmitDroppedCount = init.emitDroppedCount;
     impl_->options.hookInitPredictCount = init.predictCount;
     impl_->options.hookInitOutOfDomainCount = init.outOfDomainCount;
+    impl_->options.hookInitNonFiniteStepCount = init.nonFiniteStepCount;
   }
   if (!impl_->geometryRefusal.empty()) {
     throw std::runtime_error(impl_->geometryRefusal +

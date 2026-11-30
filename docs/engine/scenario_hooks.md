@@ -574,7 +574,10 @@ load. Changing either after startup requires a restart.
   overflowing increment lands on the bound it points to, and a NaN stays NaN (no comparison with
   NaN is true, so the bounds cannot catch it). For example, a learned rate of `1e308` with
   `dt: 10` overflows to infinity and puts a `[0, 1]` field at `1`; the report then shows
-  `nonFiniteSteps: 1`. A finite call reports `0`. `selection` contains the explicit/contextual mode,
+  `nonFiniteSteps: 1`. A finite call reports `0`. The run adds every call's count into
+  `hook_non_finite_step_count` in provenance and scores (written only when non-zero), and the
+  first such step of a run prints one warning (`ctx.evolve took a non-finite step …`, a trace
+  record with severity `warn` when tracing is on). `selection` contains the explicit/contextual mode,
   `selected`/`ambiguous`/`no_compatible` status, selected model names, and a per-model trace with
   compatibility reason and missing context keys. Each evolution `trace[i]` adds
   `integratedFields`, `assignedFields`,

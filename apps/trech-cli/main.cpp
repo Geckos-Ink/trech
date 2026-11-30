@@ -446,6 +446,7 @@ int main(int argc, char** argv) {
       options.hookInitPredictCount = static_cast<int>(initReport.predictCount);
       options.hookInitOutOfDomainCount =
           static_cast<int>(initReport.outOfDomainCount);
+      options.hookInitNonFiniteStepCount = static_cast<int>(initReport.nonFiniteStepCount);
       options.modelsLoaded = js.loadedModelNames();
       trech::applyRunOverrides(cfg, options);
       options.hookRuntime = &js;

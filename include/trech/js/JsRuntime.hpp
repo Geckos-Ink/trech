@@ -96,6 +96,9 @@ struct HookDispatchReport {
   // the same effective ancestry as cascade traces. Neither implies hull OOD.
   std::size_t starvedCount = 0;
   std::size_t scaleMismatchCount = 0;
+  // ctx.evolve / ctx.interact steps outside the bounded-step theorems (Trech.Methods.Evolve): a
+  // non-finite increment or a NaN result, the sum of the calls' `nonFiniteSteps`.
+  std::size_t nonFiniteStepCount = 0;
 };
 
 // One file an evaluation read, with the SHA-256 of the bytes it read at that moment.

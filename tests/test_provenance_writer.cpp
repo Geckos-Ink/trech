@@ -118,6 +118,7 @@ int main() {
 
   writer.write(record);
   record.phase = "run_end";
+  record.hookNonFiniteStepCount = 4;
   record.modelArtifactsJson = R"({"schema":"trech_model_artifacts_v1","models":[{"name":"missing","loaded":false,"sha256":null,"size_bytes":null}]})";
   writer.write(record);
   // Without hooks the host-math identity stays out of the record (historical shape).
@@ -224,11 +225,15 @@ int main() {
              "System event stddev mismatch.")) {
     return 1;
   }
+  if (expect(!json.contains("hook_non_finite_step_count"),
+             "A run without non-finite operator steps must keep its historical provenance shape.")) return 1;
 
   std::getline(in, line);
   const auto end = nlohmann::json::parse(line);
   if (expect(end.at("model_artifacts") == nlohmann::json::parse(record.modelArtifactsJson),
              "Provenance lost typed artifact snapshot.")) return 1;
+  if (expect(end.at("hook_non_finite_step_count") == 4,
+             "Provenance must record the run's non-finite ctx.evolve/ctx.interact steps.")) return 1;
   std::getline(in, line);
   const auto noHooks = nlohmann::json::parse(line);
   if (expect(!noHooks.contains("hooks_math") && noHooks.at("hooks_enabled") == false,

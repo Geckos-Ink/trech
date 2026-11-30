@@ -396,6 +396,8 @@ private:
   // domain (low-confidence extrapolations) -- the auditable "acting on the
   // coverage flag" run fact (workstream 3a).
   G4Accumulable<G4int> hookOutOfDomainCount_;
+  // ctx.evolve / ctx.interact steps outside the bounded-step theorems (HookDispatchReport).
+  G4Accumulable<G4int> hookNonFiniteStepCount_;
 };
 
 } // namespace trech
