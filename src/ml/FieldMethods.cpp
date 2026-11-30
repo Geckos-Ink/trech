@@ -121,6 +121,10 @@ void buildLattice(const FieldSystem& sys, LatticeRun& m, double dxMm, bool flow,
     if (axis == -2) { m.reason = "body acceleration is not axis-aligned"; return; }
     const double extent = axis >= 0 ? shape[static_cast<std::size_t>(axis)] * m.dxM : 0.0;
     m.freeFall = axis >= 0 ? std::sqrt(std::abs(g * props.expansionPerUnit) * sys.span * extent) : 0.0;
+    // Trech.Methods.Timestep (formal/Trech/Methods/Timestep.lean): the viscous bound alone gives
+    // tau = 2 (flow_tau_viscous) and any smaller dt keeps 1/2 < tau <= 2 (flow_tau_range); the Mach
+    // bound keeps U dt/dx <= machTarget cs (mach_bound); D / ((tau - 1/2)/3) = kappa/nu whatever dt
+    // (prandtl_kept). The 3 and 1/3 are D3Q19's 1/cs2 and cs2 (Trech.Methods.VelocitySets.d3q19).
     double dt = 0.5 * m.dxM * m.dxM / nu;  // tau <= 2
     if (m.freeFall > 0) dt = std::min(dt, opt.machTarget * std::sqrt(1.0 / 3.0) * m.dxM / m.freeFall);
     s.tau = 0.5 + 3.0 * nu * dt / (m.dxM * m.dxM);
@@ -134,6 +138,8 @@ void buildLattice(const FieldSystem& sys, LatticeRun& m, double dxMm, bool flow,
     m.dt = dt;
   } else {
     s.flow = false;
+    // Trech.Methods.Timestep.conductive_tau: 0.25 is D3Q7's cs2, so the lattice relaxes at
+    // tau- = conductiveTau exactly; dt then returns kappa dt/dx^2 = D (conductive_roundtrip).
     s.diffusivity = 0.25 * (opt.conductiveTau - 0.5);
     m.dt = s.diffusivity * m.dxM * m.dxM / kappa;
   }

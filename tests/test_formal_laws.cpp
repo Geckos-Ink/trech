@@ -14,6 +14,7 @@
 #include "trech/ml/DecayedScore.hpp"
 #include "trech/ml/DiscreteTransition.hpp"
 #include "trech/ml/DomainLearner.hpp"
+#include "trech/ml/FieldMethods.hpp"
 #include "trech/ml/GenericSurrogate.hpp"
 #include "trech/ml/GroupHierarchy.hpp"
 #include "trech/ml/LeastSquaresStatistics.hpp"
@@ -884,6 +885,99 @@ void ratePairs() {
   expect(formal::checkAgreement("rates.rounded_tau_negative_control", "Trech.Methods.Rates.default_scalar_plus",
                                 {unguarded}, {1.0}, 0.0, 0.0),
          false);
+}
+
+void timestepPairs() {
+  // Trech.Methods.Timestep on the registered lattice field methods: build lattice_convective and
+  // lattice_conductive on a 48 x 48 x 96 mm box over a grid of viscosity, diffusivity, gravity
+  // and conductive tau, and check the dt_s, tau and lattice diffusivity their summaries report.
+  auto entry = [](const std::string& name) -> const trech::ml::FieldMethodEntry& {
+    for (const auto& e : trech::ml::fieldMethodRegistry())
+      if (e.name == name) return e;
+    throw std::runtime_error("no field method " + name);
+  };
+  auto system = [](double nu, double kappa, double g, double conductiveTau) {
+    trech::ml::FieldSystem sys;
+    sys.region.shape = "box";
+    sys.region.sizeMm = {48, 48, 96};
+    sys.cellMin = {{0, 0, 0}};
+    sys.cellMax = {{48, 48, 96}};
+    sys.properties.kinematicViscosityM2S = nu;
+    sys.properties.diffusivityM2S = kappa;
+    sys.properties.expansionPerUnit = 2e-4;
+    sys.properties.bodyAccelerationM2S = {0, 0, g};
+    sys.initial = {0.0};
+    sys.options.cellMm = 6.0;
+    sys.options.conductiveTau = conductiveTau;
+    sys.span = 1.0;
+    sys.links.resize(1);
+    sys.volumeMm3 = {48.0 * 48 * 96};
+    sys.exposedFraction = {1.0};
+    return sys;
+  };
+  const trech::ml::FieldEvolutionInput first;
+  const double dx = 6e-3, M = 0.15, cs = std::sqrt(1.0 / 3.0);
+  std::vector<double> range, mach, prandtl, ratio, viscousTau, assumedTwo, constantTwo;
+  std::size_t viscous = 0, machLimited = 0;
+  for (double nu : {1e-7, 1e-6, 1e-4})
+    for (double kappa : {1e-7, 1.4e-7, 1e-5})
+      for (double g : {0.0, -9.81}) {
+        const auto sys = system(nu, kappa, g, 1.0);
+        auto method = entry("lattice_convective").make();
+        const std::string reason = method->build(sys, first);
+        if (!reason.empty()) {
+          std::fprintf(stderr, "timestepPairs: lattice_convective refused: %s\n", reason.c_str());
+          ++failures;
+          continue;
+        }
+        const auto info = method->summary()["lattice"];
+        const double dt = info["dt_s"], tau = info["tau"], D = info["scalar_diffusivity_lattice"],
+                     U = info["free_fall_velocity_m_s"];
+        range.push_back(tau > 0.5 && tau <= 2.0 + 1e-15 ? 0.0 : 1.0);
+        mach.push_back(U * dt / dx <= M * cs * (1 + 1e-14) ? 0.0 : 1.0);
+        prandtl.push_back(D / ((tau - 0.5) / 3.0));
+        ratio.push_back(kappa / nu);
+        if (U > 0 && dt < 0.5 * dx * dx / nu) ++machLimited;
+        else { ++viscous; viscousTau.push_back(tau); }
+        assumedTwo.push_back(tau);
+        constantTwo.push_back(2.0);
+      }
+  std::printf("timestep: %zu viscous-limited and %zu Mach-limited convective lattices\n", viscous, machLimited);
+  expect(formal::checkAgreement("timestep.flow_tau_range", "Trech.Methods.Timestep.flow_tau_range", range,
+                                std::vector<double>(range.size(), 0.0), 0.0, 0.0));
+  expect(formal::checkAgreement("timestep.flow_tau_viscous", "Trech.Methods.Timestep.flow_tau_viscous", viscousTau,
+                                std::vector<double>(viscousTau.size(), 2.0), 0.0, 1e-15));
+  expect(formal::checkAgreement("timestep.mach_bound", "Trech.Methods.Timestep.mach_bound", mach,
+                                std::vector<double>(mach.size(), 0.0), 0.0, 0.0));
+  expect(formal::checkAgreement("timestep.prandtl_kept", "Trech.Methods.Timestep.prandtl_kept", prandtl, ratio, 0.0,
+                                1e-12));
+  // Negative control: tau = 2 holds only where the viscous bound chose dt.
+  expect(formal::checkAgreement("timestep.always_two_negative_control", "Trech.Methods.Timestep.flow_tau_viscous",
+                                assumedTwo, constantTwo, 0.0, 1e-15),
+         false);
+
+  std::vector<double> tauBack, tauDeclared, dBack, dLattice;
+  for (double tc : {0.51, 1.0, 3.0})
+    for (double kappa : {1e-7, 1.4e-7, 1e-5}) {
+      const auto sys = system(1e-6, kappa, -9.81, tc);
+      auto method = entry("lattice_conductive").make();
+      const std::string reason = method->build(sys, first);
+      if (!reason.empty()) {
+        std::fprintf(stderr, "timestepPairs: lattice_conductive refused: %s\n", reason.c_str());
+        ++failures;
+        continue;
+      }
+      const auto info = method->summary()["lattice"];
+      const double dt = info["dt_s"], D = info["scalar_diffusivity_lattice"];
+      tauBack.push_back(0.5 + D / trech::lattice::velocitySet("D3Q7").cs2);
+      tauDeclared.push_back(tc);
+      dBack.push_back(kappa * dt / (dx * dx));
+      dLattice.push_back(D);
+    }
+  expect(formal::checkAgreement("timestep.conductive_tau", "Trech.Methods.Timestep.conductive_tau", tauBack,
+                                tauDeclared, 0.0, 1e-15));
+  expect(formal::checkAgreement("timestep.conductive_roundtrip", "Trech.Methods.Timestep.conductive_roundtrip", dBack,
+                                dLattice, 0.0, 1e-14));
 }
 
 void stopPairs() {
@@ -3424,6 +3518,7 @@ int main(int argc, char** argv) {
     stopPairs();
     velocitySetPairs();
     ratePairs();
+    timestepPairs();
     wallPairs();
     transitionPairs();
     transitionConservation();

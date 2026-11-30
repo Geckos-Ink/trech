@@ -620,6 +620,26 @@
       "conformance": {"test": "tests/test_formal_laws.cpp", "checks": ["rates.within_zero_two", "rates.magic_product", "rates.default_scalar_plus", "rates.diffusivity_roundtrip", "rates.refuses_outside", "rates.rounded_tau_negative_control"]}
     },
     {
+      "id": "lattice.timestep_choice",
+      "role": "method_property",
+      "statement": "The lattice field methods' timestep keeps the flow relaxation time in (1/2, 2] (exactly 2 under the viscous bound dt = dx^2/(2 nu)), keeps the free-fall velocity at or below the Mach target in lattice units, and keeps the lattice diffusivity over the lattice viscosity equal to the declared kappa/nu; the conductive lattice relaxes at exactly the declared conductive tau on D3Q7, and kappa dt/dx^2 returns its lattice diffusivity.",
+      "lean": {
+        "file": "formal/Trech/Methods/Timestep.lean",
+        "declarations": [
+          "Trech.Methods.Timestep.flow_tau_viscous",
+          "Trech.Methods.Timestep.flow_tau_range",
+          "Trech.Methods.Timestep.mach_bound",
+          "Trech.Methods.Timestep.prandtl_kept",
+          "Trech.Methods.Timestep.conductive_tau",
+          "Trech.Methods.Timestep.conductive_roundtrip"
+        ]
+      },
+      "classic": [
+        {"path": "src/ml/FieldMethods.cpp", "cites": "Trech.Methods.Timestep"}
+      ],
+      "conformance": {"test": "tests/test_formal_laws.cpp", "checks": ["timestep.flow_tau_range", "timestep.flow_tau_viscous", "timestep.mach_bound", "timestep.prandtl_kept", "timestep.always_two_negative_control", "timestep.conductive_tau", "timestep.conductive_roundtrip"]}
+    },
+    {
       "id": "group.assembly_conserves",
       "role": "method_property",
       "statement": "One lifting level puts every element in exactly one group; the group weights add up to the population's total weight, and when no group weighs zero the groups' weighted first moment (weight times centroid) equals the elements', so total weight and centre of weight are the same at every level.",

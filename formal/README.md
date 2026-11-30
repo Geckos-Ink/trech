@@ -25,6 +25,7 @@ Contract: [formal-laws handbook](../AGENTS/engine/formal/AGENTS.md).
 | [`Trech/Methods/Buoyancy.lean`](Trech/Methods/Buoyancy.lean) | `Trech.Methods.Buoyancy` | [`LatticeKinetic.cpp`](../src/core/LatticeKinetic.cpp) (`advanceLattice`, the convective coupling's mean-reference buoyancy) |
 | [`Trech/Methods/Splitting.lean`](Trech/Methods/Splitting.lean) | `Trech.Methods.Splitting` | [`LatticeKinetic.cpp`](../src/core/LatticeKinetic.cpp) (`advanceLattice`, the step order of the convective coupling) |
 | [`Trech/Methods/Stop.lean`](Trech/Methods/Stop.lean) | `Trech.Methods.Stop` | [`LatticeKinetic.cpp`](../src/core/LatticeKinetic.cpp) (`advanceLattice`, the stop on a nonphysical cell) |
+| [`Trech/Methods/Timestep.lean`](Trech/Methods/Timestep.lean) | `Trech.Methods.Timestep` | [`FieldMethods.cpp`](../src/ml/FieldMethods.cpp) (`buildLattice`, the timestep of the lattice field methods) |
 | [`Trech/Methods/Rates.lean`](Trech/Methods/Rates.lean) | `Trech.Methods.Rates` | [`LatticeContinuum.cpp`](../src/core/LatticeContinuum.cpp) (`Lattice::Lattice`, the TRT relaxation rates) |
 | [`Trech/Methods/VelocitySets.lean`](Trech/Methods/VelocitySets.lean) | `Trech.Methods.VelocitySets` | [`LatticeContinuum.cpp`](../src/core/LatticeContinuum.cpp) (`sets`, the four velocity tables and their moments) |
 | [`Trech/Methods/AbsentSlot.lean`](Trech/Methods/AbsentSlot.lean) | `Trech.Methods.AbsentSlot` | [`GroupHierarchy.cpp`](../src/ml/GroupHierarchy.cpp) (coverage of the absent slots `ctx.lift` fills) |
