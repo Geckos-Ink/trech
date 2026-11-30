@@ -706,6 +706,121 @@ void movingWallPairs() {
   }
 }
 
+void advectPairs() {
+  // Trech.Methods.Advect on the classic scalarStep: the advected equilibrium carries the flux
+  // v u, and the collision relaxes each cell's flux toward it at omegaMinus.
+  struct Case {
+    const char *name, *moments, *flux, *negative, *rateOne;
+  };
+  const Case cases[] = {
+      {"D2Q5", "advect.D2Q5.velocity_moments", "advect.D2Q5.flux", "advect.D2Q5.no_relaxation_negative_control",
+       "advect.D2Q5.rate_one"},
+      {"D3Q7", "advect.D3Q7.velocity_moments", "advect.D3Q7.flux", "advect.D3Q7.no_relaxation_negative_control",
+       "advect.D3Q7.rate_one"},
+  };
+  for (const Case& c : cases) {
+    const trech::lattice::VelocitySet& set = trech::lattice::velocitySet(c.name);
+    const std::size_t Q = set.q(), F = 64, total = Q * F;
+    expect(formal::checkVelocityMoments(c.moments, "Trech.Methods.Advect.advEq_moment", Q, set.cx.data(), set.cy.data(),
+                                        set.cz.data(), set.w.data(), set.cs2, set.dimensions, 1e-15));
+    const double* axes[3] = {set.cx.data(), set.cy.data(), set.cz.data()};
+    for (double omegaMinus : {1.0 / (0.5 + 0.25 / 0.35), 1.0}) {
+      std::mt19937_64 rng(omegaMinus == 1.0 ? 0xADC0FFEEu : 0xADBEEF01u);
+      std::uniform_real_distribution<double> unit(0.0, 1.0);
+      std::vector<double> g(total), post(total), value(F), u[3], constant(F);
+      for (auto& axis : u) axis.assign(F, 0.0);
+      std::vector<int32_t> src(total);
+      std::iota(src.begin(), src.end(), 0);
+      for (std::size_t i = 0; i < F; ++i) {
+        const double v = 0.5 + unit(rng);
+        for (std::size_t q = 0; q < Q; ++q) g[q * F + i] = set.w[q] * v * (1.0 + 0.4 * (unit(rng) - 0.5));
+        for (int a = 0; a < set.dimensions; ++a) u[a][i] = 0.2 * (unit(rng) - 0.5);
+        constant[i] = 0.05 * (unit(rng) - 0.5);  // a source adds no flux (sum w c = 0)
+      }
+      std::vector<double> J0(3 * F), v0(F);
+      for (std::size_t i = 0; i < F; ++i)
+        for (std::size_t q = 0; q < Q; ++q) {
+          v0[i] += g[q * F + i];
+          for (int a = 0; a < 3; ++a) J0[a * F + i] += axes[a][q] * g[q * F + i];
+        }
+      trech::LatticeScalarView view;
+      view.set = {Q, set.cx.data(), set.cy.data(), set.cz.data(), set.w.data(), set.opp.data(), set.cs2};
+      view.cells = F;
+      view.omegaPlus = 1.0 / 0.9;
+      view.omegaMinus = omegaMinus;
+      view.g = g.data();
+      view.post = post.data();
+      view.src = src.data();
+      view.value = value.data();
+      view.constant = constant.data();
+      trech::advanceScalarLattice(view, u[0].data(), u[1].data(), u[2].data(), 1);
+      std::vector<double> flux, relaxed, carried;
+      for (std::size_t i = 0; i < F; ++i)
+        for (int a = 0; a < 3; ++a) {
+          double J = 0;
+          for (std::size_t q = 0; q < Q; ++q) J += axes[a][q] * g[q * F + i];
+          flux.push_back(J);
+          relaxed.push_back(J0[a * F + i] - omegaMinus * (J0[a * F + i] - v0[i] * u[a][i]));
+          carried.push_back(v0[i] * u[a][i]);
+        }
+      if (omegaMinus == 1.0) {
+        expect(formal::checkAgreement(c.rateOne, "Trech.Methods.Advect.flux_rate_one", flux, carried, 1e-15, 1e-13));
+      } else {
+        expect(formal::checkAgreement(c.flux, "Trech.Methods.Advect.scalarTRT_flux", flux, relaxed, 1e-15, 1e-13));
+        // Negative control: the flux does not jump to v u when omegaMinus != 1 (flux_deviation).
+        expect(formal::checkAgreement(c.negative, "Trech.Methods.Advect.flux_deviation", flux, carried, 1e-15, 1e-13),
+               false);
+      }
+    }
+  }
+
+  // Galilean drift (flux_total): a periodic 16 x 12 D2Q5 box started at the advected equilibrium
+  // of a blob, advected at a uniform velocity for 300 steps, keeps its total flux at u times its
+  // total value, so its centre moves exactly u per step.
+  const trech::lattice::VelocitySet& set = trech::lattice::velocitySet("D2Q5");
+  const int nx = 16, ny = 12;
+  const std::size_t Q = set.q(), F = static_cast<std::size_t>(nx * ny), total = Q * F;
+  const double U[2] = {0.07, -0.03};
+  std::vector<int32_t> src(total);
+  for (std::size_t k = 0; k < Q; ++k)
+    for (int y = 0; y < ny; ++y)
+      for (int x = 0; x < nx; ++x) {
+        const int px = ((x - static_cast<int>(set.cx[k])) % nx + nx) % nx;
+        const int py = ((y - static_cast<int>(set.cy[k])) % ny + ny) % ny;
+        src[k * F + static_cast<std::size_t>(y * nx + x)] = static_cast<int32_t>(k * F + static_cast<std::size_t>(py * nx + px));
+      }
+  std::vector<double> g(total), post(total), value(F), ux(F, U[0]), uy(F, U[1]), uz(F, 0.0);
+  for (int y = 0; y < ny; ++y)
+    for (int x = 0; x < nx; ++x) {
+      const double dx = x - 7.5, dy = y - 5.5, v = 1.0 + std::exp(-(dx * dx + dy * dy) / 8.0);
+      const std::size_t i = static_cast<std::size_t>(y * nx + x);
+      for (std::size_t q = 0; q < Q; ++q)
+        g[q * F + i] = set.w[q] * v * (1.0 + (set.cx[q] * U[0] + set.cy[q] * U[1]) / set.cs2);
+    }
+  trech::LatticeScalarView view;
+  view.set = {Q, set.cx.data(), set.cy.data(), set.cz.data(), set.w.data(), set.opp.data(), set.cs2};
+  view.cells = F;
+  view.omegaPlus = 1.0 / 0.8;
+  view.omegaMinus = 1.0 / (0.5 + 0.25 / 0.3);
+  view.g = g.data();
+  view.post = post.data();
+  view.src = src.data();
+  view.value = value.data();
+  auto moment = [&](const double* c) {
+    std::vector<double> terms(total);
+    for (std::size_t k = 0; k < total; ++k) terms[k] = (c ? c[k / F] : 1.0) * g[k];
+    return formal::compensatedSum(terms.data(), total);
+  };
+  const double mass = moment(nullptr);
+  std::vector<double> flux, drift;
+  for (int n = 0; n < 300; ++n) {
+    trech::advanceScalarLattice(view, ux.data(), uy.data(), uz.data(), 1);
+    flux.insert(flux.end(), {moment(set.cx.data()), moment(set.cy.data())});
+    drift.insert(drift.end(), {U[0] * mass, U[1] * mass});
+  }
+  expect(formal::checkAgreement("advect.galilean_drift", "Trech.Methods.Advect.flux_total", flux, drift, 1e-13, 1e-12));
+}
+
 void scalarLatticePairs() {
   // Trech.Methods.Lattice.advectedEquilibrium_sum + relaxTRT_sum_eq + stream_sum_eq on the engine's
   // scalar lattice: zero-flux walls, an interior solid block, a prescribed advection velocity and
@@ -2750,6 +2865,7 @@ int main(int argc, char** argv) {
     forcePairs();
     relaxPairs();
     movingWallPairs();
+    advectPairs();
     wallPairs();
     transitionPairs();
     transitionConservation();

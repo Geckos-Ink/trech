@@ -75,6 +75,9 @@ void scalarValues(LatticeScalarView& s) {
 // total by exactly add (scalarSource_sum), so with add = rate * (target - value) + constant one
 // step leaves (1 - rate) of the distance to the target (relaxStep_sub_target); the value stays
 // between itself and the target only for 0 <= rate <= 1 (relaxStep_between), and rate > 2 diverges.
+// Trech.Methods.Advect (formal/Trech/Methods/Advect.lean): the equilibrium below carries the flux
+// value * u (advEq_moment), the collision relaxes each cell's flux toward it at omegaMinus
+// (scalarTRT_flux), and a box at equilibrium drifts at exactly u per step (flux_total).
 void scalarStep(LatticeScalarView& s, const double* ux, const double* uy, const double* uz,
                 const double* source) {
   const std::size_t F = s.cells, Q = s.set.q;

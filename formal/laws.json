@@ -493,6 +493,25 @@
       "conformance": {"test": "tests/test_formal_laws.cpp", "checks": ["moving_wall.odd_moments", "moving_wall.balance", "moving_wall.exchange_negative_control", "moving_wall.tangential_no_mass", "moving_wall.fixed_point", "moving_wall.couette_profile"]}
     },
     {
+      "id": "lattice.advection_flux",
+      "role": "method_property",
+      "statement": "With lattice moments sum w c_i = 0 and sum w c_i c_j = cs2 delta_ij, the scalar lattice's advected equilibrium w v (1 + c.u/cs2) has first moment v u; for odd directions, the collision plus a source spread by the weights gives a cell's flux J - omega-(J - v u_a), so the deviation from v u_a is multiplied by 1 - omega- per collision and vanishes at omega- = 1, and the source adds no flux; summed over cells with one velocity, a total flux equal to u times the total value is kept, so the scalar drifts at exactly u.",
+      "lean": {
+        "file": "formal/Trech/Methods/Advect.lean",
+        "declarations": [
+          "Trech.Methods.Advect.advEq_moment",
+          "Trech.Methods.Advect.scalarTRT_flux",
+          "Trech.Methods.Advect.flux_deviation",
+          "Trech.Methods.Advect.flux_rate_one",
+          "Trech.Methods.Advect.flux_total"
+        ]
+      },
+      "classic": [
+        {"path": "src/core/LatticeKinetic.cpp", "cites": "Trech.Methods.Advect"}
+      ],
+      "conformance": {"test": "tests/test_formal_laws.cpp", "checks": ["advect.D2Q5.velocity_moments", "advect.D2Q5.flux", "advect.D2Q5.no_relaxation_negative_control", "advect.D2Q5.rate_one", "advect.D3Q7.flux", "advect.galilean_drift"]}
+    },
+    {
       "id": "group.assembly_conserves",
       "role": "method_property",
       "statement": "One lifting level puts every element in exactly one group; the group weights add up to the population's total weight, and when no group weighs zero the groups' weighted first moment (weight times centroid) equals the elements', so total weight and centre of weight are the same at every level.",
