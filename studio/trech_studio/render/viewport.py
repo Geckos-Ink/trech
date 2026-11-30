@@ -141,6 +141,7 @@ if WGPU_AVAILABLE:
                 renderer.draw()
                 cost = time.perf_counter() - started + self._prepare_seconds
                 self._prepare_seconds = 0.0
+                self._budget.observe_gpu(renderer.take_gpu_sample())
                 changed = self._budget.observe(cost)
                 if changed:
                     started = time.perf_counter()

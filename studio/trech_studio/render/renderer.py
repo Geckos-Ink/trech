@@ -30,6 +30,7 @@ from .metaballs import gaussian_surface_mesh, density_surface_mesh, DensityGrid
 from .density import DensityDisplay, mass_level
 from .playback import Playback, bond_segments, particle_instances, vector_segments
 from .adaptive import RenderBudget
+from .gpu_timing import GpuFrameTimer, device_features
 from .materials import material_meshes, colored_material_mesh, sorted_triangles
 
 _SHADER_DIR = Path(__file__).resolve().parent / "shaders"
@@ -43,6 +44,12 @@ def _request_device() -> "wgpu.GPUDevice":
     gpu = getattr(wgpu, "gpu", None)
     if gpu is not None and hasattr(gpu, "request_adapter_sync"):
         adapter = gpu.request_adapter_sync(power_preference="high-performance")
+        features = device_features(adapter)
+        if features:
+            try:
+                return adapter.request_device_sync(required_features=features)
+            except Exception:  # noqa: BLE001 - fall back to a device without optional features
+                pass
         return adapter.request_device_sync()
     # Older API shape.
     adapter = wgpu.request_adapter(power_preference="high-performance")  # type: ignore[attr-defined]
@@ -117,6 +124,8 @@ class SceneRenderer:
         self._clear = (0.06, 0.07, 0.09, 1.0) if background == "dark" else (0.9, 0.91, 0.93, 1.0)
 
         self.device = _request_device()
+        self._gpu_timer = GpuFrameTimer(self.device)
+        self._gpu_sample: Optional[float] = None
         self.context = self._configure_context()
         self._render_format = self._preferred_format()
 
@@ -902,6 +911,7 @@ class SceneRenderer:
             "merge_radius_scale": self._render_budget.merge_radius_scale if self._render_budget else 1.0,
             "authored_merge_parameters_preserved": not self._render_budget or self._render_budget.merge_radius_scale == 1,
             "gpu_cache_frame_limit": self._cache_frames,
+            **self._gpu_timer.info(),
         }
         if self._render_budget is not None:
             info.update(self._render_budget.to_dict())
@@ -1028,7 +1038,10 @@ class SceneRenderer:
         self.device.queue.write_buffer(self._camera_uniform, 0, cam_payload)
 
         encoder = self.device.create_command_encoder()
+        timestamp_writes = self._gpu_timer.pass_timestamp_writes()
+        pass_options = {"timestamp_writes": timestamp_writes} if timestamp_writes else {}
         render_pass = encoder.begin_render_pass(
+            **pass_options,
             color_attachments=[{
                 "view": color_view,
                 "resolve_target": None,
@@ -1123,7 +1136,14 @@ class SceneRenderer:
             render_pass.set_index_buffer(gv.ibo,wgpu.IndexFormat.uint32)
             render_pass.draw_indexed(gv.index_count,1,0,0,0)
         render_pass.end()
+        self._gpu_timer.resolve(encoder)
         self.device.queue.submit([encoder.finish()])
+        self._gpu_sample = self._gpu_timer.read(self.device.queue)
+
+    def take_gpu_sample(self) -> Optional[float]:
+        """Seconds of the last sampled main pass, once; None when no new sample was taken."""
+        sample, self._gpu_sample = self._gpu_sample, None
+        return sample
 
     def _draw_particle_sprites(self, render_pass):
         render_pass.set_pipeline(self._particle_pipeline)

@@ -157,9 +157,11 @@ overrides). Parsed by `scene.model.RenderHint`:
 
 - **Adaptive precision/resources:** `studio/trech_studio/ui/adaptive_controls.py` owns the Precision and resources
   dock. Continuous scenario factors and predictive time budgets go through engine CLI flags;
-  `studio/trech_studio/render/adaptive.py` uses measured CPU preparation/submission time, viewport size, particle
-  count and estimated memory allowance to adjust representation tessellation/surface grid/cache
-  lengths. GPU time is unmeasured. Emitted state/time stay unchanged; fixed capture options can
+  `studio/trech_studio/render/adaptive.py` uses measured CPU preparation/submission time, the sampled GPU
+  pass time (`render/gpu_timing.py`: `timestamp-query` on one frame in eight; the cost is the
+  max of the two), viewport size, particle count and estimated memory allowance to adjust
+  representation tessellation/surface grid/cache lengths. Available VRAM is unmeasured (no
+  WebGPU query). Emitted state/time stay unchanged; fixed capture options can
   override track/segment caps and detail without timing adaptation. Actual detail and timing are
   visible in the dock; run summary/precision reports include completed/requested event counts.
   `cascade.py` displays engine `skipReason` badges for deliberately limited stages. Full contract:

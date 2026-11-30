@@ -23,7 +23,7 @@ dated record below, and queue its residuals in the same change.
 - **P2** · R6 · Models dock: per-candidate search report, two-checkpoint metric diff, runs that used a checkpoint, summary rebuild on store change, `models: [...]` cursor check for inserted snippets. ([detail](#models-dock-2026-11-10))
 - **P2** · R6 · Spectra: re-inspect target choices after **Use trained run** and compare two runs' leaderboards side by side. ([detail](#spectrum-prediction-extension-2026-11-07))
 - **P3** · R6 · Code editor: mark the source line behind an unknown config key (engine reports config paths only). ([detail](#event-multiplicity-in-run-summary-2026-11-10))
-- **P3** · R4 · GPU timestamps and measured VRAM; out-of-core playback frames (emits stream since 2026-11-28, but `build_playback`/material-frame playbacks still hold every frame) and worker-thread surface extraction; convergence control beyond the event-deposit precision target (other tallies and model-error targets, which need engine error estimates for them). ([detail](#adaptive-precision-and-resources))
+- **P3** · R4 · Measured VRAM (GPU pass timestamps landed 2026-11-30); out-of-core playback frames (emits stream since 2026-11-28, but `build_playback`/material-frame playbacks still hold every frame) and worker-thread surface extraction; convergence control beyond the event-deposit precision target (other tallies and model-error targets, which need engine error estimates for them). ([detail](#adaptive-precision-and-resources))
 - **gated** · R6 · Native screenshots of the Models and Spectra docks (media gates). ([detail](#models-dock-2026-11-10))
 
 ## Test isolation fixed (2026-11-26)
@@ -45,8 +45,17 @@ dated record below, and queue its residuals in the same change.
   dynamic sphere/tube tessellation and surface-grid spacing, and estimated GPU cache budgets.
 - [x] Configurable track/segment loading budgets; fixed capture overrides (including all recorded
   samples), representation metadata, engine stop reasons and limited-stage ladder badges.
-- [ ] Residual: GPU timestamps and measured available VRAM are unavailable; CPU submission timing
-  and RAM-based defaults are scheduling estimates, not a measured GPU throughput or hard memory cap.
+- [x] (2026-11-30) GPU pass timestamps: `render/gpu_timing.py` requests `timestamp-query` when
+  the adapter offers it and times the main render pass on one frame in eight (resolved into a
+  16-byte buffer and read after submission). `RenderBudget` schedules detail on
+  `max(CPU, GPU)` and reports `gpu_frame_seconds_ewma` and its source; the dock shows the GPU
+  pass time or why it is unmeasured. Measured on an Apple M1 Pro (Metal): 0.06 ms for an empty
+  grid frame at 640 × 480 against 1.8–2 ms CPU. Tests: `test_adaptive.py` (GPU-bound frames lower
+  detail, every-nth sampling and nanosecond conversion on a fake device, a real offscreen
+  renderer's samples, the dock text). Studio pytest 407/407.
+- [ ] Residual: available VRAM stays unmeasured (WebGPU has no query; `max-buffer-size` is a
+  per-buffer limit, not free memory), so the memory allowance is still a RAM-based estimate. The
+  GPU time covers the main pass only; a sampled frame stalls on readback (one in eight).
 - [x] (2026-11-28) Hook emits stream from disk: `EmitStore` indexes `trech_hook_emits.jsonl` and
   parses payloads on demand, for files of 64 MB or more. Measured on a 459 MB glass-furnace run
   (4,106 emits, 17 tags): open 0.59 s and 24 MB peak RSS against 4.08 s and 1.14 GB loaded

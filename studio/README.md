@@ -564,10 +564,12 @@ event count stays the limit. It works in strict mode and starts from the scenari
 summary's **Statistical precision target** section shows how many events ran, why the run
 stopped, and the precision it reached. This is the Geant4 tally's sampling precision, not a
 model's accuracy. Automatic
-preview detail responds to measured CPU frame cost, viewport size and estimated resource budgets;
+preview detail responds to measured frame cost (the slower of CPU submission and, where the
+adapter supports timestamp queries, the sampled GPU pass time), viewport size and estimated
+resource budgets;
 geometry tessellation and surface grids change, while emitted coordinates/time stay fixed. The
-working allowance also controls preview trajectory loading and GPU cache lengths. GPU execution
-time is unmeasured and this is not a hard process-memory cap. Capture CLI overrides are fixed.
+working allowance also controls preview trajectory loading and GPU cache lengths. Available
+video memory is unmeasured and this is not a hard process-memory cap. Capture CLI overrides are fixed.
 See [adaptive precision](../docs/engine/adaptive_precision.md) for options and limits.
 
 **Large emit files stream from disk.** When a run's `trech_hook_emits.jsonl` is 64 MB or larger,

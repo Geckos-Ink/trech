@@ -1,9 +1,10 @@
-"""Representation scheduling from measured CPU frame cost; no simulated state."""
+"""Representation scheduling from measured CPU and GPU frame cost; no simulated state."""
 from __future__ import annotations
 
 from dataclasses import dataclass
 import math
 import os
+from typing import Optional
 
 
 def suggested_memory_mib() -> int:
@@ -23,6 +24,9 @@ class RenderBudget:
     memory_mib: int = 256
     frame_seconds_ewma: float = 0.0
     observations: int = 0
+    # Sampled GPU pass time (timestamp queries); 0 until the device reports one.
+    gpu_frame_seconds_ewma: float = 0.0
+    gpu_observations: int = 0
     merge_radius_scale: float = 1.0
 
     def __post_init__(self):
@@ -37,13 +41,26 @@ class RenderBudget:
         self.observations += 1
         if not self.adaptive or self.observations % 8:
             return False
-        ratio = self.frame_seconds_ewma * max(1, self.target_fps)
+        ratio = self.cost_seconds() * max(1, self.target_fps)
         previous = self.detail
         if ratio > 1.15:
             self.detail = max(0.125, self.detail * max(0.65, ratio ** -0.5))
         elif ratio < 0.65:
             self.detail = min(8.0, self.detail * 1.12)
         return abs(previous - self.detail) > 1e-6
+
+    def observe_gpu(self, seconds: Optional[float]) -> None:
+        """Fold in one sampled GPU pass time. CPU submission and GPU execution overlap, so the
+        frame is bounded by the slower of the two, not their sum."""
+        if seconds is None or not math.isfinite(seconds) or seconds <= 0:
+            return
+        self.gpu_frame_seconds_ewma = (seconds if self.gpu_observations == 0 else
+                                       0.25 * seconds + 0.75 * self.gpu_frame_seconds_ewma)
+        self.gpu_observations += 1
+
+    def cost_seconds(self) -> float:
+        """Frame cost the detail control schedules on: the slower of CPU and measured GPU time."""
+        return max(self.frame_seconds_ewma, self.gpu_frame_seconds_ewma if self.gpu_observations else 0.0)
 
     def trajectory_limits(self) -> tuple[int, int]:
         # Conservative allowances for Python lists + numpy copies + GPU buffers.
@@ -61,7 +78,12 @@ class RenderBudget:
             "render_target_fps": self.target_fps,
             "preview_memory_budget_mib": self.memory_mib,
             "cpu_frame_seconds_ewma": self.frame_seconds_ewma,
-            "render_timing_source": "CPU preparation and submission; GPU time unmeasured",
+            "gpu_frame_seconds_ewma": self.gpu_frame_seconds_ewma if self.gpu_observations else None,
+            "gpu_frame_observations": self.gpu_observations,
+            "render_timing_source": ("max(CPU preparation and submission, sampled GPU pass timestamps)"
+                                     if self.gpu_observations else
+                                     "CPU preparation and submission; GPU time unmeasured"),
+            "gpu_memory_source": "unmeasured: wgpu exposes no available-VRAM query; allowance is RAM-based",
             "representation_only": True,
             "merge_radius_scale": self.merge_radius_scale,
             "merge_radius_scope": "display Gaussian width only; recorded membership and positions unchanged",

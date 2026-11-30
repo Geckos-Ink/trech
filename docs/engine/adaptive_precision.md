@@ -122,12 +122,24 @@ kernel width and threshold retain authored values at merge radius 1×. An explic
 override scales Gaussian sigma only, disables authored neck samples and can change apparent
 connections. Emitted membership, positions, original topology counts and physical state remain
 unchanged. Class-grid boundaries ignore the radius control; surface detail changes their sampling.
-The panel reports the recorded particle count, actual detail and timing;
-GPU execution time is currently unmeasured.
+The panel reports the recorded particle count, actual detail and timing.
+
+**GPU time is measured where the device allows it.** When the graphics adapter offers
+WebGPU's `timestamp-query` feature (Metal on Apple Silicon, most Vulkan and D3D12 drivers),
+Studio asks for it and times the viewport's main render pass on one frame in eight: the GPU
+writes a timestamp at the start and end of the pass, and Studio reads the difference back after
+the frame is submitted. The detail control then schedules on the slower of the CPU
+preparation/submission time and this GPU pass time, because the two overlap rather than add up.
+So a scene that is cheap to submit but expensive to draw now lowers its detail. The panel shows,
+for example, `CPU frame 1.8 ms · GPU pass 0.06 ms (timestamps, 1 frame in 8)`; without the
+feature it says `GPU time unmeasured:` and the reason, and scheduling uses CPU time alone, as
+before. A sampled frame waits for the GPU to finish, which is why only one frame in eight is
+timed. The pass time covers the main pass only, not presentation or other passes.
 
 The default working allowance uses physical RAM where available (portable fallback: 256 MiB).
 It determines trajectory loading/segment limits and GPU cache lengths. This is an estimate,
-not a hard RSS/VRAM cap: hook emits and particle frames are still loaded in memory. Changing
+not a hard RSS/VRAM cap (WebGPU exposes no query for available video memory, so VRAM stays
+unmeasured): hook emits and particle frames are still loaded in memory. Changing
 this allowance affects trajectory loading the next time output is opened. Truncation remains
 visible in the precision report. Capture settings are fixed for reproducibility:
 

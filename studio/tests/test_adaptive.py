@@ -181,3 +181,110 @@ def test_precision_target_output_is_summarised(tmp_path):
     assert rows["stop reason"] == "precision_target" and rows["reached"] == "yes"
     assert rows["achieved"] == "4.997 %" and rows["target (relative standard error)"] == "5 %"
     assert "not the accuracy of any physics model" in section.note
+
+
+def test_gpu_time_bounds_the_scheduled_frame_cost():
+    policy = RenderBudget(target_fps=60)
+    assert policy.to_dict()["render_timing_source"].endswith("GPU time unmeasured")
+    assert policy.to_dict()["gpu_frame_seconds_ewma"] is None
+    for bad in (None, math.nan, 0.0, -1.0):
+        policy.observe_gpu(bad)
+    assert policy.gpu_observations == 0
+    # A cheap CPU submission with an expensive GPU pass: the GPU bounds the frame.
+    for _ in range(4):
+        policy.observe_gpu(0.05)
+    for _ in range(16):
+        policy.observe(0.001)
+    assert math.isclose(policy.cost_seconds(), 0.05)
+    assert policy.detail < 1, "GPU-bound frames must lower the representation detail"
+    info = policy.to_dict()
+    assert info["gpu_frame_observations"] == 4
+    assert info["render_timing_source"].startswith("max(CPU")
+    assert info["gpu_memory_source"].startswith("unmeasured")
+
+
+class _FakeQueue:
+    def __init__(self, values):
+        self.values = values
+
+    def read_buffer(self, _buffer):
+        return np.asarray(self.values, dtype=np.uint64).tobytes()
+
+
+class _FakeEncoder:
+    def __init__(self):
+        self.resolved = 0
+
+    def resolve_query_set(self, *args):
+        self.resolved += 1
+
+
+class _FakeDevice:
+    def __init__(self, features):
+        self.features = set(features)
+
+    def create_query_set(self, **_):
+        return object()
+
+    def create_buffer(self, **_):
+        return object()
+
+
+def test_gpu_timer_samples_every_nth_frame_in_nanoseconds():
+    import pytest
+    from trech_studio.render.gpu_timing import GpuFrameTimer
+    none = GpuFrameTimer(_FakeDevice([]))
+    assert not none.supported and "timestamp-query" in none.reason
+    assert none.pass_timestamp_writes() is None and none.read(_FakeQueue([0, 1])) is None
+    with pytest.raises(ValueError):
+        GpuFrameTimer(_FakeDevice(["timestamp-query"]), every=0)
+    timer = GpuFrameTimer(_FakeDevice(["timestamp-query"]), every=3)
+    sampled = []
+    for frame in range(7):
+        writes = timer.pass_timestamp_writes()
+        encoder = _FakeEncoder()
+        timer.resolve(encoder)
+        seconds = timer.read(_FakeQueue([1000, 3500]))
+        sampled.append(writes is not None)
+        assert encoder.resolved == (1 if writes else 0)
+        assert (seconds is not None) == (writes is not None)
+    assert sampled == [True, False, False, True, False, False, True]
+    assert timer.samples == 3 and math.isclose(timer.last_seconds, 2.5e-6)
+    # Equal (or reset) timestamps are not a measurement.
+    timer.pass_timestamp_writes()
+    timer.pass_timestamp_writes()
+    timer.pass_timestamp_writes()
+    assert timer.read(_FakeQueue([7, 7])) is None and timer.samples == 3
+
+
+def test_actual_renderer_reports_sampled_gpu_pass_time():
+    import pytest
+    from trech_studio.capture import _offscreen_renderer
+    canvas, renderer, reason = _offscreen_renderer(160, 120, "dark")
+    if renderer is None:
+        pytest.skip(reason)
+    samples = []
+    for _ in range(9):
+        canvas.draw()
+        sample = renderer.take_gpu_sample()
+        if sample is not None:
+            samples.append(sample)
+    info = renderer.precision_info()
+    if not info["gpu_timestamps_supported"]:
+        assert info["gpu_timestamps_reason"] and not samples
+        return
+    assert info["gpu_timing_samples"] == len(samples) >= 1
+    assert all(0 < s < 1 for s in samples)
+    assert renderer.take_gpu_sample() is None, "a sample is handed over once"
+
+
+def test_precision_status_names_the_gpu_measurement():
+    from PySide6.QtWidgets import QApplication
+    from trech_studio.ui.adaptive_controls import AdaptiveControls
+    QApplication.instance() or QApplication([])
+    controls = AdaptiveControls()
+    controls.show_precision({"cpu_frame_seconds_ewma": 0.004, "gpu_timestamps_reason": "device has no timestamp-query feature"})
+    assert "GPU time unmeasured: device has no timestamp-query feature" in controls.status.text()
+    controls.show_precision({"cpu_frame_seconds_ewma": 0.004, "gpu_frame_seconds_ewma": 0.0021,
+                             "gpu_timing_interval_frames": 8})
+    assert "GPU pass 2.10 ms (timestamps, 1 frame in 8)" in controls.status.text()
