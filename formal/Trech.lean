@@ -22,3 +22,5 @@ public import Trech.Methods.AbsentSlot
 public import Trech.Methods.OutputLink
 public import Trech.Methods.Withhold
 public import Trech.Methods.Wall
+public import Trech.Methods.Force
+public import Trech.Methods.Relax

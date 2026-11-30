@@ -226,7 +226,15 @@ void Lattice::checkLaws() {
     if (!conservative && stream.passed) stream.detail = std::string("bijective, but ") + why;
     lawChecks_.push_back(std::move(stream));
   };
-  if (flowSet_) checkSet(*flowSet_, fSrc_, "flow", wallTerm_.empty(), "moving walls add momentum and mass by design");
+  if (flowSet_) {
+    checkSet(*flowSet_, fSrc_, "flow", wallTerm_.empty(), "moving walls add momentum and mass by design");
+    // Trech.Methods.Force.guo_step: Guo forcing adds exactly the body force's momentum per step
+    // when opposite directions are negations and the third velocity moments vanish.
+    const VelocitySet& s = *flowSet_;
+    lawChecks_.push_back(formal::checkOddMoments("lattice.flow.odd_moments", "Trech.Methods.Force.guo_step", s.q(),
+                                                 s.cx.data(), s.cy.data(), s.cz.data(), s.w.data(), s.opp.data(),
+                                                 1e-15));
+  }
   if (scalarSet_) {
     bool dirichlet = false;
     for (uint8_t a : anti_) dirichlet = dirichlet || a != 0;

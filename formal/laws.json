@@ -427,6 +427,52 @@
       "conformance": {"test": "tests/test_formal_laws.cpp", "checks": ["wall.streaming_bijection", "wall.balance", "wall.collision_conserves", "wall.midpoint", "wall.exchange_negative_control", "wall.linear_steady_state", "wall.fixed_point"]}
     },
     {
+      "id": "lattice.guo_force",
+      "role": "method_property",
+      "statement": "With lattice moments sum w = 1, sum w c_i = 0, sum w c_i c_j = cs2 delta_ij, vanishing third moments and c(opp k) = -c k, Guo's forcing population w((c-u).g/cs2 + (c.u)(c.g)/cs2^2) sums to zero and has first moment g, the second-order equilibrium carries rho and rho u, and the forced two-relaxation-time collision (source even part times 1 - omega+/2, odd part times 1 - omega-/2) keeps the cell's mass and has momentum m - omega-(m - P) + (1 - omega-/2) G; with the half-step velocity u = (m + g/2)/rho the step adds exactly g, whatever the relaxation rates, and without it the gain (1 - omega-/2) g is not g.",
+      "lean": {
+        "file": "formal/Trech/Methods/Force.lean",
+        "declarations": [
+          "Trech.Methods.Force.guo_sum",
+          "Trech.Methods.Force.guo_moment",
+          "Trech.Methods.Force.feq_sum",
+          "Trech.Methods.Force.feq_moment",
+          "Trech.Methods.Force.forcedTRT_sum",
+          "Trech.Methods.Force.forcedTRT_moment",
+          "Trech.Methods.Force.forcedTRT_gain",
+          "Trech.Methods.Force.no_halfStep_gain",
+          "Trech.Methods.Force.guo_step"
+        ]
+      },
+      "classic": [
+        {"path": "src/core/LatticeKinetic.cpp", "cites": "Trech.Methods.Force"},
+        {"path": "src/core/LatticeContinuum.cpp", "cites": "Trech.Methods.Force"}
+      ],
+      "conformance": {"test": "tests/test_formal_laws.cpp", "checks": ["force.D2Q9.odd_moments", "force.D2Q9.mass_kept", "force.D2Q9.momentum_gain", "force.D2Q9.half_step_velocity", "force.D2Q9.no_half_step_negative_control", "force.D3Q19.momentum_gain", "force.convective_box_momentum"]}
+    },
+    {
+      "id": "lattice.relaxation_source",
+      "role": "method_property",
+      "statement": "With weights summing to one, the scalar collision plus the source w_q a changes a cell's total by exactly a; with a = rate (target - value) + constant from the value at the start of the step and no constant, one step multiplies the distance to the target by 1 - rate and n steps by (1 - rate)^n; for 0 <= rate <= 1 the new value lies between the old value and the target and never moves away from it, while rate > 1 passes the target and rate > 2 moves away from it; summed over cells, the totals change by the summed source.",
+      "lean": {
+        "file": "formal/Trech/Methods/Relax.lean",
+        "declarations": [
+          "Trech.Methods.Relax.scalarSource_sum",
+          "Trech.Methods.Relax.relaxStep_sub_target",
+          "Trech.Methods.Relax.relaxStep_iterate",
+          "Trech.Methods.Relax.relaxStep_between",
+          "Trech.Methods.Relax.relaxStep_dist_le",
+          "Trech.Methods.Relax.relaxStep_overshoot_example",
+          "Trech.Methods.Relax.relaxStep_diverges",
+          "Trech.Methods.Relax.sum_relaxStep"
+        ]
+      },
+      "classic": [
+        {"path": "src/core/LatticeKinetic.cpp", "cites": "Trech.Methods.Relax"}
+      ],
+      "conformance": {"test": "tests/test_formal_laws.cpp", "checks": ["relax.step", "relax.between", "relax.iterate", "relax.overshoot_negative_control", "relax.box_total"]}
+    },
+    {
       "id": "group.assembly_conserves",
       "role": "method_property",
       "statement": "One lifting level puts every element in exactly one group; the group weights add up to the population's total weight, and when no group weighs zero the groups' weighted first moment (weight times centroid) equals the elements', so total weight and centre of weight are the same at every level.",

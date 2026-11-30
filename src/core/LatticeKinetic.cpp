@@ -10,6 +10,10 @@ namespace {
 // Lean pair (optional, for validation): Trech.Methods.Lattice (formal/Trech/Methods/Lattice.lean)
 // proves the collision and streaming below conserve mass under the hypotheses that
 // tests/test_formal_laws.cpp checks (velocity moments, opp involution, src bijection).
+// Trech.Methods.Force (formal/Trech/Methods/Force.lean) proves the Guo forcing below adds
+// exactly g of momentum and no mass per cell step (guo_step): the source has zero sum and
+// first moment g, and the half-step velocity u = (m + g/2) / rho makes the gain independent of
+// both relaxation rates (forcedTRT_gain); without it the gain is (1 - omegaMinus/2) g.
 bool flowStep(LatticeFlowView& v, const double* gxField, const double* gyField,
               const double* gzField, const LatticeCoupling& c, double& peak) {
   const std::size_t F = v.cells, Q = v.set.q;
@@ -64,6 +68,10 @@ void scalarValues(LatticeScalarView& s) {
 }
 
 // One TRT advection-diffusion step with a per-cell source; velocity arrays may be null (rest).
+// Trech.Methods.Relax (formal/Trech/Methods/Relax.lean): the source w[q] * add changes the cell's
+// total by exactly add (scalarSource_sum), so with add = rate * (target - value) + constant one
+// step leaves (1 - rate) of the distance to the target (relaxStep_sub_target); the value stays
+// between itself and the target only for 0 <= rate <= 1 (relaxStep_between), and rate > 2 diverges.
 void scalarStep(LatticeScalarView& s, const double* ux, const double* uy, const double* uz,
                 const double* source) {
   const std::size_t F = s.cells, Q = s.set.q;

@@ -75,6 +75,13 @@ LawCheck checkVelocityMoments(const std::string& law, const std::string& lean, s
                               const double* cx, const double* cy, const double* cz,
                               const double* w, double cs2, int dimensions, double tolerance);
 
+// Hypotheses behind "Guo forcing adds exactly g of momentum" (Trech.Methods.Force.guo_step):
+// every direction's opposite is its negation (c[opp[k]] = -c[k] on each axis) and the third
+// moments vanish (sum w c_a c_b c_c = 0 for every a, b, c of x, y, z).
+LawCheck checkOddMoments(const std::string& law, const std::string& lean, std::size_t q,
+                         const double* cx, const double* cy, const double* cz, const double* w,
+                         const int32_t* opp, double tolerance);
+
 // Run record of the law checks performed (docs/engine/formal_laws.md, "In run outputs").
 //
 // Engine code (origin "engine", e.g. Lattice::checkLaws) and validation companions (origin

@@ -300,6 +300,306 @@ void latticePairs() {
                                      "Trech.Methods.Lattice.relaxTRT_sum_eq", before, f, 1e-13));
 }
 
+void forcePairs() {
+  // Trech.Methods.Force on the classic flowStep: Guo forcing with the half-step velocity adds
+  // exactly the body force's momentum and no mass per cell step, on D2Q9 and D3Q19.
+  struct Case {
+    const char *name, *odd, *moments, *mass, *gain, *half, *negative;
+  };
+  const Case cases[] = {
+      {"D2Q9", "force.D2Q9.odd_moments", "force.D2Q9.velocity_moments", "force.D2Q9.mass_kept",
+       "force.D2Q9.momentum_gain", "force.D2Q9.half_step_velocity", "force.D2Q9.no_half_step_negative_control"},
+      {"D3Q19", "force.D3Q19.odd_moments", "force.D3Q19.velocity_moments", "force.D3Q19.mass_kept",
+       "force.D3Q19.momentum_gain", "force.D3Q19.half_step_velocity", "force.D3Q19.no_half_step_negative_control"},
+  };
+  for (const Case& c : cases) {
+    const char* name = c.name;
+    const trech::lattice::VelocitySet& set = trech::lattice::velocitySet(name);
+    const std::size_t Q = set.q(), F = 64, total = Q * F;
+    expect(formal::checkOddMoments(c.odd, "Trech.Methods.Force.guo_step", Q, set.cx.data(),
+                                   set.cy.data(), set.cz.data(), set.w.data(), set.opp.data(), 1e-15));
+    expect(formal::checkVelocityMoments(c.moments, "Trech.Methods.Force.guo_sum", Q, set.cx.data(),
+                                        set.cy.data(), set.cz.data(), set.w.data(), set.cs2, set.dimensions,
+                                        1e-15));
+    std::mt19937_64 rng(name[1] == '2' ? 0x51ED2701u : 0x51ED3D19u);
+    std::uniform_real_distribution<double> unit(0.0, 1.0);
+    std::vector<double> f(total), post(total), rho(F), ux(F), uy(F), uz(F), gx(F), gy(F), gz(F, 0.0);
+    std::vector<int32_t> src(total);
+    std::iota(src.begin(), src.end(), 0);  // no streaming: f after the step is the collision output
+    for (std::size_t i = 0; i < F; ++i) {
+      const double density = 0.7 + 0.6 * unit(rng);
+      for (std::size_t q = 0; q < Q; ++q) f[q * F + i] = set.w[q] * density * (1.0 + 0.4 * (unit(rng) - 0.5));
+      gx[i] = 2e-3 * (unit(rng) - 0.5);
+      gy[i] = 2e-3 * (unit(rng) - 0.5);
+      if (set.dimensions == 3) gz[i] = 2e-3 * (unit(rng) - 0.5);
+    }
+    const double* axes[3] = {set.cx.data(), set.cy.data(), set.cz.data()};
+    const double* force[3] = {gx.data(), gy.data(), gz.data()};
+    auto moments = [&](const std::vector<double>& pop, std::vector<double>& mass, std::vector<double>& mom) {
+      mass.assign(F, 0.0);
+      mom.assign(3 * F, 0.0);
+      std::vector<double> terms(Q);
+      for (std::size_t i = 0; i < F; ++i) {
+        for (std::size_t q = 0; q < Q; ++q) terms[q] = pop[q * F + i];
+        mass[i] = formal::compensatedSum(terms.data(), Q);
+        for (int a = 0; a < 3; ++a) {
+          for (std::size_t q = 0; q < Q; ++q) terms[q] = axes[a][q] * pop[q * F + i];
+          mom[a * F + i] = formal::compensatedSum(terms.data(), Q);
+        }
+      }
+    };
+    std::vector<double> mass0, mom0, mass1, mom1;
+    moments(f, mass0, mom0);
+    trech::LatticeFlowView view;
+    view.set = {Q, set.cx.data(), set.cy.data(), set.cz.data(), set.w.data(), set.opp.data(), set.cs2};
+    view.cells = F;
+    view.omegaPlus = 1.0 / 0.62;
+    view.omegaMinus = 1.0 / (0.5 + 0.1875 / (0.62 - 0.5));
+    view.f = f.data();
+    view.post = post.data();
+    view.src = src.data();
+    view.rho = rho.data();
+    view.ux = ux.data();
+    view.uy = uy.data();
+    view.uz = uz.data();
+    trech::LatticeCoupling coupling;
+    coupling.forceX = gx.data();
+    coupling.forceY = gy.data();
+    coupling.forceZ = gz.data();
+    if (trech::advanceLattice(view, nullptr, coupling, 1).steps != 1) {
+      std::fprintf(stderr, "%s forced step stopped\n", name);
+      ++failures;
+    }
+    moments(f, mass1, mom1);
+    expect(formal::checkAgreement(c.mass, "Trech.Methods.Force.forcedTRT_sum", mass1, mass0, 1e-15, 1e-14));
+    std::vector<double> gained(3 * F), uncorrected(3 * F), velocity(3 * F), halfStep(3 * F);
+    const double* recorded[3] = {ux.data(), uy.data(), uz.data()};
+    for (int a = 0; a < 3; ++a)
+      for (std::size_t i = 0; i < F; ++i) {
+        gained[a * F + i] = mom0[a * F + i] + force[a][i];
+        uncorrected[a * F + i] = mom0[a * F + i] + (1.0 - 0.5 * view.omegaMinus) * force[a][i];
+        velocity[a * F + i] = recorded[a][i];
+        halfStep[a * F + i] = (mom0[a * F + i] + 0.5 * force[a][i]) / mass0[i];
+      }
+    expect(formal::checkAgreement(c.gain, "Trech.Methods.Force.guo_step", mom1, gained, 1e-16, 1e-13));
+    expect(formal::checkAgreement(c.half, "Trech.Methods.Force.forcedTRT_gain", velocity, halfStep,
+                                  1e-16, 1e-13));
+    // Negative control (no_halfStep_gain): the gain of a scheme without the half-step velocity,
+    // (1 - omegaMinus/2) g, is not what the kernel adds.
+    expect(formal::checkAgreement(c.negative, "Trech.Methods.Force.no_halfStep_gain", mom1,
+                                  uncorrected, 1e-16, 1e-13), false);
+  }
+
+  // The convective coupling over many steps: D2Q9 flow and D2Q5 scalar on a periodic box with a
+  // buoyancy force about the instantaneous mean scalar (lattice_convective's coupling) plus a
+  // base force. Streaming is a permutation that keeps each direction's total, so the box's
+  // momentum grows by the summed force of every step: steps * cells * base (the buoyancy part
+  // sums to zero about the mean).
+  const trech::lattice::VelocitySet& flowSet = trech::lattice::velocitySet("D2Q9");
+  const trech::lattice::VelocitySet& scalarSet = trech::lattice::velocitySet("D2Q5");
+  const int nx = 8, ny = 6;
+  const std::size_t F = static_cast<std::size_t>(nx * ny);
+  auto periodic = [&](const trech::lattice::VelocitySet& s) {
+    std::vector<int32_t> src(s.q() * F);
+    for (std::size_t k = 0; k < s.q(); ++k)
+      for (int y = 0; y < ny; ++y)
+        for (int x = 0; x < nx; ++x) {
+          const int px = ((x - static_cast<int>(s.cx[k])) % nx + nx) % nx;
+          const int py = ((y - static_cast<int>(s.cy[k])) % ny + ny) % ny;
+          src[k * F + static_cast<std::size_t>(y * nx + x)] =
+              static_cast<int32_t>(k * F + static_cast<std::size_t>(py * nx + px));
+        }
+    return src;
+  };
+  const std::vector<int32_t> fSrc = periodic(flowSet), gSrc = periodic(scalarSet);
+  std::vector<double> f(flowSet.q() * F), post(f.size()), rho(F), ux(F), uy(F), uz(F);
+  std::vector<double> g(scalarSet.q() * F), gPost(g.size()), value(F);
+  std::mt19937_64 rng(0xC0DE2DF0u);
+  std::uniform_real_distribution<double> unit(0.0, 1.0);
+  for (std::size_t i = 0; i < F; ++i) {
+    for (std::size_t q = 0; q < flowSet.q(); ++q) f[q * F + i] = flowSet.w[q] * (1.0 + 0.1 * (unit(rng) - 0.5));
+    const double temperature = 1.0 + (i % static_cast<std::size_t>(nx) < 4 ? 0.5 : -0.5) + 0.05 * unit(rng);
+    for (std::size_t q = 0; q < scalarSet.q(); ++q) g[q * F + i] = scalarSet.w[q] * temperature;
+  }
+  auto boxMomentum = [&](int axis) {
+    const double* c = axis == 0 ? flowSet.cx.data() : flowSet.cy.data();
+    std::vector<double> terms(f.size());
+    for (std::size_t q = 0; q < flowSet.q(); ++q)
+      for (std::size_t i = 0; i < F; ++i) terms[q * F + i] = c[q] * f[q * F + i];
+    return formal::compensatedSum(terms.data(), terms.size());
+  };
+  const double before[2] = {boxMomentum(0), boxMomentum(1)};
+  trech::LatticeFlowView flow;
+  flow.set = {flowSet.q(), flowSet.cx.data(), flowSet.cy.data(), flowSet.cz.data(), flowSet.w.data(),
+              flowSet.opp.data(), flowSet.cs2};
+  flow.cells = F;
+  flow.omegaPlus = 1.0 / 0.7;
+  flow.omegaMinus = 1.0 / (0.5 + 0.1875 / 0.2);
+  flow.f = f.data();
+  flow.post = post.data();
+  flow.src = fSrc.data();
+  flow.rho = rho.data();
+  flow.ux = ux.data();
+  flow.uy = uy.data();
+  flow.uz = uz.data();
+  trech::LatticeScalarView scalar;
+  scalar.set = {scalarSet.q(), scalarSet.cx.data(), scalarSet.cy.data(), scalarSet.cz.data(), scalarSet.w.data(),
+                scalarSet.opp.data(), scalarSet.cs2};
+  scalar.cells = F;
+  scalar.omegaPlus = 1.0 / 0.8;
+  scalar.omegaMinus = 1.0 / (0.5 + 0.25 / 0.3);
+  scalar.g = g.data();
+  scalar.post = gPost.data();
+  scalar.src = gSrc.data();
+  scalar.value = value.data();
+  trech::LatticeCoupling coupling;
+  coupling.base[0] = 3e-6;
+  coupling.base[1] = -1e-5;
+  coupling.axis = 1;
+  coupling.coefficient = 2e-4;
+  coupling.meanReference = true;
+  const std::uint64_t steps = 400;
+  const auto result = trech::advanceLattice(flow, &scalar, coupling, steps);
+  if (result.nonphysical || result.steps != steps) {
+    std::fprintf(stderr, "convective box stopped early\n");
+    ++failures;
+  }
+  const double n = static_cast<double>(steps) * static_cast<double>(F);
+  expect(formal::checkAgreement("force.convective_box_momentum", "Trech.Methods.Force.guo_step",
+                                {boxMomentum(0), boxMomentum(1)},
+                                {before[0] + n * coupling.base[0], before[1] + n * coupling.base[1]}, 1e-13, 1e-12));
+}
+
+void relaxPairs() {
+  // Trech.Methods.Relax on the classic scalar kernel: the per-step source
+  // rate * (target - value) + constant, computed from the value at the start of the step.
+  const trech::lattice::VelocitySet& set = trech::lattice::velocitySet("D2Q5");
+  const std::size_t Q = set.q(), F = 96, total = Q * F;
+  std::mt19937_64 rng(0x7E1A5EEDu);
+  std::uniform_real_distribution<double> unit(0.0, 1.0);
+  struct Cells {
+    std::vector<int32_t> src;
+    std::vector<double> g, post, value, rate, target, constant;
+    trech::LatticeScalarView view;
+  };
+  auto build = [&](std::vector<int32_t> src, bool withConstant, double rateScale) {
+    auto c = std::make_unique<Cells>();
+    c->src = std::move(src);
+    c->g.resize(total);
+    c->post.resize(total);
+    c->value.resize(F);
+    c->rate.resize(F);
+    c->target.resize(F);
+    c->constant.assign(F, 0.0);
+    for (std::size_t i = 0; i < F; ++i) {
+      const double v = 2.0 * unit(rng) - 1.0;
+      for (std::size_t q = 0; q < Q; ++q) c->g[q * F + i] = set.w[q] * v * (1.0 + 0.3 * (unit(rng) - 0.5));
+      c->rate[i] = rateScale * unit(rng);
+      c->target[i] = 4.0 * unit(rng) - 2.0;
+      if (withConstant) c->constant[i] = 0.1 * (unit(rng) - 0.5);
+    }
+    auto& v = c->view;
+    v.set = {Q, set.cx.data(), set.cy.data(), set.cz.data(), set.w.data(), set.opp.data(), set.cs2};
+    v.cells = F;
+    v.omegaPlus = 1.0 / 0.9;
+    v.omegaMinus = 1.0 / (0.5 + 0.25 / 0.4);
+    v.g = c->g.data();
+    v.post = c->post.data();
+    v.src = c->src.data();
+    v.value = c->value.data();
+    v.rate = c->rate.data();
+    v.target = c->target.data();
+    v.constant = withConstant ? c->constant.data() : nullptr;
+    return c;
+  };
+  auto totals = [&](const Cells& c) {
+    std::vector<double> out(F), terms(Q);
+    for (std::size_t i = 0; i < F; ++i) {
+      for (std::size_t q = 0; q < Q; ++q) terms[q] = c.g[q * F + i];
+      out[i] = formal::compensatedSum(terms.data(), Q);
+    }
+    return out;
+  };
+  std::vector<int32_t> identity(total);
+  std::iota(identity.begin(), identity.end(), 0);  // no streaming: each cell keeps its collision output
+
+  // One step with a constant: the cell's total becomes relaxStep(rate, target, constant, value).
+  {
+    auto c = build(identity, true, 1.0);
+    const std::vector<double> v0 = totals(*c);
+    trech::advanceScalarLattice(c->view, nullptr, nullptr, nullptr, 1);
+    std::vector<double> expected(F);
+    for (std::size_t i = 0; i < F; ++i)
+      expected[i] = v0[i] + c->rate[i] * (c->target[i] - v0[i]) + c->constant[i];
+    expect(formal::checkAgreement("relax.step", "Trech.Methods.Relax.scalarSource_sum", totals(*c), expected, 1e-15,
+                                  1e-14));
+  }
+  // Many steps without a constant, 0 <= rate <= 1: the closed form (1 - rate)^n, every step
+  // between the previous value and the target.
+  {
+    auto c = build(identity, false, 1.0);
+    const std::vector<double> v0 = totals(*c);
+    std::vector<double> previous = v0, values, lower, upper, closed, expected;
+    for (int n = 1; n <= 60; ++n) {
+      trech::advanceScalarLattice(c->view, nullptr, nullptr, nullptr, 1);
+      const std::vector<double> now = totals(*c);
+      for (std::size_t i = 0; i < F; ++i) {
+        values.push_back(now[i]);
+        lower.push_back(std::min(previous[i], c->target[i]));
+        upper.push_back(std::max(previous[i], c->target[i]));
+        closed.push_back(now[i] - c->target[i]);
+        expected.push_back(std::pow(1.0 - c->rate[i], n) * (v0[i] - c->target[i]));
+      }
+      previous = now;
+    }
+    expect(formal::checkWithinBounds("relax.between", "Trech.Methods.Relax.relaxStep_between", values, lower, upper,
+                                     1e-14));
+    expect(formal::checkAgreement("relax.iterate", "Trech.Methods.Relax.relaxStep_iterate", closed, expected, 1e-14,
+                                  1e-12));
+  }
+  // Negative control (relaxStep_overshoot_example): rates in (1, 2) pass the target.
+  {
+    auto c = build(identity, false, 2.0);
+    std::vector<double> before = totals(*c);
+    trech::advanceScalarLattice(c->view, nullptr, nullptr, nullptr, 1);
+    std::vector<double> lower(F), upper(F);
+    for (std::size_t i = 0; i < F; ++i) {
+      lower[i] = std::min(before[i], c->target[i]);
+      upper[i] = std::max(before[i], c->target[i]);
+    }
+    expect(formal::checkWithinBounds("relax.overshoot_negative_control", "Trech.Methods.Relax.relaxStep_overshoot_example",
+                                     totals(*c), lower, upper, 1e-14),
+           false);
+  }
+  // A periodic 12 x 8 box with streaming: each step's total changes by the summed source
+  // (sum_relaxStep with stream_sum_eq).
+  {
+    const int nx = 12, ny = 8;
+    std::vector<int32_t> src(total);
+    for (std::size_t k = 0; k < Q; ++k)
+      for (int y = 0; y < ny; ++y)
+        for (int x = 0; x < nx; ++x) {
+          const int px = ((x - static_cast<int>(set.cx[k])) % nx + nx) % nx;
+          const int py = ((y - static_cast<int>(set.cy[k])) % ny + ny) % ny;
+          src[k * F + static_cast<std::size_t>(y * nx + x)] =
+              static_cast<int32_t>(k * F + static_cast<std::size_t>(py * nx + px));
+        }
+    auto c = build(src, true, 1.0);
+    std::vector<double> after, expected;
+    for (int n = 0; n < 50; ++n) {
+      const std::vector<double> v = totals(*c);
+      std::vector<double> terms(F);
+      for (std::size_t i = 0; i < F; ++i) terms[i] = v[i] + c->rate[i] * (c->target[i] - v[i]) + c->constant[i];
+      expected.push_back(formal::compensatedSum(terms.data(), F));
+      trech::advanceScalarLattice(c->view, nullptr, nullptr, nullptr, 1);
+      const std::vector<double> now = totals(*c);
+      after.push_back(formal::compensatedSum(now.data(), F));
+    }
+    expect(formal::checkAgreement("relax.box_total", "Trech.Methods.Relax.sum_relaxStep", after, expected, 1e-13,
+                                  1e-13));
+  }
+}
+
 void scalarLatticePairs() {
   // Trech.Methods.Lattice.advectedEquilibrium_sum + relaxTRT_sum_eq + stream_sum_eq on the engine's
   // scalar lattice: zero-flux walls, an interior solid block, a prescribed advection velocity and
@@ -2341,6 +2641,8 @@ int main(int argc, char** argv) {
     attenuationPairs();
     latticePairs();
     scalarLatticePairs();
+    forcePairs();
+    relaxPairs();
     wallPairs();
     transitionPairs();
     transitionConservation();

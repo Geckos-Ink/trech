@@ -45,9 +45,9 @@ flowchart LR
 | Candidate | How it proposes the next field |
 | --- | --- |
 | `persistence` | Carries the previous state forward as a baseline. |
-| `lattice_conductive` | Uses a D3Q7 scalar lattice for diffusion and exchanges, with zero-flux walls. |
+| `lattice_conductive` | Uses a D3Q7 scalar lattice for diffusion and exchanges, with zero-flux walls. Each step's exchange moves a cell toward its target by the fraction rate·dt, without passing it while that fraction is at most 1 (the [relaxation-source law](formal_laws.md)). |
 | `lattice_dirichlet` | The same lattice with the declared `boundary.walls` held at their values. It is a candidate only when walls are declared. The walls are the only place the field gains or loses its total, and a channel between two walls settles on the exact linear profile between their values (the [Dirichlet-wall law](formal_laws.md)). |
-| `lattice_convective` | Couples D3Q19 flow and D3Q7 scalar transport with buoyancy. |
+| `lattice_convective` | Couples D3Q19 flow and D3Q7 scalar transport with buoyancy. Each step adds exactly the buoyancy force's momentum to a cell and no mass (the [Guo-force law](formal_laws.md)). |
 | `learned_operator` | Learns cell increments from earlier transitions. It can abstain when a cell's context is outside its support. |
 
 <details>

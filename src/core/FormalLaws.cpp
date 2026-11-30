@@ -3,11 +3,14 @@
 #include <algorithm>
 #include <cmath>
 #include <fstream>
+#include <limits>
 #include <map>
 #include <mutex>
 #include <set>
 #include <sstream>
+#include <string>
 #include <tuple>
+#include <vector>
 
 namespace trech {
 namespace formal {
@@ -204,6 +207,38 @@ LawCheck checkVelocityMoments(const std::string& law, const std::string& lean, s
       expect(moment(axes[a], axes[b]), a == b && a < dimensions ? cs2 : 0.0,
              std::string("sum w c_") + names[a] + " c_" + names[b] + " != cs2 delta");
   }
+  return finish(check);
+}
+
+LawCheck checkOddMoments(const std::string& law, const std::string& lean, std::size_t q,
+                         const double* cx, const double* cy, const double* cz, const double* w,
+                         const int32_t* opp, double tolerance) {
+  LawCheck check = start(law, lean, "hypothesis", tolerance);
+  const double* axes[3] = {cx, cy, cz};
+  static const char* names[3] = {"x", "y", "z"};
+  for (std::size_t k = 0; k < q; ++k) {
+    const int32_t p = opp[k];
+    ++check.samples;
+    if (p < 0 || static_cast<std::size_t>(p) >= q) {
+      note(check, std::numeric_limits<double>::infinity(), "opp[" + std::to_string(k) + "] out of range");
+      continue;
+    }
+    double error = 0.0;
+    for (int a = 0; a < 3; ++a) error = std::max(error, std::abs(axes[a][p] + axes[a][k]));
+    if (!(error <= tolerance)) note(check, error, "c[opp[" + std::to_string(k) + "]] != -c[" + std::to_string(k) + "]");
+    else track(check, error);
+  }
+  std::vector<double> terms(q);
+  for (int a = 0; a < 3; ++a)
+    for (int b = a; b < 3; ++b)
+      for (int c = b; c < 3; ++c) {
+        for (std::size_t k = 0; k < q; ++k) terms[k] = w[k] * axes[a][k] * axes[b][k] * axes[c][k];
+        const double error = std::abs(compensatedSum(terms.data(), q));
+        ++check.samples;
+        if (!(error <= tolerance))
+          note(check, error, std::string("sum w c_") + names[a] + " c_" + names[b] + " c_" + names[c] + " != 0");
+        else track(check, error);
+      }
   return finish(check);
 }
 
