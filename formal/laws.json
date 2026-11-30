@@ -534,6 +534,24 @@
       "conformance": {"test": "tests/test_formal_laws.cpp", "checks": ["buoyancy.mean_box_momentum", "buoyancy.shift_invariant", "buoyancy.fixed_reference_gain", "buoyancy.fixed_reference_negative_control"]}
     },
     {
+      "id": "lattice.coupled_step_order",
+      "role": "method_property",
+      "statement": "One coupled flow/scalar step reads only the start-of-step pair: the flow step's force comes from the start-of-step scalar and the scalar step's velocity is the half-step velocity the flow step recorded from its start-of-step populations, so the step is the simultaneous update (Phi f g, Psi g (vel f g)) and running either sub-step first gives the same result; a scalar step reading the advanced flow's velocity is a different scheme, changing each cell's flux by omega- v (u'_a - u_a).",
+      "lean": {
+        "file": "formal/Trech/Methods/Splitting.lean",
+        "declarations": [
+          "Trech.Methods.Splitting.flowFirst_eq",
+          "Trech.Methods.Splitting.scalarFirst_eq",
+          "Trech.Methods.Splitting.gaussSeidel_differs_example",
+          "Trech.Methods.Splitting.flux_velocity_sensitivity"
+        ]
+      },
+      "classic": [
+        {"path": "src/core/LatticeKinetic.cpp", "cites": "Trech.Methods.Splitting"}
+      ],
+      "conformance": {"test": "tests/test_formal_laws.cpp", "checks": ["splitting.simultaneous_update", "splitting.gauss_seidel_negative_control", "splitting.flux_velocity_sensitivity"]}
+    },
+    {
       "id": "group.assembly_conserves",
       "role": "method_property",
       "statement": "One lifting level puts every element in exactly one group; the group weights add up to the population's total weight, and when no group weighs zero the groups' weighted first moment (weight times centroid) equals the elements', so total weight and centre of weight are the same at every level.",

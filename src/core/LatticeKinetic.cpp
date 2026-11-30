@@ -146,6 +146,10 @@ LatticeAdvanceResult advanceLattice(LatticeFlowView& flow, LatticeScalarView* sc
           source[i] = add;
         }
       }
+      // Trech.Methods.Splitting (formal/Trech/Methods/Splitting.lean): flow.ux/uy/uz hold the
+      // half-step velocity flowStep recorded from the start-of-step populations, and the force
+      // above used the start-of-step scalar, so this coupled step is the simultaneous update
+      // (flowFirst_eq); reading the streamed flow's velocity instead would be another scheme.
       if (ok) scalarStep(*scalar, flow.ux, flow.uy, flow.uz, source.empty() ? nullptr : source.data());
     } else {
       ok = flowStep(flow, coupling.forceX, coupling.forceY, coupling.forceZ, coupling, peak);

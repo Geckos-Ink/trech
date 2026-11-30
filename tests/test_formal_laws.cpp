@@ -598,6 +598,137 @@ void buoyancyPairs() {
          false);
 }
 
+void splittingPairs() {
+  // Trech.Methods.Splitting on the classic advanceLattice: one coupled step equals a flow-only step
+  // with the start-of-step forces followed by a scalar-only step with the velocity that flow step
+  // recorded (the simultaneous update), bit for bit. The flow streams periodically on 8 x 6 D2Q9;
+  // the D2Q5 scalar does not stream (src = identity) so its flux is the collision's output.
+  const trech::lattice::VelocitySet& flowSet = trech::lattice::velocitySet("D2Q9");
+  const trech::lattice::VelocitySet& scalarSet = trech::lattice::velocitySet("D2Q5");
+  const int nx = 8, ny = 6;
+  const std::size_t F = static_cast<std::size_t>(nx * ny), QF = flowSet.q(), QS = scalarSet.q();
+  std::vector<int32_t> fSrc(QF * F), gSrc(QS * F);
+  for (std::size_t k = 0; k < QF; ++k)
+    for (int y = 0; y < ny; ++y)
+      for (int x = 0; x < nx; ++x) {
+        const int px = ((x - static_cast<int>(flowSet.cx[k])) % nx + nx) % nx;
+        const int py = ((y - static_cast<int>(flowSet.cy[k])) % ny + ny) % ny;
+        fSrc[k * F + static_cast<std::size_t>(y * nx + x)] =
+            static_cast<int32_t>(k * F + static_cast<std::size_t>(py * nx + px));
+      }
+  std::iota(gSrc.begin(), gSrc.end(), 0);
+  std::mt19937_64 rng(0x5B117AB1u);
+  std::uniform_real_distribution<double> unit(0.0, 1.0);
+  std::vector<double> f0(QF * F), g0(QS * F), rate(F), target(F), constant(F);
+  for (std::size_t i = 0; i < F; ++i) {
+    for (std::size_t q = 0; q < QF; ++q) f0[q * F + i] = flowSet.w[q] * (1.0 + 0.2 * (unit(rng) - 0.5));
+    const double v = 0.5 + unit(rng);
+    for (std::size_t q = 0; q < QS; ++q) g0[q * F + i] = scalarSet.w[q] * v * (1.0 + 0.3 * (unit(rng) - 0.5));
+    rate[i] = 0.05 * unit(rng);
+    target[i] = 0.5 + unit(rng);
+    constant[i] = 1e-3 * (unit(rng) - 0.5);
+  }
+  trech::LatticeCoupling coupling;
+  coupling.base[0] = 2e-6;
+  coupling.base[1] = -4e-6;
+  coupling.axis = 1;
+  coupling.coefficient = 3e-4;
+  coupling.meanReference = true;
+  struct Pair {
+    std::vector<double> f, post, rho, ux, uy, uz, g, gPost, value;
+    trech::LatticeFlowView flow;
+    trech::LatticeScalarView scalar;
+  };
+  auto makePair = [&](Pair& p) {
+    p.f = f0; p.post.resize(f0.size()); p.rho.resize(F); p.ux.resize(F); p.uy.resize(F); p.uz.resize(F);
+    p.g = g0; p.gPost.resize(g0.size()); p.value.resize(F);
+    p.flow.set = {QF, flowSet.cx.data(), flowSet.cy.data(), flowSet.cz.data(), flowSet.w.data(),
+                  flowSet.opp.data(), flowSet.cs2};
+    p.flow.cells = F;
+    p.flow.omegaPlus = 1.0 / 0.7;
+    p.flow.omegaMinus = 1.0 / (0.5 + 0.1875 / 0.2);
+    p.flow.f = p.f.data(); p.flow.post = p.post.data(); p.flow.src = fSrc.data();
+    p.flow.rho = p.rho.data(); p.flow.ux = p.ux.data(); p.flow.uy = p.uy.data(); p.flow.uz = p.uz.data();
+    p.scalar.set = {QS, scalarSet.cx.data(), scalarSet.cy.data(), scalarSet.cz.data(), scalarSet.w.data(),
+                    scalarSet.opp.data(), scalarSet.cs2};
+    p.scalar.cells = F;
+    p.scalar.omegaPlus = 1.0 / 0.8;
+    p.scalar.omegaMinus = 1.0 / (0.5 + 0.25 / 0.3);
+    p.scalar.g = p.g.data(); p.scalar.post = p.gPost.data(); p.scalar.src = gSrc.data();
+    p.scalar.value = p.value.data();
+    p.scalar.rate = rate.data(); p.scalar.target = target.data(); p.scalar.constant = constant.data();
+  };
+  Pair coupled, flowFirst, gauss;
+  makePair(coupled);
+  makePair(flowFirst);
+  makePair(gauss);
+  trech::advanceLattice(coupled.flow, &coupled.scalar, coupling, 1);
+
+  // The start-of-step forces, built as the kernel builds them (cell-order mean).
+  std::vector<double> start(F), fx(F), fy(F), fz(F);
+  double sum = 0;
+  for (std::size_t i = 0; i < F; ++i) {
+    double v = 0;
+    for (std::size_t q = 0; q < QS; ++q) v += g0[q * F + i];
+    start[i] = v;
+    sum += v;
+  }
+  const double reference = sum / static_cast<double>(F);
+  for (std::size_t i = 0; i < F; ++i) {
+    fx[i] = coupling.base[0];
+    fy[i] = coupling.base[1];
+    fz[i] = coupling.base[2];
+    fy[i] += coupling.coefficient * (start[i] - reference);
+  }
+  trech::LatticeCoupling flowOnly;
+  flowOnly.forceX = fx.data();
+  flowOnly.forceY = fy.data();
+  flowOnly.forceZ = fz.data();
+  for (Pair* p : {&flowFirst, &gauss}) trech::advanceLattice(p->flow, nullptr, flowOnly, 1);
+  trech::advanceScalarLattice(flowFirst.scalar, flowFirst.ux.data(), flowFirst.uy.data(), flowFirst.uz.data(), 1);
+  std::vector<double> both = coupled.f, rebuilt = flowFirst.f;
+  both.insert(both.end(), coupled.g.begin(), coupled.g.end());
+  rebuilt.insert(rebuilt.end(), flowFirst.g.begin(), flowFirst.g.end());
+  expect(formal::checkAgreement("splitting.simultaneous_update", "Trech.Methods.Splitting.flowFirst_eq", both,
+                                rebuilt, 0.0, 0.0));
+
+  // Gauss-Seidel: the scalar step reads the advanced flow's velocity m'/rho'. It is a different
+  // step (negative control), and each cell's flux differs by omegaMinus v (u' - u).
+  std::vector<double> ax(F), ay(F), az(F, 0.0);
+  for (std::size_t i = 0; i < F; ++i) {
+    double r = 0, mx = 0, my = 0;
+    for (std::size_t q = 0; q < QF; ++q) {
+      r += gauss.f[q * F + i];
+      mx += flowSet.cx[q] * gauss.f[q * F + i];
+      my += flowSet.cy[q] * gauss.f[q * F + i];
+    }
+    ax[i] = mx / r;
+    ay[i] = my / r;
+  }
+  trech::advanceScalarLattice(gauss.scalar, ax.data(), ay.data(), az.data(), 1);
+  std::vector<double> gs = gauss.f;
+  gs.insert(gs.end(), gauss.g.begin(), gauss.g.end());
+  expect(formal::checkAgreement("splitting.gauss_seidel_negative_control",
+                                "Trech.Methods.Splitting.gaussSeidel_differs_example", gs, both, 1e-15, 1e-13),
+         false);
+  std::vector<double> shift, predicted;
+  const double* advanced[2] = {ax.data(), ay.data()};
+  const double* recorded[2] = {coupled.ux.data(), coupled.uy.data()};
+  const double* axes[2] = {scalarSet.cx.data(), scalarSet.cy.data()};
+  for (std::size_t i = 0; i < F; ++i)
+    for (int a = 0; a < 2; ++a) {
+      double Jg = 0, Jc = 0;
+      for (std::size_t q = 0; q < QS; ++q) {
+        Jg += axes[a][q] * gauss.g[q * F + i];
+        Jc += axes[a][q] * coupled.g[q * F + i];
+      }
+      shift.push_back(Jg - Jc);
+      predicted.push_back(coupled.scalar.omegaMinus * start[i] * (advanced[a][i] - recorded[a][i]));
+    }
+  expect(formal::checkAgreement("splitting.flux_velocity_sensitivity",
+                                "Trech.Methods.Splitting.flux_velocity_sensitivity", shift, predicted, 1e-16, 1e-10));
+}
+
 void relaxPairs() {
   // Trech.Methods.Relax on the classic scalar kernel: the per-step source
   // rate * (target - value) + constant, computed from the value at the start of the step.
@@ -2994,6 +3125,7 @@ int main(int argc, char** argv) {
     movingWallPairs();
     advectPairs();
     buoyancyPairs();
+    splittingPairs();
     wallPairs();
     transitionPairs();
     transitionConservation();
