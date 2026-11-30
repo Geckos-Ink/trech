@@ -125,6 +125,10 @@ LatticeAdvanceResult advanceLattice(LatticeFlowView& flow, LatticeScalarView* sc
     if (scalar) {
       scalarValues(*scalar);
       double reference = coupling.reference;
+      // Trech.Methods.Buoyancy (formal/Trech/Methods/Buoyancy.lean): about the mean the buoyancy
+      // sums to zero (mean_buoyancy_sum_zero), so the box's body force is cells * base each step
+      // (total_force) and a uniform shift of the scalar leaves every force unchanged
+      // (mean_buoyancy_shift); the cell-order mean makes the sum zero only up to rounding.
       if (coupling.meanReference) {
         double sum = 0;
         for (std::size_t i = 0; i < F; ++i) sum += scalar->value[i];

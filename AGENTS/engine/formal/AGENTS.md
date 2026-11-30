@@ -6,13 +6,13 @@ Related owners: [Builds and dependencies](../../tooling/dependencies/AGENTS.md) 
 
 Read the root principles and the parent handbook first; then open only the subcategory relevant to the task. Source paths and shell commands in code spans/blocks are repository-relative unless stated otherwise; Markdown links resolve from this file.
 
-**Maturity (2026-11-30): thirty law pairs, 166 proofs verified. Lean stays optional.** The pairs
+**Maturity (2026-11-30): thirty-one law pairs, 174 proofs verified. Lean stays optional.** The pairs
 ([`formal/laws.json`](../../../formal/laws.json)) are Compton kinematics, the Compton relation
-from four-momentum conservation, the energy balance of a recorded step, Beer–Lambert attenuation, lattice mass conservation, the flow lattice's Guo body force and its moving walls, scalar-lattice conservation, the scalar lattice's Dirichlet walls, its relaxation source and its advection flux, `ctx.react` step
+from four-momentum conservation, the energy balance of a recorded step, Beer–Lambert attenuation, lattice mass conservation, the flow lattice's Guo body force, its moving walls and the convective coupling's mean-reference buoyancy, scalar-lattice conservation, the scalar lattice's Dirichlet walls, its relaxation source and its advection flux, `ctx.react` step
 probabilities and declared count conservation, antisymmetric `ctx.interact` exchange, the bounded explicit step of `ctx.evolve` and `ctx.interact`, the order independence of set networks, the coverage of `ctx.lift`'s absent slots, learned models' `exp`/`sigmoid` output transforms, `ctx.lift` group assembly, its recursion to any depth and its lineage flags, the domain learner's split score, the
 method arbiter's proper squared score and its decayed prequential scores, stage order inside a `ctx.evolve` band, `ctx.learnDomains` routing and its `withhold_extrapolated` gate, the registration order of `ctx.cascade`, the pruned joint-coverage scan of learned models, and their per-feature domain verdict and occupancy bin. Their classic C++/JS code is
 checked against each Lean statement by `trech_formal_laws`, and the pair links by
-`trech_formal_law_pairs` (both in the normal suite, no Lean needed). The 166 Lean theorems
+`trech_formal_law_pairs` (both in the normal suite, no Lean needed). The 174 Lean theorems
 compile with Lean `v4.37.0-rc1` and Mathlib `348837d` and depend only on the standard
 axioms (`propext`, `Classical.choice`, `Quot.sound`), checked by the opt-in
 `trech_formal_lean_build`. The count proof uses mathematical integers. The exchange proof uses
@@ -197,6 +197,13 @@ conservation, exponential attenuation from a constant interaction rate, energy c
   (`Trech.Methods.Advect.advEq_moment`) and the collision relaxes a cell's flux toward it at
   `omegaMinus`, so only `omegaMinus = 1` sets it exactly; a box started at equilibrium drifts at
   exactly `u` (`flux_total`). The source adds no flux because `sum w c = 0`.
+- **The mean-reference buoyancy has no net force.** With `meanReference` (set by
+  `lattice_convective`) the coupling's buoyancy `beta (v_i - mean)` sums to zero
+  (`Trech.Methods.Buoyancy.mean_buoyancy_sum_zero`), so a periodic box gains exactly
+  `steps * cells * base` of momentum and a uniform shift of the scalar changes no force
+  (`mean_buoyancy_shift`). The mean is summed in cell order, so the cancellation holds to
+  rounding only; measured residual: within 1.1e-13 over 400 steps of a 48-cell box. A fixed
+  reference adds `beta N delta` per step for a uniform warming `delta` (`fixed_buoyancy_shift`).
 - **Moving walls are Ladd bounce-back.** A wall link of a flow lattice with `wallVelocity` streams
   the opposite population plus `rho * 2 w (c . u_w) / cs2` (`Trech.Methods.MovingWall`): that term
   is exactly the odd part of the equilibrium at the wall velocity (`feq_odd_part`), the only mass

@@ -266,7 +266,8 @@ Reading:
 - **Choosing dt from viscosity alone** for a buoyant flow. The free-fall velocity bound sets
   the Mach number.
 - **A fixed buoyancy reference in a warming closed region.** It launches acoustic pulses; use
-  the mean reference.
+  the mean reference, whose buoyancy sums to zero, so a uniform warming adds no force
+  (proved in `Trech.Methods.Buoyancy`; a fixed reference adds `beta N delta` per step).
 - **Mapping declared cells onto lattice layers without overlap weights.** The exchange power
   then changes with the cell size.
 - **Hard-coding the candidate list.** A method added by name in `FieldEvolution` would need code

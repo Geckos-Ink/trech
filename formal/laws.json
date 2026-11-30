@@ -512,6 +512,28 @@
       "conformance": {"test": "tests/test_formal_laws.cpp", "checks": ["advect.D2Q5.velocity_moments", "advect.D2Q5.flux", "advect.D2Q5.no_relaxation_negative_control", "advect.D2Q5.rate_one", "advect.D3Q7.flux", "advect.galilean_drift"]}
     },
     {
+      "id": "lattice.mean_buoyancy",
+      "role": "method_property",
+      "statement": "The convective coupling's buoyancy beta (v_i - r) summed over N cells is beta (sum v - N r); about the instantaneous cell mean it sums to zero, so the box's body force is N times the base force every step whatever the scalar does, and adding the same delta to every cell leaves every cell's force unchanged (a uniformly warming closed region gains no momentum); with a fixed reference the same warming adds beta N delta per step.",
+      "lean": {
+        "file": "formal/Trech/Methods/Buoyancy.lean",
+        "declarations": [
+          "Trech.Methods.Buoyancy.buoyancy_sum",
+          "Trech.Methods.Buoyancy.mean_buoyancy_sum_zero",
+          "Trech.Methods.Buoyancy.total_force",
+          "Trech.Methods.Buoyancy.steps_total_force",
+          "Trech.Methods.Buoyancy.mean_shift",
+          "Trech.Methods.Buoyancy.mean_buoyancy_shift",
+          "Trech.Methods.Buoyancy.fixed_buoyancy_shift",
+          "Trech.Methods.Buoyancy.fixed_reference_gains_example"
+        ]
+      },
+      "classic": [
+        {"path": "src/core/LatticeKinetic.cpp", "cites": "Trech.Methods.Buoyancy"}
+      ],
+      "conformance": {"test": "tests/test_formal_laws.cpp", "checks": ["buoyancy.mean_box_momentum", "buoyancy.shift_invariant", "buoyancy.fixed_reference_gain", "buoyancy.fixed_reference_negative_control"]}
+    },
+    {
       "id": "group.assembly_conserves",
       "role": "method_property",
       "statement": "One lifting level puts every element in exactly one group; the group weights add up to the population's total weight, and when no group weighs zero the groups' weighted first moment (weight times centroid) equals the elements', so total weight and centre of weight are the same at every level.",

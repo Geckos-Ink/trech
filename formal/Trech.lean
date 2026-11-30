@@ -26,3 +26,4 @@ public import Trech.Methods.Force
 public import Trech.Methods.Relax
 public import Trech.Methods.MovingWall
 public import Trech.Methods.Advect
+public import Trech.Methods.Buoyancy

@@ -471,6 +471,133 @@ void forcePairs() {
                                 {before[0] + n * coupling.base[0], before[1] + n * coupling.base[1]}, 1e-13, 1e-12));
 }
 
+void buoyancyPairs() {
+  // Trech.Methods.Buoyancy on the classic advanceLattice: a periodic 8 x 6 D2Q9 flow coupled to a
+  // D2Q5 scalar heated uniformly (constant source k per cell step). Periodic streaming keeps the
+  // box's momentum, and guo_step adds each cell's force exactly, so the box gains the summed force.
+  const trech::lattice::VelocitySet& flowSet = trech::lattice::velocitySet("D2Q9");
+  const trech::lattice::VelocitySet& scalarSet = trech::lattice::velocitySet("D2Q5");
+  const int nx = 8, ny = 6;
+  const std::size_t F = static_cast<std::size_t>(nx * ny);
+  auto periodic = [&](const trech::lattice::VelocitySet& s) {
+    std::vector<int32_t> src(s.q() * F);
+    for (std::size_t k = 0; k < s.q(); ++k)
+      for (int y = 0; y < ny; ++y)
+        for (int x = 0; x < nx; ++x) {
+          const int px = ((x - static_cast<int>(s.cx[k])) % nx + nx) % nx;
+          const int py = ((y - static_cast<int>(s.cy[k])) % ny + ny) % ny;
+          src[k * F + static_cast<std::size_t>(y * nx + x)] =
+              static_cast<int32_t>(k * F + static_cast<std::size_t>(py * nx + px));
+        }
+    return src;
+  };
+  const std::vector<int32_t> fSrc = periodic(flowSet), gSrc = periodic(scalarSet);
+  struct Box {
+    std::vector<double> f, post, rho, ux, uy, uz, g, gPost, value, heat;
+  };
+  const double heat = 1e-3;
+  auto makeBox = [&](double offset) {
+    Box b;
+    b.f.resize(flowSet.q() * F);
+    b.post.resize(b.f.size());
+    b.rho.resize(F); b.ux.resize(F); b.uy.resize(F); b.uz.resize(F);
+    b.g.resize(scalarSet.q() * F);
+    b.gPost.resize(b.g.size());
+    b.value.resize(F);
+    b.heat.assign(F, heat);
+    std::mt19937_64 rng(0xB0A7A9C1u);
+    std::uniform_real_distribution<double> unit(0.0, 1.0);
+    for (std::size_t i = 0; i < F; ++i) {
+      for (std::size_t q = 0; q < flowSet.q(); ++q)
+        b.f[q * F + i] = flowSet.w[q] * (1.0 + 0.1 * (unit(rng) - 0.5));
+      const double v = offset + 1.0 + (i % static_cast<std::size_t>(nx) < 4 ? 0.5 : -0.5) + 0.05 * unit(rng);
+      for (std::size_t q = 0; q < scalarSet.q(); ++q) b.g[q * F + i] = scalarSet.w[q] * v;
+    }
+    return b;
+  };
+  auto advance = [&](Box& b, const trech::LatticeCoupling& coupling, std::uint64_t steps) {
+    trech::LatticeFlowView flow;
+    flow.set = {flowSet.q(), flowSet.cx.data(), flowSet.cy.data(), flowSet.cz.data(), flowSet.w.data(),
+                flowSet.opp.data(), flowSet.cs2};
+    flow.cells = F;
+    flow.omegaPlus = 1.0 / 0.7;
+    flow.omegaMinus = 1.0 / (0.5 + 0.1875 / 0.2);
+    flow.f = b.f.data(); flow.post = b.post.data(); flow.src = fSrc.data();
+    flow.rho = b.rho.data(); flow.ux = b.ux.data(); flow.uy = b.uy.data(); flow.uz = b.uz.data();
+    trech::LatticeScalarView scalar;
+    scalar.set = {scalarSet.q(), scalarSet.cx.data(), scalarSet.cy.data(), scalarSet.cz.data(),
+                  scalarSet.w.data(), scalarSet.opp.data(), scalarSet.cs2};
+    scalar.cells = F;
+    scalar.omegaPlus = 1.0 / 0.8;
+    scalar.omegaMinus = 1.0 / (0.5 + 0.25 / 0.3);
+    scalar.g = b.g.data(); scalar.post = b.gPost.data(); scalar.src = gSrc.data();
+    scalar.value = b.value.data(); scalar.constant = b.heat.data();
+    const auto result = trech::advanceLattice(flow, &scalar, coupling, steps);
+    if (result.nonphysical || result.steps != steps) {
+      std::fprintf(stderr, "buoyancy box stopped early\n");
+      ++failures;
+    }
+  };
+  auto momentum = [&](const Box& b) {
+    std::vector<double> out;
+    for (const double* c : {flowSet.cx.data(), flowSet.cy.data()}) {
+      std::vector<double> terms(b.f.size());
+      for (std::size_t q = 0; q < flowSet.q(); ++q)
+        for (std::size_t i = 0; i < F; ++i) terms[q * F + i] = c[q] * b.f[q * F + i];
+      out.push_back(formal::compensatedSum(terms.data(), terms.size()));
+    }
+    return out;
+  };
+  auto scalarTotal = [&](const Box& b) { return formal::compensatedSum(b.g.data(), b.g.size()); };
+  trech::LatticeCoupling coupling;
+  coupling.base[0] = 3e-6;
+  coupling.base[1] = -1e-5;
+  coupling.axis = 1;
+  coupling.coefficient = 2e-4;
+  coupling.meanReference = true;
+  const std::uint64_t steps = 400;
+  const double n = static_cast<double>(steps), cells = static_cast<double>(F);
+
+  // steps_total_force: about the mean, the uniformly heated box gains steps * N * base only.
+  Box mean = makeBox(0.0);
+  const std::vector<double> start = momentum(mean);
+  const double scalarStart = scalarTotal(mean);
+  advance(mean, coupling, steps);
+  const std::vector<double> baseOnly = {start[0] + n * cells * coupling.base[0], start[1] + n * cells * coupling.base[1]};
+  expect(formal::checkAgreement("buoyancy.mean_box_momentum", "Trech.Methods.Buoyancy.steps_total_force",
+                                momentum(mean), baseOnly, 1e-13, 1e-12));
+
+  // mean_buoyancy_shift: one step from the same flow with every cell's scalar shifted by 0.75
+  // gives the same flow (the forces differ only by rounding of the mean).
+  Box low = makeBox(0.0), high = makeBox(0.75);
+  advance(low, coupling, 1);
+  advance(high, coupling, 1);
+  expect(formal::checkAgreement("buoyancy.shift_invariant", "Trech.Methods.Buoyancy.mean_buoyancy_shift", high.f,
+                                low.f, 1e-15, 1e-13));
+
+  // fixed_buoyancy_shift: with a fixed reference the box gains beta (S_s - N r) on every step s,
+  // where the heated scalar total S_s = S_0 + s N k (periodic streaming keeps it; the source adds
+  // exactly k per cell, scalarSource_sum).
+  trech::LatticeCoupling fixed = coupling;
+  fixed.meanReference = false;
+  fixed.reference = scalarStart / cells;
+  Box held = makeBox(0.0);
+  advance(held, fixed, steps);
+  double buoyant = 0;
+  for (std::uint64_t s = 0; s < steps; ++s)
+    buoyant += fixed.coefficient * (scalarStart + static_cast<double>(s) * cells * heat - cells * fixed.reference);
+  std::vector<double> gained = baseOnly;
+  gained[1] += buoyant;
+  expect(formal::checkAgreement("buoyancy.fixed_reference_gain", "Trech.Methods.Buoyancy.fixed_buoyancy_shift",
+                                momentum(held), gained, 1e-13, 1e-12));
+  // Negative control (fixed_reference_gains_example): the fixed reference does not keep the box
+  // at the base-only momentum the mean reference keeps.
+  expect(formal::checkAgreement("buoyancy.fixed_reference_negative_control",
+                                "Trech.Methods.Buoyancy.fixed_reference_gains_example", momentum(held), baseOnly,
+                                1e-13, 1e-12),
+         false);
+}
+
 void relaxPairs() {
   // Trech.Methods.Relax on the classic scalar kernel: the per-step source
   // rate * (target - value) + constant, computed from the value at the start of the step.
@@ -2866,6 +2993,7 @@ int main(int argc, char** argv) {
     relaxPairs();
     movingWallPairs();
     advectPairs();
+    buoyancyPairs();
     wallPairs();
     transitionPairs();
     transitionConservation();
