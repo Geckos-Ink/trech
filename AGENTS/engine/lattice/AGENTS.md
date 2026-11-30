@@ -27,7 +27,8 @@ statistics favour it.
      declared `boundary.walls` held by anti-bounce-back links; excluded when none is declared,
      2026-11-28; the walls are its only exchange, `Trech.Methods.Wall`, 2026-11-30; the flow
      lattice's Guo force adds exactly the body force's momentum per step, `Trech.Methods.Force`,
-     2026-11-30), from
+     2026-11-30; a lattice method fails rather than overshoot when an exchange's per-step
+     fraction `rate * dt` exceeds 1, `Trech.Methods.Relax`, 2026-11-30), from
      [`LatticeContinuum`](../../../include/trech/core/LatticeContinuum.hpp) and its kernel
      [`LatticeKinetic`](../../../include/trech/core/LatticeKinetic.hpp);
    - `learned_operator`;

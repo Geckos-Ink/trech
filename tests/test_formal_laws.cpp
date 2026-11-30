@@ -35,6 +35,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <iterator>
 #include <limits>
 #include <memory>
@@ -597,6 +598,111 @@ void relaxPairs() {
     }
     expect(formal::checkAgreement("relax.box_total", "Trech.Methods.Relax.sum_relaxStep", after, expected, 1e-13,
                                   1e-13));
+  }
+}
+
+void movingWallPairs() {
+  // Trech.Methods.MovingWall on the engine's Lattice (D2Q9, walls built by LatticeContinuum):
+  // a wall link returns the cell's opposite population plus rho * 2 w (c . u_w) / cs2.
+  const trech::lattice::VelocitySet& set = trech::lattice::velocitySet("D2Q9");
+  const int nx = 8, ny = 8;
+  auto spec = [&](std::array<bool, 3> periodic, std::function<bool(int, int, int, std::array<double, 3>&)> wall) {
+    trech::lattice::LatticeSpec s;
+    s.shape = {nx, ny, 1};
+    s.periodic = periodic;
+    s.flowLattice = "D2Q9";
+    s.scalar = false;
+    s.tau = 0.8;
+    s.wallVelocity = std::move(wall);
+    return s;
+  };
+  expect(formal::checkOddMoments("moving_wall.odd_moments", "Trech.Methods.MovingWall.feq_odd_part", set.q(),
+                                 set.cx.data(), set.cy.data(), set.cz.data(), set.w.data(), set.opp.data(), 1e-15));
+
+  // Mass balance per step with a lid moving tangentially and into the fluid: the change of the
+  // total is the wall terms summed over the wall links (streamWall_sum), each times its cell's
+  // density at the start of the step.
+  auto balance = [&](const char* law, const char* negative, double un) {
+    auto lid = [un](int, int y, int, std::array<double, 3>& u) {
+      if (y != ny) return false;
+      u = {0.05, un, 0.0};
+      return true;
+    };
+    trech::lattice::Lattice lattice(spec({false, false, false}, lid));
+    const auto& d = lattice.domain();
+    std::vector<double> after, expected, unwalled, rho, ux, uy, uz;
+    for (int n = 0; n < 200; ++n) {
+      lattice.flowMoments(rho, ux, uy, uz);
+      const double before = lattice.mass();
+      std::vector<double> terms;
+      for (std::size_t i = 0; i < d.count(); ++i)
+        for (std::size_t q = 0; q < set.q(); ++q) {
+          const int wx = d.x[i] - static_cast<int>(set.cx[q]), wy = d.y[i] - static_cast<int>(set.cy[q]);
+          std::array<double, 3> u{0, 0, 0};
+          if (d.at(wx, wy, 0) >= 0 || !lid(wx, wy, 0, u)) continue;
+          terms.push_back(2 * set.w[q] * (set.cx[q] * u[0] + set.cy[q] * u[1]) / set.cs2 * rho[i]);
+        }
+      if (!lattice.advance(1)) {
+        std::fprintf(stderr, "moving-wall box stopped\n");
+        ++failures;
+        break;
+      }
+      after.push_back(lattice.mass());
+      expected.push_back(before + formal::compensatedSum(terms.data(), terms.size()));
+      unwalled.push_back(before);
+    }
+    if (un == 0.0)
+      expect(formal::checkAgreement(law, "Trech.Methods.MovingWall.tangential_wall_no_mass", after, unwalled, 1e-13,
+                                    1e-13));
+    else
+      expect(formal::checkAgreement(law, "Trech.Methods.MovingWall.streamWall_sum", after, expected, 1e-13, 1e-13));
+    if (negative)
+      expect(formal::checkAgreement(negative, "Trech.Methods.MovingWall.moving_wall_exchanges_example", after,
+                                    unwalled, 1e-13, 1e-13),
+             false);
+  };
+  balance("moving_wall.balance", "moving_wall.exchange_negative_control", -0.01);
+  // A tangential lid (u_w along the wall): each cell's wall terms cancel, so the box keeps its
+  // mass (tangential_wall_no_mass) while the lid drives the flow.
+  balance("moving_wall.tangential_no_mass", nullptr, 0.0);
+
+  // Fixed point (wall_fixed): a channel, periodic in x, with both walls moving at U and the fluid
+  // at the equilibrium of U stays there.
+  const double U = 0.04;
+  auto both = [U](int, int y, int, std::array<double, 3>& u) {
+    if (y != -1 && y != ny) return false;
+    u = {U, 0.0, 0.0};
+    return true;
+  };
+  {
+    auto s = spec({true, false, false}, both);
+    s.initialFlow = [U](int, int, int) { return std::array<double, 4>{1.0, U, 0.0, 0.0}; };
+    trech::lattice::Lattice lattice(s);
+    lattice.advance(500);
+    std::vector<double> rho, ux, uy, uz;
+    lattice.flowMoments(rho, ux, uy, uz);
+    std::vector<double> got, want;
+    for (std::size_t i = 0; i < rho.size(); ++i) {
+      got.insert(got.end(), {rho[i], ux[i], uy[i]});
+      want.insert(want.end(), {1.0, U, 0.0});
+    }
+    expect(formal::checkAgreement("moving_wall.fixed_point", "Trech.Methods.MovingWall.wall_fixed", got, want, 1e-14,
+                                  1e-14));
+  }
+  // Validation (not part of the law): Couette flow, bottom at rest and top at U, settles on the
+  // linear profile U (y + 1/2) / ny, the walls sitting half way between nodes.
+  {
+    auto top = [U](int, int y, int, std::array<double, 3>& u) {
+      if (y != ny) return false;
+      u = {U, 0.0, 0.0};
+      return true;
+    };
+    trech::lattice::Lattice lattice(spec({true, false, false}, top));
+    lattice.advance(20000);
+    std::vector<double> rho, ux, uy, uz, want;
+    lattice.flowMoments(rho, ux, uy, uz);
+    for (std::size_t i = 0; i < ux.size(); ++i) want.push_back(U * (lattice.domain().y[i] + 0.5) / ny);
+    expect(formal::checkAgreement("moving_wall.couette_profile", "", ux, want, 1e-12, 1e-10));
   }
 }
 
@@ -2643,6 +2749,7 @@ int main(int argc, char** argv) {
     scalarLatticePairs();
     forcePairs();
     relaxPairs();
+    movingWallPairs();
     wallPairs();
     transitionPairs();
     transitionConservation();

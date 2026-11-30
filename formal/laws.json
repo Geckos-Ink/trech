@@ -473,6 +473,26 @@
       "conformance": {"test": "tests/test_formal_laws.cpp", "checks": ["relax.step", "relax.between", "relax.iterate", "relax.overshoot_negative_control", "relax.box_total"]}
     },
     {
+      "id": "lattice.moving_wall",
+      "role": "method_property",
+      "statement": "On a flow lattice with moving walls (a wall link streams the cell's opposite population plus rho 2 w (c . u_w) / cs2), the total after streaming equals the post-collision total plus the wall terms over the wall links only; a cell's wall links closed under a weight-preserving reflection that flips c . u_w (a flat wall moving along itself) sum to zero, so a tangential wall exchanges no mass; the wall term is exactly the odd part of the second-order equilibrium, so a link leaving at the equilibrium of the wall velocity returns that equilibrium; and a nonzero wall term changes the total.",
+      "lean": {
+        "file": "formal/Trech/Methods/MovingWall.lean",
+        "declarations": [
+          "Trech.Methods.MovingWall.streamWall_sum",
+          "Trech.Methods.MovingWall.tangential_wall_no_mass",
+          "Trech.Methods.MovingWall.feq_odd_part",
+          "Trech.Methods.MovingWall.wall_fixed",
+          "Trech.Methods.MovingWall.moving_wall_exchanges_example"
+        ]
+      },
+      "classic": [
+        {"path": "src/core/LatticeKinetic.cpp", "cites": "Trech.Methods.MovingWall"},
+        {"path": "src/core/LatticeContinuum.cpp", "cites": "Trech.Methods.MovingWall"}
+      ],
+      "conformance": {"test": "tests/test_formal_laws.cpp", "checks": ["moving_wall.odd_moments", "moving_wall.balance", "moving_wall.exchange_negative_control", "moving_wall.tangential_no_mass", "moving_wall.fixed_point", "moving_wall.couette_profile"]}
+    },
+    {
       "id": "group.assembly_conserves",
       "role": "method_property",
       "statement": "One lifting level puts every element in exactly one group; the group weights add up to the population's total weight, and when no group weighs zero the groups' weighted first moment (weight times centroid) equals the elements', so total weight and centre of weight are the same at every level.",

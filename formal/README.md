@@ -20,6 +20,7 @@ Contract: [formal-laws handbook](../AGENTS/engine/formal/AGENTS.md).
 | [`Trech/Methods/Wall.lean`](Trech/Methods/Wall.lean) | `Trech.Methods.Wall` | [`LatticeKinetic.cpp`](../src/core/LatticeKinetic.cpp) (`scalarStep`, anti-bounce-back Dirichlet links) |
 | [`Trech/Methods/Force.lean`](Trech/Methods/Force.lean) | `Trech.Methods.Force` | [`LatticeKinetic.cpp`](../src/core/LatticeKinetic.cpp) (`flowStep`, Guo body force with the half-step velocity) |
 | [`Trech/Methods/Relax.lean`](Trech/Methods/Relax.lean) | `Trech.Methods.Relax` | [`LatticeKinetic.cpp`](../src/core/LatticeKinetic.cpp) (the scalar lattice's relaxation source) |
+| [`Trech/Methods/MovingWall.lean`](Trech/Methods/MovingWall.lean) | `Trech.Methods.MovingWall` | [`LatticeKinetic.cpp`](../src/core/LatticeKinetic.cpp), [`LatticeContinuum.cpp`](../src/core/LatticeContinuum.cpp) (moving-wall bounce-back of the flow lattice) |
 | [`Trech/Methods/AbsentSlot.lean`](Trech/Methods/AbsentSlot.lean) | `Trech.Methods.AbsentSlot` | [`GroupHierarchy.cpp`](../src/ml/GroupHierarchy.cpp) (coverage of the absent slots `ctx.lift` fills) |
 | [`Trech/Methods/Group.lean`](Trech/Methods/Group.lean) | `Trech.Methods.Group` | [`GroupHierarchy.cpp`](../src/ml/GroupHierarchy.cpp) (group assembly of `ctx.lift`, its recursion to any depth and its lineage flags) |
 | [`Trech/Methods/LeastSquares.lean`](Trech/Methods/LeastSquares.lean) | `Trech.Methods.LeastSquares` | [`LeastSquaresStatistics.hpp`](../include/trech/ml/LeastSquaresStatistics.hpp), called by [`DomainLearner.cpp`](../src/ml/DomainLearner.cpp) (split score) |
@@ -36,7 +37,7 @@ Contract: [formal-laws handbook](../AGENTS/engine/formal/AGENTS.md).
 exist and cite each other; `tests/test_formal_laws.cpp` runs the classic code against each
 statement. Neither needs Lean.
 
-**Status (2026-11-30): all 156 theorems compile and use only the standard axioms**
+**Status (2026-11-30): all 161 theorems compile and use only the standard axioms**
 (`propext`, `Classical.choice`, `Quot.sound`), with Lean `v4.37.0-rc1` and Mathlib
 `348837d`, on macOS arm64. Transition counts are proved over mathematical integers.
 Checks for real-valued proofs state a tolerance where the classic results round.

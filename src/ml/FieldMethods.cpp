@@ -200,6 +200,16 @@ void advanceLattice(const FieldSystem& sys, LatticeRun& m, const FieldEvolutionI
     }
     rate[i] = r; target[i] = r > 0 ? rt / r : 0.0; constant[i] = k;
   }
+  // Trech.Methods.Relax: the explicit source rate * (target - value) moves a cell toward its
+  // target without passing it only while the per-step fraction r = rate * dt is at most 1
+  // (relaxStep_between); above 2 it diverges (relaxStep_diverges). Refuse rather than overshoot.
+  for (std::size_t i = 0; i < rate.size(); ++i)
+    if (!(rate[i] <= 1.0)) {
+      m.failed = true;
+      m.reason = "relaxation fraction rate * dt = " + std::to_string(rate[i]) +
+                 " exceeds 1 (outside Trech.Methods.Relax)";
+      return;
+    }
   if (!steps) return;
   if (!m.lattice->advance(steps)) {
     m.failed = true;

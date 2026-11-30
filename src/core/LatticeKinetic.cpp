@@ -53,6 +53,9 @@ bool flowStep(LatticeFlowView& v, const double* gxField, const double* gyField,
   const std::size_t total = Q * F;
   for (std::size_t k = 0; k < total; ++k) {
     v.f[k] = v.post[v.src[k]];
+    // Trech.Methods.MovingWall: the wall term is the only mass exchange (streamWall_sum); it
+    // cancels over a cell's links for a tangential wall (tangential_wall_no_mass) and returns
+    // the equilibrium at the wall velocity (wall_fixed).
     if (v.wallTerm && v.wall && v.wall[k]) v.f[k] += v.wallTerm[k] * v.rho[k % F];
   }
   return true;

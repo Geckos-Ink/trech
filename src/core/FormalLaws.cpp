@@ -223,9 +223,10 @@ LawCheck checkOddMoments(const std::string& law, const std::string& lean, std::s
       note(check, std::numeric_limits<double>::infinity(), "opp[" + std::to_string(k) + "] out of range");
       continue;
     }
-    double error = 0.0;
+    double error = std::abs(w[p] - w[k]);
     for (int a = 0; a < 3; ++a) error = std::max(error, std::abs(axes[a][p] + axes[a][k]));
-    if (!(error <= tolerance)) note(check, error, "c[opp[" + std::to_string(k) + "]] != -c[" + std::to_string(k) + "]");
+    if (!(error <= tolerance))
+      note(check, error, "c[opp[" + std::to_string(k) + "]] != -c[" + std::to_string(k) + "] or w[opp] != w");
     else track(check, error);
   }
   std::vector<double> terms(q);

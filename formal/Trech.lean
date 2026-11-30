@@ -24,3 +24,4 @@ public import Trech.Methods.Withhold
 public import Trech.Methods.Wall
 public import Trech.Methods.Force
 public import Trech.Methods.Relax
+public import Trech.Methods.MovingWall

@@ -64,9 +64,9 @@ class ForesightMethod final : public trech::ml::FieldMethod {
   std::vector<double> field_;
 };
 
-nlohmann::json run(bool frozenReference, double viscosity, std::vector<double>* reference = nullptr) {
+nlohmann::json run(bool frozenReference, double viscosity, std::vector<double>* reference = nullptr, double rate = 0.2) {
   const int cells = 8;
-  const double heightMm = 120, slab = heightMm / cells, kappa = 1e-5, rate = 0.2, target = 10;
+  const double heightMm = 120, slab = heightMm / cells, kappa = 1e-5, target = 10;
   std::vector<std::array<double, 3>> lo, hi;
   for (int c = 0; c < cells; ++c) { lo.push_back({0, 0, c * slab}); hi.push_back({30, 30, (c + 1) * slab}); }
   trech::ml::FieldRegion region;
@@ -285,6 +285,19 @@ int main() {
     const double latticeBest = std::min(rmse(frozen, "lattice_conductive"), rmse(frozen, "lattice_convective"));
     check(frozen.at("arbitrated_rmse").get<double>() < 0.25 * latticeBest,
           "a frozen reference did not make a non-evolving method emerge where methods differ");
+
+    // Trech.Methods.Relax: an exchange whose per-step fraction rate * dt exceeds 1 would pass
+    //    its target, so the lattice methods refuse it with a reason instead of overshooting.
+    {
+      const auto fast = run(false, 1e-5, nullptr, 1e6);
+      const auto& lattice = fast.at("methods").at("lattice_conductive");
+      std::printf("fast exchange: lattice_conductive failed=%d (%s)\n", lattice.at("failed").get<bool>() ? 1 : 0,
+                  lattice.at("reason").get<std::string>().c_str());
+      check(lattice.at("failed").get<bool>() &&
+                lattice.at("reason").get<std::string>().find("Trech.Methods.Relax") != std::string::npos,
+            "a relaxation fraction above 1 was not refused");
+      check(fast.at("graded_cells").get<double>() > 0, "arbitration stopped when a lattice method refused");
+    }
 
     // 4. No viscosity declared: the convective lattice is excluded with its reason.
     const auto still = run(false, 0.0);

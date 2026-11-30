@@ -166,6 +166,7 @@ void Lattice::build() {
           std::array<double, 3> uw{0, 0, 0};
           if (spec_.wallVelocity(domain_.x[i] - static_cast<int>(s.cx[q]), domain_.y[i] - static_cast<int>(s.cy[q]),
                                  domain_.z[i] - static_cast<int>(s.cz[q]), uw))
+            // Trech.Methods.MovingWall.feq_odd_part: the odd part of feq at the wall velocity.
             wallTerm_[q * F + i] = 2 * s.w[q] * (s.cx[q] * uw[0] + s.cy[q] * uw[1] + s.cz[q] * uw[2]) / s.cs2;
         }
     }
@@ -227,7 +228,7 @@ void Lattice::checkLaws() {
     lawChecks_.push_back(std::move(stream));
   };
   if (flowSet_) {
-    checkSet(*flowSet_, fSrc_, "flow", wallTerm_.empty(), "moving walls add momentum and mass by design");
+    checkSet(*flowSet_, fSrc_, "flow", wallTerm_.empty(), "moving walls exchange momentum, and mass where they move into or out of the fluid (Trech.Methods.MovingWall)");
     // Trech.Methods.Force.guo_step: Guo forcing adds exactly the body force's momentum per step
     // when opposite directions are negations and the third velocity moments vanish.
     const VelocitySet& s = *flowSet_;
