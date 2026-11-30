@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <cstdio>
 #include <stdexcept>
 #include <string>
@@ -245,6 +246,32 @@ int main() {
     check(unguarded > 0.5, "Lambda=1/4 counterexample no longer shows the staggered mode");
     std::printf("staggered_mode_guard default %.4f lambda_quarter %.4f\n", guarded, unguarded);
 
+    {  // 11. Non-finite stops: a scalar-only lattice stops at the first step that starts from a
+       // non-finite value (it used to keep stepping), and a coupled lattice stops before its flow
+       // streams, so both keep the last completed step (Trech.Methods.Stop).
+      LatticeSpec s;
+      s.shape = {4, 4, 4}; s.flow = false; s.diffusivity = 0.05;
+      s.initialScalar = [](int x, int, int) { return 0.1 * x; };
+      Lattice l(s);
+      l.constant().assign(l.domain().count(), 0.0);
+      l.constant()[5] = std::numeric_limits<double>::infinity();
+      const bool ran = l.advance(50);
+      check(!ran && l.steps() == 1, "Scalar-only lattice did not stop after its first non-finite step (steps " +
+                                        std::to_string(l.steps()) + ")");
+      LatticeSpec c;
+      c.shape = {4, 4, 4}; c.tau = 0.9; c.diffusivity = 0.05; c.buoyancyCoefficient = 1e-4;
+      Lattice coupled(c);
+      coupled.advance(3);
+      const double m0 = coupled.mass();
+      std::vector<double> nan(coupled.domain().count(), 0.0);
+      nan[7] = std::numeric_limits<double>::quiet_NaN();
+      coupled.addScalar(nan);
+      const bool coupledRan = coupled.advance(10);
+      check(!coupledRan && coupled.steps() == 3 && coupled.mass() == m0,
+            "Coupled lattice changed its flow on a non-finite scalar");
+      std::printf("non_finite_stop scalar_only steps %llu coupled steps %llu\n",
+                  static_cast<unsigned long long>(l.steps()), static_cast<unsigned long long>(coupled.steps()));
+    }
     {  // 10. Descriptors: wall distances follow the lattice.
       LatticeSpec s;
       s.shape = {8, 8, 16}; s.tau = 0.8; s.diffusivity = 0.05;

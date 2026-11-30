@@ -304,7 +304,7 @@ bool Lattice::advance(std::uint64_t n) {
     const auto r = advanceScalarLattice(sv, advect ? advectX_.data() : nullptr, advect ? advectY_.data() : nullptr,
                                         advect ? advectZ_.data() : nullptr, n);
     steps_ += r.steps;
-    return true;
+    return !r.nonphysical;
   }
   LatticeFlowView fv;
   fv.set = view(*flowSet_); fv.cells = F;

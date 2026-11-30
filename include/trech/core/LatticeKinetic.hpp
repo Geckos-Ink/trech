@@ -73,7 +73,9 @@ struct LatticeCoupling {
 struct LatticeAdvanceResult {
   std::uint64_t steps = 0;
   double maxMach = 0.0;      // max |u| / c_s over the advanced steps
-  bool nonphysical = false;  // a non-positive density or non-finite momentum stopped the advance
+  // A non-positive density, a non-finite momentum or a non-finite scalar value at the start of a
+  // step stopped the advance before that step changed anything.
+  bool nonphysical = false;
   // After a stop, f and g hold the populations after `steps` completed steps (the failing step
   // streams nothing), and `maxMach` covers only those steps. The scratch arrays post, rho, ux,
   // uy, uz hold part of the failing collision. Trech.Methods.Stop.
@@ -85,7 +87,8 @@ LatticeAdvanceResult advanceLattice(LatticeFlowView& flow, LatticeScalarView* sc
                                     const LatticeCoupling& coupling, std::uint64_t steps);
 
 // Scalar-only advance (no flow lattice): advection by the given fixed velocity arrays, or pure
-// diffusion when they are null, with the view's relaxation source.
+// diffusion when they are null, with the view's relaxation source. Stops like advanceLattice,
+// flagging `nonphysical`, at the first step that starts from a non-finite cell value.
 LatticeAdvanceResult advanceScalarLattice(LatticeScalarView& scalar, const double* ux, const double* uy,
                                           const double* uz, std::uint64_t steps);
 

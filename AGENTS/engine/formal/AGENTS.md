@@ -218,8 +218,9 @@ conservation, exponential attenuation from a constant interaction rate, energy c
   nothing (`advance_resume_stopped`) and a block split across calls equals one call
   (`advance_add`). The scratch arrays `post`, `rho`, `ux`, `uy`, `uz` keep part of the failing
   collision (57 of 144 values in `stopPairs`), so never read them as the last state. A change
-  that streams or writes `f` per cell before every cell is checked breaks this law. The
-  scalar-only `advanceScalarLattice` has no such stop.
+  that streams or writes `f` per cell before every cell is checked breaks this law. The scalar
+  lattice stops the same way on a non-finite start-of-step value (2026-11-30): alone in
+  `scalarStep`, and in the coupled step before the flow streams.
 - **The velocity tables are proved, not assumed.** `Trech.Methods.VelocitySets` writes the
   D2Q9, D3Q19, D2Q5 and D3Q7 tables as Lean data and proves the moment hypotheses the lattice
   laws take (`LatticeSet`: weights, first to third moments, opposites), so `d2q9_guo_step`,

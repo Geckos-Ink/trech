@@ -25,7 +25,6 @@ dated record below, and queue its residuals in the same change.
 - **P2** · R2 · The furnace's declared diffusivity, the cascade `conduction_coefficient` (0.0185 s⁻¹ per face) times pitch², makes the conductive lattice 74–85 K off in every window. The run's own illustrative pair law is 0.004 s⁻¹ for batch|batch. Either the cascade output or the declaration mapping is wrong; the engine's verdict says the declared property does not describe the charge. Reconcile them, and the floor/roof coupling declared at the same coefficient. ([detail](AGENTS.md#recorded-arbitration-on-the-glass-furnace-default-150-ticks-2026-11-19))
 - **P2** · R3 · More registered methods: a free-surface lattice, a set-network learned operator over each cell's neighbours, and offline-trained surrogate checkpoints registered as field methods. The registry takes each as one `registerFieldMethod` call. (`lattice_dirichlet` landed 2026-11-28.) ([detail](AGENTS.md#points-to-keep-stable))
 - **P2** · R5 · Declared walls on a real system: `lattice_dirichlet` is graded only on the exact two-wall conduction solution in `trech_field_evolution`; no validation companion declares `boundary.walls`. Declare the furnace's floor and roof (or the lamp's heater plate) where the authored model holds a face, and record whether `lattice_dirichlet` wins those cells over the exchange-driven lattices. A wall value must be a declared condition of the system, never a fitted number. ([detail](#2026-11-28--dirichlet-walls-from-declared-boundary-values))
-- **P3** · R3 · The scalar-only lattice never stops: `advanceScalarLattice` (`lattice_conductive`, `lattice_dirichlet`) has no nonphysical check, so a non-finite value keeps stepping and only the arbiter's error drops the method. Decide whether it should stop like the flow lattice (non-finite value, or a negative value for a non-negative field) and report the failing step, with the [stop law](../formal/AGENTS.md) extended to it. ([detail](../formal/ROADMAP.md#nonphysical-stop-2026-11-30))
 - **P3** · R3 · Walls for the flow lattice: `lattice_convective` ignores `boundary.walls` (its scalar walls stay zero-flux). Add the Dirichlet links to its D3Q7 scalar and to its twin, so a heated-floor convection case can be represented, with a Rayleigh–Bénard onset check as the analytic cross-check. ([detail](#2026-11-28--dirichlet-walls-from-declared-boundary-values))
 - **P2** · R3 · Declare continuum fields in more scenarios:
   - solute transport in `testscenario_osmotic`/`testscenario_efflux`, a particle-count field that needs a `sphere` region and noise-aware grading;
@@ -40,6 +39,23 @@ dated record below, and queue its residuals in the same change.
 - **P2** · R5 · Temporal convergence of the convective lattice (Mach target 0.15 → 0.075) since the staggered-mode fix, and an independent 3D convection anchor with uncertainty at the lamp's aspect ratio. ([detail](#promotion-gates))
 - **P3** · R6 · Studio: show the per-cell selection, method fields, coverage, policies and per-method error domains from the `field_evolution` emits. ([detail](AGENTS.md#source-map))
 - **gated** · Adoption (owner): once the gates below pass, decide whether a scenario such as the lamp adopts the engine's arbitrated `field` instead of its authored column, retiring the column to a validation reference through the [migration ledger](../../scenarios/migrations/ROADMAP.md). ([detail](#promotion-gates))
+
+## 2026-11-30 — Scalar lattices stop on a non-finite value
+
+- [x] `advanceScalarLattice` (`lattice_conductive`, `lattice_dirichlet`) had no stop, so a
+  non-finite value kept stepping and only the arbiter's error dropped the method. `scalarStep`
+  now returns false, before streaming, when a cell's start-of-step value is not finite, and the
+  advance flags `nonphysical`; `Lattice::advance` returns false for scalar-only lattices too, so
+  the field method fails with the step and time of its last completed step. The coupled path
+  checks the start-of-step scalar before the flow step, so a non-finite scalar no longer lets the
+  flow stream alone: the pair stays at the last completed step, as the
+  [stop law](../formal/AGENTS.md) states. Only non-finite values stop: the field methods evolve
+  `value − offset`, which may be negative.
+- [x] Test (`trech_lattice_continuum` case 11): an infinite constant source stops a scalar-only
+  D3Q7 box after 1 of 50 steps (it previously ran all 50); a NaN added to a coupled box's scalar
+  stops it with 3 completed steps and the flow's mass unchanged. Release CTest 89/89.
+- Not covered: a negative value of a field that must stay non-negative (no declaration says
+  which fields are).
 
 ## 2026-11-28 · Dirichlet walls from declared boundary values
 

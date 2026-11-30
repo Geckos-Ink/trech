@@ -78,7 +78,9 @@ void scalarValues(LatticeScalarView& s) {
 // Trech.Methods.Advect (formal/Trech/Methods/Advect.lean): the equilibrium below carries the flux
 // value * u (advEq_moment), the collision relaxes each cell's flux toward it at omegaMinus
 // (scalarTRT_flux), and a box at equilibrium drifts at exactly u per step (flux_total).
-void scalarStep(LatticeScalarView& s, const double* ux, const double* uy, const double* uz,
+// Returns false, before streaming (g untouched), when a cell's start-of-step value is not finite:
+// the scalar counterpart of flowStep's stop (Trech.Methods.Stop). A signed field may be negative.
+bool scalarStep(LatticeScalarView& s, const double* ux, const double* uy, const double* uz,
                 const double* source) {
   const std::size_t F = s.cells, Q = s.set.q;
   const double* cx = s.set.cx; const double* cy = s.set.cy; const double* cz = s.set.cz;
@@ -89,6 +91,7 @@ void scalarStep(LatticeScalarView& s, const double* ux, const double* uy, const 
     double sum = 0;
     for (std::size_t q = 0; q < Q; ++q) sum += s.g[q * F + i];
     s.value[i] = sum;
+    if (!std::isfinite(sum)) return false;
     const double vx = ux ? ux[i] : 0, vy = uy ? uy[i] : 0, vz = uz ? uz[i] : 0;
     const double add = source ? source[i] : 0;
     for (std::size_t q = 0; q < Q; ++q)
@@ -106,6 +109,7 @@ void scalarStep(LatticeScalarView& s, const double* ux, const double* uy, const 
   // outgoing and returned populations average to the wall's equilibrium w v (antiBounce_midpoint).
   for (std::size_t k = 0; k < total; ++k)
     s.g[k] = (s.anti && s.anti[k]) ? -s.post[s.src[k]] + s.dirichlet[k] : s.post[s.src[k]];
+  return true;
 }
 
 }  // namespace
@@ -124,12 +128,15 @@ LatticeAdvanceResult advanceLattice(LatticeFlowView& flow, LatticeScalarView* sc
     bool ok = true;
     if (scalar) {
       scalarValues(*scalar);
+      // A non-finite start-of-step scalar stops the coupled step before the flow streams, so the
+      // pair stays at the last completed step (Trech.Methods.Stop.advance_state).
+      for (std::size_t i = 0; i < F && ok; ++i) ok = std::isfinite(scalar->value[i]);
       double reference = coupling.reference;
       // Trech.Methods.Buoyancy (formal/Trech/Methods/Buoyancy.lean): about the mean the buoyancy
       // sums to zero (mean_buoyancy_sum_zero), so the box's body force is cells * base each step
       // (total_force) and a uniform shift of the scalar leaves every force unchanged
       // (mean_buoyancy_shift); the cell-order mean makes the sum zero only up to rounding.
-      if (coupling.meanReference) {
+      if (ok && coupling.meanReference) {
         double sum = 0;
         for (std::size_t i = 0; i < F; ++i) sum += scalar->value[i];
         reference = sum / static_cast<double>(F);
@@ -137,7 +144,7 @@ LatticeAdvanceResult advanceLattice(LatticeFlowView& flow, LatticeScalarView* sc
       double* axisField = coupling.axis == 0 ? forceX.data() : coupling.axis == 1 ? forceY.data() : forceZ.data();
       for (std::size_t i = 0; i < F; ++i) { forceX[i] = coupling.base[0]; forceY[i] = coupling.base[1]; forceZ[i] = coupling.base[2]; }
       for (std::size_t i = 0; i < F; ++i) axisField[i] += coupling.coefficient * (scalar->value[i] - reference);
-      ok = flowStep(flow, forceX.data(), forceY.data(), forceZ.data(), coupling, peak);
+      if (ok) ok = flowStep(flow, forceX.data(), forceY.data(), forceZ.data(), coupling, peak);
       if (ok && !source.empty()) {
         for (std::size_t i = 0; i < F; ++i) {
           double add = 0;
@@ -182,7 +189,10 @@ LatticeAdvanceResult advanceScalarLattice(LatticeScalarView& scalar, const doubl
         source[i] = add;
       }
     }
-    scalarStep(scalar, ux, uy, uz, source.empty() ? nullptr : source.data());
+    if (!scalarStep(scalar, ux, uy, uz, source.empty() ? nullptr : source.data())) {
+      result.nonphysical = true;
+      break;
+    }
     result.steps += 1;
   }
   return result;
