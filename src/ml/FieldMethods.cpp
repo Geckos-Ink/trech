@@ -211,9 +211,14 @@ void advanceLattice(const FieldSystem& sys, LatticeRun& m, const FieldEvolutionI
       return;
     }
   if (!steps) return;
+  const std::uint64_t before = m.lattice->steps();
   if (!m.lattice->advance(steps)) {
+    // Trech.Methods.Stop: the lattice holds the state after `done` completed steps and its next
+    // step fails, so report when it failed rather than when this block started.
+    const std::uint64_t done = m.lattice->steps() - before;
     m.failed = true;
-    m.reason = "lattice diverged (nonphysical state) after t = " + std::to_string(m.time) + " s";
+    m.reason = "lattice diverged (nonphysical state) in step " + std::to_string(done + 1) + " of " +
+               std::to_string(steps) + ", after t = " + std::to_string(m.time + static_cast<double>(done) * m.dt) + " s";
     return;
   }
   m.time += static_cast<double>(steps) * m.dt;

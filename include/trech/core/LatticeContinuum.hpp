@@ -108,7 +108,8 @@ class Lattice {
   std::vector<double>& advectionZ() { return advectZ_; }
 
   // Advance; returns false (and stops) on a nonphysical state, which callers must treat as
-  // evidence that the method failed here, never clip.
+  // evidence that the method failed here, never clip. The populations are then those after the
+  // completed steps, which steps() counts; ux/uy/uz hold part of the failing collision.
   bool advance(std::uint64_t steps);
   std::uint64_t steps() const { return steps_; }
   double maxMach() const { return maxMach_; }

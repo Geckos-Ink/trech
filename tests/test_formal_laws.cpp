@@ -33,6 +33,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <functional>
@@ -727,6 +728,144 @@ void splittingPairs() {
     }
   expect(formal::checkAgreement("splitting.flux_velocity_sensitivity",
                                 "Trech.Methods.Splitting.flux_velocity_sensitivity", shift, predicted, 1e-16, 1e-10));
+}
+
+void stopPairs() {
+  // Trech.Methods.Stop on the classic advanceLattice: a coupled box driven unstable (strong
+  // buoyancy, flow tau 0.51) stops at a nonphysical cell. The stop keeps the populations of the
+  // last completed step, counts exactly the completed steps, and a resumed or split advance
+  // reproduces it bit for bit. Both lattices stream periodically on 8 x 6.
+  const trech::lattice::VelocitySet& flowSet = trech::lattice::velocitySet("D2Q9");
+  const trech::lattice::VelocitySet& scalarSet = trech::lattice::velocitySet("D2Q5");
+  const int nx = 8, ny = 6;
+  const std::size_t F = static_cast<std::size_t>(nx * ny), QF = flowSet.q(), QS = scalarSet.q();
+  auto periodic = [&](const trech::lattice::VelocitySet& set) {
+    std::vector<int32_t> src(set.q() * F);
+    for (std::size_t k = 0; k < set.q(); ++k)
+      for (int y = 0; y < ny; ++y)
+        for (int x = 0; x < nx; ++x) {
+          const int px = ((x - static_cast<int>(set.cx[k])) % nx + nx) % nx;
+          const int py = ((y - static_cast<int>(set.cy[k])) % ny + ny) % ny;
+          src[k * F + static_cast<std::size_t>(y * nx + x)] =
+              static_cast<int32_t>(k * F + static_cast<std::size_t>(py * nx + px));
+        }
+    return src;
+  };
+  const std::vector<int32_t> fSrc = periodic(flowSet), gSrc = periodic(scalarSet);
+  std::mt19937_64 rng(0x570F5709u);
+  std::uniform_real_distribution<double> unit(0.0, 1.0);
+  std::vector<double> f0(QF * F), g0(QS * F);
+  for (std::size_t i = 0; i < F; ++i) {
+    for (std::size_t q = 0; q < QF; ++q) f0[q * F + i] = flowSet.w[q] * (1.0 + 0.2 * (unit(rng) - 0.5));
+    const double v = 0.5 + unit(rng);
+    for (std::size_t q = 0; q < QS; ++q) g0[q * F + i] = scalarSet.w[q] * v;
+  }
+  trech::LatticeCoupling coupling;
+  coupling.axis = 1;
+  coupling.coefficient = 0.05;
+  coupling.meanReference = true;
+  struct Box {
+    std::vector<double> f, post, rho, ux, uy, uz, g, gPost, value;
+    trech::LatticeFlowView flow;
+    trech::LatticeScalarView scalar;
+  };
+  auto make = [&](Box& b) {
+    b.f = f0; b.post.resize(f0.size()); b.rho.resize(F); b.ux.resize(F); b.uy.resize(F); b.uz.resize(F);
+    b.g = g0; b.gPost.resize(g0.size()); b.value.resize(F);
+    b.flow.set = {QF, flowSet.cx.data(), flowSet.cy.data(), flowSet.cz.data(), flowSet.w.data(),
+                  flowSet.opp.data(), flowSet.cs2};
+    b.flow.cells = F;
+    b.flow.omegaPlus = 1.0 / 0.51;
+    b.flow.omegaMinus = 1.0 / (0.5 + 0.1875 / 0.01);
+    b.flow.f = b.f.data(); b.flow.post = b.post.data(); b.flow.src = fSrc.data();
+    b.flow.rho = b.rho.data(); b.flow.ux = b.ux.data(); b.flow.uy = b.uy.data(); b.flow.uz = b.uz.data();
+    b.scalar.set = {QS, scalarSet.cx.data(), scalarSet.cy.data(), scalarSet.cz.data(), scalarSet.w.data(),
+                    scalarSet.opp.data(), scalarSet.cs2};
+    b.scalar.cells = F;
+    b.scalar.omegaPlus = 1.0 / 0.8;
+    b.scalar.omegaMinus = 1.0 / (0.5 + 0.25 / 0.3);
+    b.scalar.g = b.g.data(); b.scalar.post = b.gPost.data(); b.scalar.src = gSrc.data();
+    b.scalar.value = b.value.data();
+  };
+  auto advance = [&](Box& b, std::uint64_t n) { return trech::advanceLattice(b.flow, &b.scalar, coupling, n); };
+  // 1 where two arrays differ bit for bit (NaN and infinity included), else 0.
+  auto bitDiff = [](const std::vector<double>& a, const std::vector<double>& b) {
+    std::vector<double> d(a.size(), 1.0);
+    if (a.size() != b.size()) return d;
+    for (std::size_t i = 0; i < a.size(); ++i) d[i] = std::memcmp(&a[i], &b[i], sizeof(double)) == 0 ? 0.0 : 1.0;
+    return d;
+  };
+  auto state = [](const Box& b) {
+    std::vector<double> s = b.f;
+    s.insert(s.end(), b.g.begin(), b.g.end());
+    return s;
+  };
+  auto scratch = [](const Box& b) {
+    std::vector<double> s = b.rho;
+    s.insert(s.end(), b.ux.begin(), b.ux.end());
+    s.insert(s.end(), b.uy.begin(), b.uy.end());
+    return s;
+  };
+
+  const std::uint64_t budget = 5000;
+  Box stopped, replay, split;
+  make(stopped); make(replay); make(split);
+  const auto rs = advance(stopped, budget);
+  const std::uint64_t k = rs.steps;
+  if (!rs.nonphysical || k == 0 || k >= budget) {
+    std::fprintf(stderr, "stopPairs: expected a stop inside the budget, got %llu steps (nonphysical %d)\n",
+                 static_cast<unsigned long long>(k), rs.nonphysical ? 1 : 0);
+    ++failures;
+    return;
+  }
+  std::printf("stop: nonphysical after %llu completed steps of %llu\n", static_cast<unsigned long long>(k),
+              static_cast<unsigned long long>(budget));
+
+  // advance_state: a fresh box advanced exactly k steps completes them and holds the stopped
+  // box's populations, bit for bit; the peak Mach number covers the same completed steps.
+  const auto rr = advance(replay, k);
+  std::vector<double> diff = bitDiff(state(stopped), state(replay));
+  diff.push_back(rr.steps == k && !rr.nonphysical ? 0.0 : 1.0);
+  diff.push_back(rr.maxMach == rs.maxMach ? 0.0 : 1.0);
+  const std::vector<double> zero(diff.size(), 0.0);
+  expect(formal::checkAgreement("stop.last_completed_state", "Trech.Methods.Stop.advance_state", diff, zero,
+                                0.0, 0.0));
+  const std::vector<double> replayScratch = scratch(replay), replayState = state(replay);
+
+  // advance_stopped: step k + 1 fails from that state and leaves the populations untouched.
+  const auto rn = advance(replay, 1);
+  diff = bitDiff(state(replay), replayState);
+  diff.push_back(rn.steps == 0 && rn.nonphysical ? 0.0 : 1.0);
+  expect(formal::checkAgreement("stop.next_step_fails", "Trech.Methods.Stop.advance_stopped", diff,
+                                std::vector<double>(diff.size(), 0.0), 0.0, 0.0));
+
+  // advance_resume_stopped: resuming the stopped box completes nothing and changes nothing.
+  const std::vector<double> stoppedState = state(stopped);
+  const auto ru = advance(stopped, 7);
+  diff = bitDiff(state(stopped), stoppedState);
+  diff.push_back(ru.steps == 0 && ru.nonphysical ? 0.0 : 1.0);
+  expect(formal::checkAgreement("stop.resume_stopped", "Trech.Methods.Stop.advance_resume_stopped", diff,
+                                std::vector<double>(diff.size(), 0.0), 0.0, 0.0));
+
+  // advance_add: k/2 completed steps, then the rest of the budget, is one advance of k steps.
+  const auto r1 = advance(split, k / 2);
+  const auto r2 = advance(split, budget);
+  diff = bitDiff(state(split), stoppedState);
+  diff.push_back(r1.steps == k / 2 && !r1.nonphysical ? 0.0 : 1.0);
+  diff.push_back(r1.steps + r2.steps == k && r2.nonphysical ? 0.0 : 1.0);
+  expect(formal::checkAgreement("stop.split_advance", "Trech.Methods.Stop.advance_add", diff,
+                                std::vector<double>(diff.size(), 0.0), 0.0, 0.0));
+
+  // Not part of the law: the failing step overwrites rho/ux/uy of the cells it checked before the
+  // bad one, so after a stop those scratch arrays are not the last completed step's (they hold
+  // part of the failing collision). Reading them as the last state fails on purpose.
+  diff = bitDiff(scratch(stopped), replayScratch);
+  std::size_t overwritten = 0;
+  for (double d : diff) overwritten += d > 0 ? 1 : 0;
+  std::printf("stop: %zu of %zu scratch values overwritten by the failing step\n", overwritten, diff.size());
+  expect(formal::checkAgreement("stop.scratch_negative_control", "Trech.Methods.Stop.advance_state", diff,
+                                std::vector<double>(diff.size(), 0.0), 0.0, 0.0),
+         false);
 }
 
 void relaxPairs() {
@@ -3126,6 +3265,7 @@ int main(int argc, char** argv) {
     advectPairs();
     buoyancyPairs();
     splittingPairs();
+    stopPairs();
     wallPairs();
     transitionPairs();
     transitionConservation();

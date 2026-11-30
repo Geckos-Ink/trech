@@ -74,6 +74,9 @@ struct LatticeAdvanceResult {
   std::uint64_t steps = 0;
   double maxMach = 0.0;      // max |u| / c_s over the advanced steps
   bool nonphysical = false;  // a non-positive density or non-finite momentum stopped the advance
+  // After a stop, f and g hold the populations after `steps` completed steps (the failing step
+  // streams nothing), and `maxMach` covers only those steps. The scratch arrays post, rho, ux,
+  // uy, uz hold part of the failing collision. Trech.Methods.Stop.
 };
 
 // Advance `steps` coupled steps (scalar may be null). Stops early, flagging `nonphysical`,

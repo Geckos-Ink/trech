@@ -24,6 +24,7 @@ Contract: [formal-laws handbook](../AGENTS/engine/formal/AGENTS.md).
 | [`Trech/Methods/Advect.lean`](Trech/Methods/Advect.lean) | `Trech.Methods.Advect` | [`LatticeKinetic.cpp`](../src/core/LatticeKinetic.cpp) (`scalarStep`, the advection flux of the scalar lattice) |
 | [`Trech/Methods/Buoyancy.lean`](Trech/Methods/Buoyancy.lean) | `Trech.Methods.Buoyancy` | [`LatticeKinetic.cpp`](../src/core/LatticeKinetic.cpp) (`advanceLattice`, the convective coupling's mean-reference buoyancy) |
 | [`Trech/Methods/Splitting.lean`](Trech/Methods/Splitting.lean) | `Trech.Methods.Splitting` | [`LatticeKinetic.cpp`](../src/core/LatticeKinetic.cpp) (`advanceLattice`, the step order of the convective coupling) |
+| [`Trech/Methods/Stop.lean`](Trech/Methods/Stop.lean) | `Trech.Methods.Stop` | [`LatticeKinetic.cpp`](../src/core/LatticeKinetic.cpp) (`advanceLattice`, the stop on a nonphysical cell) |
 | [`Trech/Methods/AbsentSlot.lean`](Trech/Methods/AbsentSlot.lean) | `Trech.Methods.AbsentSlot` | [`GroupHierarchy.cpp`](../src/ml/GroupHierarchy.cpp) (coverage of the absent slots `ctx.lift` fills) |
 | [`Trech/Methods/Group.lean`](Trech/Methods/Group.lean) | `Trech.Methods.Group` | [`GroupHierarchy.cpp`](../src/ml/GroupHierarchy.cpp) (group assembly of `ctx.lift`, its recursion to any depth and its lineage flags) |
 | [`Trech/Methods/LeastSquares.lean`](Trech/Methods/LeastSquares.lean) | `Trech.Methods.LeastSquares` | [`LeastSquaresStatistics.hpp`](../include/trech/ml/LeastSquaresStatistics.hpp), called by [`DomainLearner.cpp`](../src/ml/DomainLearner.cpp) (split score) |

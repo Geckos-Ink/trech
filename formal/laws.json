@@ -552,6 +552,26 @@
       "conformance": {"test": "tests/test_formal_laws.cpp", "checks": ["splitting.simultaneous_update", "splitting.gauss_seidel_negative_control", "splitting.flux_velocity_sensitivity"]}
     },
     {
+      "id": "lattice.nonphysical_stop",
+      "role": "method_property",
+      "statement": "advanceLattice runs up to n steps; each step checks every cell (positive density, finite momentum) before streaming, so it either completes or leaves the populations untouched. At the first failing step the advance stops: the populations are those after the counted steps, steps counts exactly the completed steps (at most n), the next step fails from that state so resuming completes nothing, all n steps complete exactly when n steps can run, and a completed advance of n steps followed by m is one advance of n + m.",
+      "lean": {
+        "file": "formal/Trech/Methods/Stop.lean",
+        "declarations": [
+          "Trech.Methods.Stop.advance_count_le",
+          "Trech.Methods.Stop.advance_state",
+          "Trech.Methods.Stop.advance_stopped",
+          "Trech.Methods.Stop.advance_resume_stopped",
+          "Trech.Methods.Stop.advance_full_iff",
+          "Trech.Methods.Stop.advance_add"
+        ]
+      },
+      "classic": [
+        {"path": "src/core/LatticeKinetic.cpp", "cites": "Trech.Methods.Stop"}
+      ],
+      "conformance": {"test": "tests/test_formal_laws.cpp", "checks": ["stop.last_completed_state", "stop.next_step_fails", "stop.resume_stopped", "stop.split_advance", "stop.scratch_negative_control"]}
+    },
+    {
       "id": "group.assembly_conserves",
       "role": "method_property",
       "statement": "One lifting level puts every element in exactly one group; the group weights add up to the population's total weight, and when no group weighs zero the groups' weighted first moment (weight times centroid) equals the elements', so total weight and centre of weight are the same at every level.",

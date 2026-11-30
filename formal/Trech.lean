@@ -28,3 +28,4 @@ public import Trech.Methods.MovingWall
 public import Trech.Methods.Advect
 public import Trech.Methods.Buoyancy
 public import Trech.Methods.Splitting
+public import Trech.Methods.Stop

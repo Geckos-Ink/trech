@@ -154,6 +154,10 @@ LatticeAdvanceResult advanceLattice(LatticeFlowView& flow, LatticeScalarView* sc
     } else {
       ok = flowStep(flow, coupling.forceX, coupling.forceY, coupling.forceZ, coupling, peak);
     }
+    // Trech.Methods.Stop (formal/Trech/Methods/Stop.lean): flowStep checks every cell before it
+    // streams, so a failing step leaves f and g untouched; the advance then holds the populations
+    // after result.steps completed steps (advance_state) and resuming it completes nothing
+    // (advance_resume_stopped). post/rho/ux/uy/uz keep part of the failing collision.
     if (!ok) { result.nonphysical = true; break; }
     result.steps += 1;
     const double mach = std::sqrt(peak / flow.set.cs2);
