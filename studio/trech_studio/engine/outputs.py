@@ -96,6 +96,11 @@ class StreamedHookEmit:
     def payload(self) -> Any:
         return self._store.payload(self._index)
 
+    def read_payload(self, cache: bool = True) -> Any:
+        """The payload; ``cache=False`` parses it without keeping it in the store's cache, for a
+        consumer (out-of-core playback) that keeps its own bounded cache of what it built."""
+        return self._store.payload(self._index, cache=cache)
+
     def __repr__(self) -> str:
         return (f"StreamedHookEmit(hook={self.hook!r}, tag={self.tag!r}, event_id={self.event_id}, "
                 f"step_index={self.step_index})")
@@ -199,7 +204,7 @@ class EmitStore(Sequence):
             seen.setdefault(header[1], None)
         return list(seen.keys())
 
-    def payload(self, i: int) -> Any:
+    def payload(self, i: int, cache: bool = True) -> Any:
         with self._lock:
             if i in self._cache:
                 self._cache.move_to_end(i)
@@ -210,6 +215,8 @@ class EmitStore(Sequence):
             raw = json.loads(self._handle.readline())
             self.payload_reads += 1
             value = raw.get("payload") if isinstance(raw, dict) else None
+            if not cache:
+                return value
             self._cache[i] = value
             if len(self._cache) > self.cache_size:
                 self._cache.popitem(last=False)

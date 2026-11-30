@@ -23,7 +23,7 @@ dated record below, and queue its residuals in the same change.
 - **P2** · R6 · Models dock: per-candidate search report, two-checkpoint metric diff, runs that used a checkpoint, summary rebuild on store change, `models: [...]` cursor check for inserted snippets. ([detail](#models-dock-2026-11-10))
 - **P2** · R6 · Spectra: re-inspect target choices after **Use trained run** and compare two runs' leaderboards side by side. ([detail](#spectrum-prediction-extension-2026-11-07))
 - **P3** · R6 · Code editor: mark the source line behind an unknown config key (engine reports config paths only). ([detail](#event-multiplicity-in-run-summary-2026-11-10))
-- **P3** · R4 · Measured VRAM (GPU pass timestamps landed 2026-11-30); out-of-core playback frames (emits stream since 2026-11-28, but `build_playback`/material-frame playbacks still hold every frame) and worker-thread surface extraction; convergence control beyond the event-deposit precision target (other tallies and model-error targets, which need engine error estimates for them). ([detail](#adaptive-precision-and-resources))
+- **P3** · R4 · Measured VRAM (GPU pass timestamps landed 2026-11-30); out-of-core playback frames for runs below the 64 MB streaming threshold and for probability/trajectory playbacks (streamed fluid and material frames landed 2026-11-30), background prefetch of the next frames, and worker-thread surface extraction; convergence control beyond the event-deposit precision target (other tallies and model-error targets, which need engine error estimates for them). ([detail](#adaptive-precision-and-resources))
 - **gated** · R6 · Native screenshots of the Models and Spectra docks (media gates). ([detail](#models-dock-2026-11-10))
 
 ## Test isolation fixed (2026-11-26)
@@ -61,9 +61,16 @@ dated record below, and queue its residuals in the same change.
   (4,106 emits, 17 tags): open 0.59 s and 24 MB peak RSS against 4.08 s and 1.14 GB loaded
   whole; identical headers, payloads and run summary. Studio pytest 403/403 both with the default
   threshold and with streaming forced on every file.
-- [ ] Residual: particle frames built into playbacks still load in memory. Out-of-core playback
-  and worker-thread surface extraction are needed for very large runs; surface neck construction can
-  still require quadratic temporary memory. Trajectory budget changes apply on reopening output.
+- [x] (2026-11-30) Out-of-core particle playback: fluid and material-frame playbacks built from
+  streamed emits hold one `FrameMeta` per frame and rebuild frames on demand behind an 8-frame
+  cache (`FrameSequence`). On a synthetic 285 MB run (300 frames × 20,000 points) peak RSS fell
+  from 2,749 MB to 90 MB and opening from 9.6 s to 7.0 s; a sequential scrub rebuilds each
+  frame in about 21 ms. Frames equal the in-memory ones value for value
+  (`test_streamed_playback.py`). Studio pytest 410/410, also with streaming forced on every file.
+- [ ] Residual: probability and trajectory playbacks still build in memory, as do runs below the
+  streaming threshold; a frame is rebuilt on the UI thread (no background prefetch); worker-thread
+  surface extraction is still missing and surface neck construction can still require quadratic
+  temporary memory. Trajectory budget changes apply on reopening output.
 - [x] (2026-11-28) Automatic convergence control on the engine's own sampling error: the dock's
   **Statistical precision** control (percent, starting from the scenario's `run.precisionTarget`,
   disabled for multi-threaded scenarios) passes `--precision-target`, and the run summary's

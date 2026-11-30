@@ -199,10 +199,11 @@ def _playback_window(
         return playback.t_min, playback.t_max, playback.physical_t_min, playback.physical_t_max
     if physical_duration_s is not None and physical_duration_s <= 0.0:
         raise ValueError("physical_duration_s must be positive")
+    from .render.playback import frame_metas
     clock_pairs = sorted(
-        (float(frame.physical_time_s), float(frame.time))
-        for frame in playback.frames
-        if frame.physical_time_s is not None
+        (float(meta.physical_time_s), float(meta.time))
+        for meta in frame_metas(playback.frames)
+        if meta.physical_time_s is not None
     )
     if not clock_pairs:
         raise ValueError("physical-time excerpt requires frames with retained physical clocks")

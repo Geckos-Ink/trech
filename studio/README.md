@@ -578,8 +578,15 @@ and a payload is parsed only when a panel reads it (the last 256 stay cached). P
 filter by tag first never load the payloads they skip. On a 459 MB glass-furnace run this opens
 in 0.6 s with a 24 MB peak, against 4.1 s and 1.1 GB when loaded whole, and the run summary is
 identical. Set `TRECH_STUDIO_STREAM_EMITS_BYTES` to change the threshold (0 streams every file).
-As before, emits appended after the output was opened appear when it is reopened. Playbacks
-built from the emits (fluid or material frames) still hold their frames in memory.
+As before, emits appended after the output was opened appear when it is reopened.
+
+**Particle playbacks from a streamed run load frames on demand.** When the emits stream from
+disk, a fluid or material-frame playback keeps only each frame's time, point count and a few
+flags. The viewport rebuilds the frame it shows from its emit and keeps the last 8 built
+frames, so scrubbing back over them costs nothing. The frames are equal in every value to the
+ones built in memory. Example: a 285 MB run of 300 frames with 20,000 particles each peaks at
+90 MB instead of 2.7 GB; each newly shown frame takes about 21 ms to rebuild, so scrubbing
+quickly through a very large run can lag slightly behind the cursor.
 
 
 Chemistry's **States & particles** tab lists computed orbital energies/occupations and particle

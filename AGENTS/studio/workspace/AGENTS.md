@@ -185,6 +185,18 @@ per-output error; `stage_summaries` is the flat form tests assert on),
   `stream_emits=`; `RunResult.emits_streamed` and the summary's `emits_streamed` report it.
   Every consumer only reads, so none changed; the whole Studio suite passes with streaming
   forced on every file. Tests: `studio/tests/test_emit_store.py`.
+- **Out-of-core particle playback (2026-11-30).** With streamed emits,
+  `render/playback.py` `_collect_frames` makes one pass that builds each frame, keeps a
+  `FrameMeta` (time, physical time, time scale, point count, vectors flag, tag) and drops the
+  arrays; `Playback.frames` is then a `FrameSequence` that rebuilds frame *i* from its emit with
+  the same builder (the stream and unit fixed by the first accepted frame are frozen, so it
+  accepts exactly the same frames) behind an 8-frame cache. Payloads are read with
+  `StreamedHookEmit.read_payload(cache=False)`, bypassing the store's 256-payload cache.
+  Consumers that scanned every frame (`particle_bounds`, the renderer's point-count detail
+  bound and sprite radius, capture's physical-clock pairs) read `frame_metas()` instead.
+  In-memory emits still give a plain list. Frames are read-only: a change to one is lost on
+  eviction. Measured: 285 MB, 300 × 20,000 points: peak RSS 2,749 → 90 MB, open 9.6 → 7.0 s,
+  21 ms per rebuilt frame. Tests: `studio/tests/test_streamed_playback.py`.
 - **Event deposit distribution in Run summary (2026-11-09).** When a run's scores carry
   `system_event_edep_zero_fraction`, [`run_summary.py`](../../../studio/trech_studio/run_summary.py) adds a
   section that reads mean ± engine stderr, stddev, min/max, zero-deposit fraction and (only when

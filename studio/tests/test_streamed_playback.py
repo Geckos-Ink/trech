@@ -1,0 +1,94 @@
+"""Out-of-core particle playback: frames from streamed emits equal the in-memory ones."""
+
+import json
+
+import numpy as np
+import pytest
+
+from trech_studio.engine.outputs import EMITS_FILE, load_run_result
+from trech_studio.render.playback import (FrameSequence, build_material_frame_playback,
+                                          build_playback, frame_metas)
+
+
+def _line(event_id, payload, tag="material_frame"):
+    return json.dumps({"event_id": event_id, "hook": "onEventEnd", "payload": payload,
+                       "step_index": -1, "tag": tag}, separators=(",", ":"), sort_keys=True)
+
+
+def _frame(k, n=50, stream="", unit=None, vectors=False):
+    rng = np.random.default_rng(k)
+    payload = {"positions_mm": rng.normal(size=(n, 3)).round(4).tolist(),
+               "colors_rgba": rng.random((n, 4)).round(3).tolist(),
+               "radii": [0.2] * n, "time_s": float(9 - k) if k < 10 else float(k),
+               "physical_time_s": 2.0 * k, "time_scale": 2.0, "stream": stream,
+               "render_camera": {"yaw_deg": 10 + k, "pitch_deg": 5}}
+    if unit:
+        payload["length_unit"] = unit
+        payload["positions"] = payload.pop("positions_mm")
+    if vectors:
+        payload["vectors"] = rng.normal(size=(n, 3)).round(3).tolist()
+    return payload
+
+
+def _write(tmp_path):
+    lines = [_line(k, _frame(k, n=40 + k, vectors=(k == 7))) for k in range(24)]
+    lines.insert(3, _line(99, _frame(99, stream="other")))      # a second stream: skipped
+    lines.insert(5, _line(98, _frame(98, unit="angstrom")))     # a unit change: skipped
+    lines.insert(8, _line(97, {"positions_mm": [[0, 0, 0]]}))  # no colours: skipped
+    lines.insert(9, _line(96, {"xyz": [[0, 0, 1]]}, tag="fluid_frame"))
+    (tmp_path / EMITS_FILE).write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return tmp_path
+
+
+def _same(a, b):
+    for name in ("time", "physical_time_s", "time_scale", "tag", "phase", "camera", "camera_projection"):
+        assert getattr(a, name) == getattr(b, name), name
+    for name in ("positions", "colors", "radii", "bonds", "vectors"):
+        x, y = getattr(a, name), getattr(b, name)
+        assert (x is None) == (y is None), name
+        if x is not None:
+            assert np.array_equal(x, y), name
+
+
+def test_streamed_frames_equal_in_memory_frames(tmp_path):
+    out = _write(tmp_path)
+    eager = build_playback([], load_run_result(out, stream_emits=False).emits)
+    streamed = build_playback([], load_run_result(out, stream_emits=True).emits)
+    assert isinstance(streamed.frames, FrameSequence) and isinstance(eager.frames, list)
+    assert len(streamed.frames) == len(eager.frames) == 24
+    assert np.array_equal(streamed.frame_times, eager.frame_times)
+    for field in ("unit", "t_min", "t_max", "label", "length_unit", "physical_t_min",
+                  "physical_t_max", "time_accelerated", "show_geant4_scene"):
+        assert getattr(streamed, field) == getattr(eager, field), field
+    assert frame_metas(streamed.frames) == frame_metas(eager.frames)
+    for i in range(len(eager.frames)):
+        _same(streamed.frames[i], eager.frames[i])
+    bs, be = streamed.particle_bounds(), eager.particle_bounds()
+    assert np.array_equal(bs[0], be[0]) and np.array_equal(bs[1], be[1])
+
+
+def test_opening_keeps_metadata_and_the_cache_stays_bounded(tmp_path):
+    result = load_run_result(_write(tmp_path), stream_emits=True)
+    pb = build_material_frame_playback(list(result.emits))
+    frames = pb.frames
+    assert frames.loads == 0, "opening must not keep any frame"
+    assert result.emits._cache == {} or len(result.emits._cache) == 0, "frames bypass the emit cache"
+    assert frames.meta[-1].point_count == pb.frames[-1].positions.shape[0]
+    assert sum(meta.has_vectors for meta in frames.meta) == 1
+    first = frames[0]
+    assert frames[0] is first and frames.loads == 2, "a cached frame is the same object"
+    frames.cache_size = 3
+    for i in range(len(frames)):
+        frames[i]
+    assert len(frames._cache) <= 3
+    rebuilt = frames[0]
+    assert rebuilt is not first
+    _same(rebuilt, first)
+    assert frames[-1] is frames[len(frames) - 1] and frames[2:4][0].time == frames.meta[2].time
+    with pytest.raises(IndexError):
+        frames[len(frames)]
+
+
+def test_small_runs_stay_in_memory(tmp_path):
+    result = load_run_result(_write(tmp_path), stream_emits=False)
+    assert isinstance(build_playback([], result.emits).frames, list)

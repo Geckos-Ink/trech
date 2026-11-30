@@ -139,7 +139,8 @@ timed. The pass time covers the main pass only, not presentation or other passes
 The default working allowance uses physical RAM where available (portable fallback: 256 MiB).
 It determines trajectory loading/segment limits and GPU cache lengths. This is an estimate,
 not a hard RSS/VRAM cap (WebGPU exposes no query for available video memory, so VRAM stays
-unmeasured): hook emits and particle frames are still loaded in memory. Changing
+unmeasured). Emit files of 64 MB or more, and the particle playbacks built from them, are read
+from disk on demand (see the Studio README); smaller runs are loaded whole. Changing
 this allowance affects trajectory loading the next time output is opened. Truncation remains
 visible in the precision report. Capture settings are fixed for reproducibility:
 

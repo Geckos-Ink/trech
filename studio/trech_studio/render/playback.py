@@ -229,7 +229,7 @@ class Playback:
     segment_budget_reached: bool = False
 
     # Particle mode.
-    frames: List[ParticleFrame] = field(default_factory=list)
+    frames: Sequence[ParticleFrame] = field(default_factory=list)  # list, or FrameSequence (streamed)
     frame_times: Optional[np.ndarray] = None         # (F,) float64, ascending
 
     label: str = ""
@@ -276,10 +276,11 @@ class Playback:
         if not self.frames:
             return None
         n = len(self.frames)
-        # Rotating fields can reach extrema between the sampled cloud frames.
+        # Rotating fields can reach extrema between the sampled cloud frames. Metadata decides
+        # which frames to read, so a streamed playback loads only those.
         idxs = sorted({0, n // 2, n - 1} |
-                      {i for i, frame in enumerate(self.frames) if frame.vectors is not None or
-                       frame.tag in ("quantum_frame", "chemistry_nuclear_ensemble")})
+                      {i for i, meta in enumerate(frame_metas(self.frames)) if meta.has_vectors or
+                       meta.tag in ("quantum_frame", "chemistry_nuclear_ensemble")})
         bounds = []
         for i in idxs:
             frame = self.frames[i]
@@ -494,6 +495,127 @@ def build_trajectory_playback(trajectories: Sequence[Any], max_segments: int = 4
     )
 
 
+@dataclass(frozen=True)
+class FrameMeta:
+    """What a playback needs about a frame without holding its arrays."""
+
+    time: float
+    physical_time_s: Optional[float]
+    time_scale: float
+    point_count: int
+    has_vectors: bool
+    tag: str
+
+    @staticmethod
+    def of(frame: ParticleFrame) -> "FrameMeta":
+        return FrameMeta(float(frame.time), frame.physical_time_s, float(frame.time_scale),
+                         int(frame.positions.shape[0]), frame.vectors is not None, frame.tag)
+
+
+class FrameSequence(Sequence):
+    """Particle frames rebuilt on demand from their emits, with the last ``cache_size`` kept.
+
+    Used when a run's emits stream from disk (see ``engine.outputs.EmitStore``): opening keeps
+    one :class:`FrameMeta` per frame instead of its positions, colours and grids. A frame is the
+    same object while it stays cached; after eviction it is rebuilt from the same emit, equal in
+    every value. Frames are read-only: a change to one is lost when it leaves the cache.
+    """
+
+    def __init__(self, metas: Sequence[FrameMeta], loader, cache_size: int = 8):
+        self.meta: List[FrameMeta] = list(metas)
+        self._loader = loader
+        self.cache_size = max(1, int(cache_size))
+        self._cache: "Dict[int, ParticleFrame]" = {}
+        self._order: List[int] = []
+        self.loads = 0  # frames built (cache misses), for diagnostics and tests
+
+    def __len__(self) -> int:
+        return len(self.meta)
+
+    def _frame(self, i: int) -> ParticleFrame:
+        if i in self._cache:
+            self._order.remove(i)
+            self._order.append(i)
+            return self._cache[i]
+        frame = self._loader(i)
+        if frame is None:  # the emit no longer builds the frame it built when opened
+            raise RuntimeError(f"particle frame {i} could not be rebuilt from its emit")
+        self.loads += 1
+        self._cache[i] = frame
+        self._order.append(i)
+        while len(self._order) > self.cache_size:
+            self._cache.pop(self._order.pop(0), None)
+        return frame
+
+    def __getitem__(self, i):
+        if isinstance(i, slice):
+            return [self._frame(k) for k in range(*i.indices(len(self)))]
+        n = len(self)
+        if i < 0:
+            i += n
+        if not 0 <= i < n:
+            raise IndexError("particle frame index out of range")
+        return self._frame(i)
+
+    def __iter__(self):
+        for i in range(len(self)):
+            yield self._frame(i)
+
+    def __bool__(self) -> bool:
+        return bool(self.meta)
+
+
+def frame_metas(frames: Sequence[ParticleFrame]) -> List[FrameMeta]:
+    """Per-frame metadata without loading frames that stream from disk."""
+    if isinstance(frames, FrameSequence):
+        return frames.meta
+    return [FrameMeta.of(frame) for frame in frames]
+
+
+def _streamed(emits: Sequence[Any]) -> bool:
+    """True when the emits come from an out-of-core store (their payloads stay on disk)."""
+    return any(hasattr(emit, "read_payload") for emit in emits[:1])
+
+
+def _read_payload(emit: Any, streamed: bool) -> Any:
+    return emit.read_payload(cache=False) if streamed else getattr(emit, "payload", None)
+
+
+def _collect_frames(emits: Sequence[Any], tag: str, build) -> Tuple[Sequence[ParticleFrame], List[FrameMeta]]:
+    """Run ``build(payload, ordinal)`` over the ``tag`` emits, in emit order, and return the
+    frames sorted by time with their metadata. In-memory emits give a list; streamed emits give a
+    :class:`FrameSequence` whose frames are rebuilt by the same ``build`` call on demand. ``build``
+    may carry state fixed by the first accepted frame (a stream, a length unit); on demand it is
+    called again with that state already fixed, so it accepts exactly the frames it accepted."""
+    streamed = _streamed(emits)
+    if not streamed:
+        frames: List[ParticleFrame] = []
+        for emit in emits:
+            if getattr(emit, "tag", None) != tag:
+                continue
+            frame = build(getattr(emit, "payload", None), len(frames))
+            if frame is not None:
+                frames.append(frame)
+        frames.sort(key=lambda frame: frame.time)
+        return frames, [FrameMeta.of(frame) for frame in frames]
+    records = []
+    for emit in emits:
+        if getattr(emit, "tag", None) != tag:
+            continue
+        frame = build(_read_payload(emit, True), len(records))
+        if frame is not None:
+            records.append((FrameMeta.of(frame), emit, len(records)))
+        del frame
+    records.sort(key=lambda record: record[0].time)
+    metas = [record[0] for record in records]
+
+    def load(i: int) -> Optional[ParticleFrame]:
+        _, emit, ordinal = records[i]
+        return build(_read_payload(emit, True), ordinal)
+
+    return FrameSequence(metas, load), metas
+
+
 def build_particle_playback(emits: Sequence[Any], tag: str, unit_scale_mm: float,
                             up_axis: str = "y") -> Playback:
     """Collect ``tag`` emits (each carrying an ``xyz`` position array) into ordered frames.
@@ -501,19 +623,15 @@ def build_particle_playback(emits: Sequence[Any], tag: str, unit_scale_mm: float
     ``up_axis`` names the emit's vertical axis; frames are remapped to the viewport's y-up frame
     so an emit that uses z-up (e.g. ``fluid_frame``) stands upright instead of lying flat.
     """
-    frames: List[ParticleFrame] = []
-    for e in emits:
-        if getattr(e, "tag", None) != tag:
-            continue
-        payload = getattr(e, "payload", None)
+    def build(payload: Any, ordinal: int) -> Optional[ParticleFrame]:
         if not isinstance(payload, dict):
-            continue
+            return None
         xyz = payload.get("xyz") or payload.get("positions") or payload.get("particles")
         if not xyz:
-            continue
+            return None
         pos = np.asarray(xyz, dtype=np.float32)
         if pos.ndim != 2 or pos.shape[1] < 3:
-            continue
+            return None
         pos = _to_yup(pos[:, :3] * float(unit_scale_mm), up_axis)
         t = payload.get("time_s")
         if t is None:
@@ -521,15 +639,13 @@ def build_particle_playback(emits: Sequence[Any], tag: str, unit_scale_mm: float
         if t is None:
             t = payload.get("tick")
         if t is None:
-            t = float(len(frames))
-        frames.append(
-            ParticleFrame(time=float(t), positions=pos, tag=tag, phase=str(payload.get("phase") or ""))
-        )
-    if not frames:
-        return Playback(kind="empty")
+            t = float(ordinal)
+        return ParticleFrame(time=float(t), positions=pos, tag=tag, phase=str(payload.get("phase") or ""))
 
-    frames.sort(key=lambda f: f.time)
-    times = np.asarray([f.time for f in frames], dtype=np.float64)
+    frames, metas = _collect_frames(emits, tag, build)
+    if not metas:
+        return Playback(kind="empty")
+    times = np.asarray([meta.time for meta in metas], dtype=np.float64)
     unit = "s" if any(getattr(e, "tag", None) == tag for e in emits) else "frame"
     return Playback(
         kind="particles",
@@ -538,7 +654,7 @@ def build_particle_playback(emits: Sequence[Any], tag: str, unit_scale_mm: float
         t_max=float(times[-1]),
         frames=frames,
         frame_times=np.ascontiguousarray(times),
-        label=f"{len(frames)} {tag} frames",
+        label=f"{len(metas)} {tag} frames",
         source_tag=tag,
     )
 
@@ -556,53 +672,48 @@ def build_material_frame_playback(emits: Sequence[Any], tag: str = "material_fra
     ``trech-viz``. Emitted radii draw true-size spheres and bonds join the held
     centres. Non-mm streams retain their native units and hide the Geant4 scene.
     Remaining observer extensions are tracked in the shared ``ROADMAP.md`` (Studio desktop UI).
+    Streamed emits give frames rebuilt on demand (:class:`FrameSequence`).
     """
-    frames: List[ParticleFrame] = []
-    stream: Optional[str] = None
-    length_unit: Optional[str] = None
-    clock_unit = "s"
-    show_geant4_scene = True
-    for emit in emits:
-        if getattr(emit, "tag", None) != tag:
-            continue
-        payload = getattr(emit, "payload", None)
+    st: Dict[str, Any] = {"stream": None, "length_unit": None, "clock_unit": "s", "show_geant4_scene": True}
+
+    def build(payload: Any, ordinal: int) -> Optional[ParticleFrame]:
         if not isinstance(payload, dict):
-            continue
+            return None
         frame_stream = str(payload.get("stream") or "")
         if stream_name is not None and frame_stream != stream_name:
-            continue
-        if stream is not None and frame_stream != stream:
-            continue
+            return None
+        if st["stream"] is not None and frame_stream != st["stream"]:
+            return None
         raw_pos = payload.get("positions_mm")
         if raw_pos is None:
             raw_pos = payload.get("positions")
         raw_col = payload.get("colors_rgba")
         if raw_pos is None or raw_col is None:
-            continue
+            return None
         pos = np.asarray(raw_pos, dtype=np.float32)
         colors = np.asarray(raw_col, dtype=np.float32)
         if pos.size == 0 and colors.size == 0:
             pos = np.empty((0, 3), dtype=np.float32)
             colors = np.empty((0, 4), dtype=np.float32)
         if pos.ndim != 2 or pos.shape[1] < 3 or colors.ndim != 2 or colors.shape[0] != pos.shape[0]:
-            continue
+            return None
         if colors.shape[1] == 3:
             colors = np.concatenate(
                 [colors, np.full((colors.shape[0], 1), 0.75, dtype=np.float32)], axis=1
             )
         if colors.shape[1] < 4:
-            continue
+            return None
         frame_up = str(payload.get("up_axis") or up_axis).lower()
         if frame_up not in ("x", "y", "z"):
             frame_up = up_axis
         frame_unit = str(payload.get("length_unit") or "mm").lower()
-        if length_unit is None:
-            stream = frame_stream
-            length_unit = frame_unit
-            clock_unit = str(payload.get("time_unit") or "s")
-            show_geant4_scene = payload.get("show_geant4_scene") is not False
-        elif frame_unit != length_unit:
-            continue  # one stream cannot silently change its spatial scale
+        if st["length_unit"] is None:
+            st["stream"] = frame_stream
+            st["length_unit"] = frame_unit
+            st["clock_unit"] = str(payload.get("time_unit") or "s")
+            st["show_geant4_scene"] = payload.get("show_geant4_scene") is not False
+        elif frame_unit != st["length_unit"]:
+            return None  # one stream cannot silently change its spatial scale
         radii, bonds = _radii_and_bonds(payload, pos.shape[0])
         vectors = None
         try:
@@ -617,7 +728,7 @@ def build_material_frame_playback(emits: Sequence[Any], tag: str = "material_fra
         # time. Studio follows that emitted mapping; it does not choose or infer acceleration.
         time = payload.get(
             "playback_time_s",
-            payload.get("time_s", payload.get("time", payload.get("minute", len(frames)))),
+            payload.get("time_s", payload.get("time", payload.get("minute", ordinal))),
         )
         physical_time = payload.get("physical_time_s", payload.get("time_s"))
         time_scale = float(payload.get("time_scale", 1.0) or 1.0)
@@ -625,7 +736,7 @@ def build_material_frame_playback(emits: Sequence[Any], tag: str = "material_fra
         legend = payload.get("legend")
         hud = hud if isinstance(hud, (list, tuple)) else []
         legend = legend if isinstance(legend, (list, tuple)) else []
-        frames.append(ParticleFrame(
+        frame = ParticleFrame(
             time=float(time), positions=pos, tag=tag,
             phase=str(payload.get("phase") or ""), colors=colors,
             physical_time_s=float(physical_time) if physical_time is not None else None,
@@ -637,17 +748,17 @@ def build_material_frame_playback(emits: Sequence[Any], tag: str = "material_fra
             legend=tuple((str(item["label"])[:120], item.get("color_rgba", [1, 1, 1, 1]))
                 for item in legend[:12]
                 if isinstance(item, dict) and isinstance(item.get("label"), str)),
-        ))
+        )
         from .scalar import scalar_grid, recorded_camera, recorded_projection
-        frames[-1].camera = recorded_camera(payload.get('render_camera'))
-        frames[-1].camera_projection = recorded_projection(payload.get('render_camera'))
+        frame.camera = recorded_camera(payload.get('render_camera'))
+        frame.camera_projection = recorded_projection(payload.get('render_camera'))
         if 'scalar_field' in payload:
-            frames[-1].density, frames[-1].display = scalar_grid(payload['scalar_field'], frame_up)
+            frame.density, frame.display = scalar_grid(payload['scalar_field'], frame_up)
         if 'interface_mesh' in payload:
             from .interfaces import interface_mesh
-            frames[-1].interface = interface_mesh(payload['interface_mesh'], frame_up)
+            frame.interface = interface_mesh(payload['interface_mesh'], frame_up)
         from .materials import phase_grid, MaterialGroup
-        frames[-1].material_grid = phase_grid(payload.get('grid'), frame_up)
+        frame.material_grid = phase_grid(payload.get('grid'), frame_up)
         groups, used = [], set()
         if payload.get('material_groups') and frame_unit != 'mm':
             raise ValueError('Material group Gaussian parameters currently require mm frames')
@@ -664,22 +775,24 @@ def build_material_frame_playback(emits: Sequence[Any], tag: str = "material_fra
                 raise ValueError('Invalid material group declaration')
             used.update(indices)
             groups.append(MaterialGroup(str(raw['label']), raw['phase'], indices.astype(np.int64), rgba, surface))
-        frames[-1].material_groups = tuple(groups)
-        if groups and (frames[-1].material_grid is not None or frames[-1].surface is not None):
+        frame.material_groups = tuple(groups)
+        if groups and (frame.material_grid is not None or frame.surface is not None):
             raise ValueError('Material groups cannot overlap a whole-frame grid/surface declaration')
-    if not frames:
+        return frame
+
+    frames, metas = _collect_frames(emits, tag, build)
+    if not metas:
         return Playback(kind="empty")
-    frames.sort(key=lambda frame: frame.time)
-    times = np.asarray([frame.time for frame in frames], dtype=np.float64)
-    physical_times = [frame.physical_time_s for frame in frames if frame.physical_time_s is not None]
-    accelerated = any(frame.time_scale > 1.0 + 1e-9 for frame in frames)
+    times = np.asarray([meta.time for meta in metas], dtype=np.float64)
+    physical_times = [meta.physical_time_s for meta in metas if meta.physical_time_s is not None]
+    accelerated = any(meta.time_scale > 1.0 + 1e-9 for meta in metas)
     return Playback(
-        kind="particles", unit="playback s" if accelerated else clock_unit,
+        kind="particles", unit="playback s" if accelerated else st["clock_unit"],
         t_min=float(times[0]), t_max=float(times[-1]),
         frames=frames, frame_times=np.ascontiguousarray(times),
-        label=(f"{len(frames)} material-resolved frames" +
+        label=(f"{len(metas)} material-resolved frames" +
                (" · emitted accelerated observer clock" if accelerated else "")),
-        source_tag=tag, length_unit=length_unit or "mm", show_geant4_scene=show_geant4_scene,
+        source_tag=tag, length_unit=st["length_unit"] or "mm", show_geant4_scene=st["show_geant4_scene"],
         physical_t_min=min(physical_times) if physical_times else None,
         physical_t_max=max(physical_times) if physical_times else None,
         time_accelerated=accelerated,

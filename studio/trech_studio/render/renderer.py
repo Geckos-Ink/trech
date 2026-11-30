@@ -28,7 +28,7 @@ from . import mesh as meshgen
 from .camera import Camera
 from .metaballs import gaussian_surface_mesh, density_surface_mesh, DensityGrid
 from .density import DensityDisplay, mass_level
-from .playback import Playback, bond_segments, particle_instances, vector_segments
+from .playback import Playback, bond_segments, frame_metas, particle_instances, vector_segments
 from .adaptive import RenderBudget
 from .gpu_timing import GpuFrameTimer, device_features
 from .materials import material_meshes, colored_material_mesh, sorted_triangles
@@ -494,7 +494,7 @@ class SceneRenderer:
             size = self.canvas.get_physical_size()
             detail = min(detail, max(0.125, (max(1, size[0] * size[1]) / 70400) ** 0.5))
             if self._playback is not None and self._playback.kind == "particles":
-                count = max((len(f.positions) for f in self._playback.frames), default=1)
+                count = max((m.point_count for m in frame_metas(self._playback.frames)), default=1)
                 triangle_budget = max(16, budget.memory_mib) * 2**20 / 64
                 detail = min(detail, max(0.125, (triangle_budget / (384 * max(1, count))) ** 0.5))
         changed = (abs(detail - self._detail) > 1e-6 or
@@ -633,7 +633,8 @@ class SceneRenderer:
         scenario's scale, and a thin sheet is handled like a 3-D blob. No particle is moved; this
         only sets how big each droplet is drawn.
         """
-        frame = max(playback.frames, key=lambda f: f.positions.shape[0])
+        metas = frame_metas(playback.frames)
+        frame = playback.frames[max(range(len(metas)), key=lambda i: metas[i].point_count)]
         pos = frame.positions
         n = int(pos.shape[0])
         if n < 2:
