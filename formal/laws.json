@@ -595,6 +595,31 @@
       "conformance": {"test": "tests/test_formal_laws.cpp", "checks": ["velocity_sets.D2Q9.table", "velocity_sets.D3Q19.table", "velocity_sets.D2Q5.table", "velocity_sets.D3Q7.table", "velocity_sets.D3Q7.wrong_cs2_negative_control"]}
     },
     {
+      "id": "lattice.relaxation_rates",
+      "role": "method_property",
+      "statement": "The lattice constructor's two-relaxation-time rates lie in (0, 2), the range where a collision damps every mode (|1 - omega| < 1): the flow's omega+ = 1/tau for tau > 1/2, the paired omega- = 1/(1/2 + Lambda/(tau - 1/2)) for Lambda > 0 with (tau+ - 1/2)(tau- - 1/2) = Lambda, the scalar's omega- = 1/(1/2 + D/cs2) for D > 0 with cs2 (tau- - 1/2) = D, and the default scalar magic giving omega+ = 1 exactly; at tau = 1/2 the rate is 2 and a mode flips without decaying.",
+      "lean": {
+        "file": "formal/Trech/Methods/Rates.lean",
+        "declarations": [
+          "Trech.Methods.Rates.damps_iff",
+          "Trech.Methods.Rates.rate_of_tau",
+          "Trech.Methods.Rates.paired_tau",
+          "Trech.Methods.Rates.paired_rate",
+          "Trech.Methods.Rates.magic_product",
+          "Trech.Methods.Rates.scalar_tau",
+          "Trech.Methods.Rates.scalar_rates",
+          "Trech.Methods.Rates.default_scalar_plus",
+          "Trech.Methods.Rates.diffusivity_roundtrip",
+          "Trech.Methods.Rates.viscosity_roundtrip",
+          "Trech.Methods.Rates.edge_undamped"
+        ]
+      },
+      "classic": [
+        {"path": "src/core/LatticeContinuum.cpp", "cites": "Trech.Methods.Rates"}
+      ],
+      "conformance": {"test": "tests/test_formal_laws.cpp", "checks": ["rates.within_zero_two", "rates.magic_product", "rates.default_scalar_plus", "rates.diffusivity_roundtrip", "rates.refuses_outside", "rates.rounded_tau_negative_control"]}
+    },
+    {
       "id": "group.assembly_conserves",
       "role": "method_property",
       "statement": "One lifting level puts every element in exactly one group; the group weights add up to the population's total weight, and when no group weighs zero the groups' weighted first moment (weight times centroid) equals the elements', so total weight and centre of weight are the same at every level.",

@@ -90,6 +90,10 @@ class Lattice {
   bool hasFlow() const { return spec_.flow; }
   bool hasScalar() const { return spec_.scalar; }
   double viscosity() const;     // cs2 (tau - 1/2)
+  // Two-relaxation-time rates built from tau, the magic parameters and the diffusivity; each lies
+  // in (0, 2) (Trech.Methods.Rates; the constructor refuses otherwise). Absent lattices report 0.
+  struct RelaxationRates { double flowPlus = 0, flowMinus = 0, scalarPlus = 0, scalarMinus = 0; };
+  RelaxationRates relaxationRates() const;
   double diffusivity() const { return spec_.diffusivity; }
   double soundSpeed() const;
 

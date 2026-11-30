@@ -117,6 +117,13 @@ const std::vector<double>& Domain::wallDistance() const {
 
 Lattice::Lattice(const LatticeSpec& spec) : spec_(spec), domain_(spec.shape, spec.solid, spec.periodic) { build(); }
 
+Lattice::RelaxationRates Lattice::relaxationRates() const {
+  RelaxationRates r;
+  if (flowSet_) { r.flowPlus = flowOmegaPlus_; r.flowMinus = flowOmegaMinus_; }
+  if (scalarSet_) { r.scalarPlus = scalarOmegaPlus_; r.scalarMinus = scalarOmegaMinus_; }
+  return r;
+}
+
 double Lattice::viscosity() const { return flowSet_ ? flowSet_->cs2 * (spec_.tau - 0.5) : 0.0; }
 double Lattice::soundSpeed() const { return flowSet_ ? std::sqrt(flowSet_->cs2) : 0.0; }
 
@@ -147,6 +154,11 @@ void Lattice::build() {
     const std::size_t Q = flowSet_->q();
     flowOmegaPlus_ = 1.0 / spec_.tau;
     flowOmegaMinus_ = 1.0 / (0.5 + spec_.flowMagic / (spec_.tau - 0.5));
+    // Trech.Methods.Rates (formal/Trech/Methods/Rates.lean): tau > 1/2 and Lambda > 0 put both rates
+    // in (0, 2), where every mode is damped (rate_of_tau, paired_rate, damps_iff). In doubles a huge
+    // Lambda / (tau - 1/2) can overflow to a rate of 0, so check the computed rates.
+    if (!(flowOmegaMinus_ > 0 && flowOmegaMinus_ < 2))
+      throw std::invalid_argument("Flow TRT magic too large for tau: odd rate outside (0, 2)");
     pull(*flowSet_, fSrc_, fWall_);
     f_.resize(Q * F); fPost_.resize(Q * F);
     const auto& s = *flowSet_;
@@ -185,6 +197,11 @@ void Lattice::build() {
     const double magic = spec_.scalarMagic > 0 ? spec_.scalarMagic : 0.5 * (tauMinus - 0.5);
     scalarOmegaMinus_ = 1.0 / tauMinus;
     scalarOmegaPlus_ = 1.0 / (0.5 + magic / (tauMinus - 0.5));
+    // Trech.Methods.Rates.scalar_rates: for D > 0 both rates lie in (0, 2), and the default magic
+    // gives omegaPlus = 1 exactly (default_scalar_plus). In doubles 1/2 + D/cs2 rounds to 1/2 once
+    // D/cs2 is below about 5.5e-17, making the default magic 0/0; refuse rather than run NaN rates.
+    if (!(scalarOmegaMinus_ > 0 && scalarOmegaMinus_ < 2 && scalarOmegaPlus_ > 0 && scalarOmegaPlus_ < 2))
+      throw std::invalid_argument("Scalar diffusivity or magic not representable: relaxation rate outside (0, 2)");
     std::vector<uint8_t> wall;
     pull(s, gSrc_, wall);
     anti_.assign(Q * F, 0); dirichlet_.assign(Q * F, 0.0);

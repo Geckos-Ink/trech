@@ -815,6 +815,77 @@ void velocitySetPairs() {
          false);
 }
 
+void ratePairs() {
+  // Trech.Methods.Rates on the classic Lattice constructor: every TRT rate it builds lies in
+  // (0, 2), the flow pair keeps its magic product, the default scalar magic gives omega+ = 1, and
+  // the diffusivity is recovered as cs2 (1/omega- - 1/2). Where doubles break the real-valued
+  // statement (D/cs2 below ~5.5e-17, or an overflowing Lambda / (tau - 1/2)) the constructor refuses.
+  auto build = [](double tau, double flowMagic, double D, double scalarMagic) {
+    trech::lattice::LatticeSpec spec;
+    spec.shape = {4, 4, 1};
+    spec.periodic = {true, true, true};
+    spec.flowLattice = "D2Q9";
+    spec.scalarLattice = "D2Q5";
+    spec.tau = tau;
+    spec.flowMagic = flowMagic;
+    spec.diffusivity = D;
+    spec.scalarMagic = scalarMagic;
+    return trech::lattice::Lattice(spec);
+  };
+  const double cs2 = trech::lattice::velocitySet("D2Q5").cs2;
+  const double taus[] = {0.5 + 1e-6, 0.51, 0.6, 1.0, 2.0, 5.0};
+  const double magics[] = {1e-4, 3.0 / 16, 0.25, 10.0};
+  const double Ds[] = {1e-12, 1e-3, 0.1, 1.0, 10.0};
+  const double scalarMagics[] = {-1.0, 0.25, 2.0};
+  std::vector<double> outside, product, lambda, plusDefault, recovered, declared;
+  double smallDrift = 0;
+  std::size_t built = 0;
+  for (double tau : taus)
+    for (double magic : magics)
+      for (double D : Ds)
+        for (double sm : scalarMagics) {
+          const auto r = build(tau, magic, D, sm).relaxationRates();
+          ++built;
+          for (double w : {r.flowPlus, r.flowMinus, r.scalarPlus, r.scalarMinus}) outside.push_back(w > 0 && w < 2 ? 0.0 : 1.0);
+          product.push_back((1.0 / r.flowPlus - 0.5) * (1.0 / r.flowMinus - 0.5));
+          lambda.push_back(magic);
+          if (sm < 0) plusDefault.push_back(r.scalarPlus);
+          const double back = cs2 * (1.0 / r.scalarMinus - 0.5);
+          if (D >= 1e-3) { recovered.push_back(back); declared.push_back(D); }
+          else smallDrift = std::max(smallDrift, std::abs(back - D) / D);
+        }
+  std::printf("rates: %zu lattices built\n", built);
+  expect(formal::checkAgreement("rates.within_zero_two", "Trech.Methods.Rates.scalar_rates", outside,
+                                std::vector<double>(outside.size(), 0.0), 0.0, 0.0));
+  expect(formal::checkAgreement("rates.magic_product", "Trech.Methods.Rates.magic_product", product, lambda, 0.0,
+                                1e-9));
+  expect(formal::checkAgreement("rates.default_scalar_plus", "Trech.Methods.Rates.default_scalar_plus", plusDefault,
+                                std::vector<double>(plusDefault.size(), 1.0), 0.0, 0.0));
+  expect(formal::checkAgreement("rates.diffusivity_roundtrip", "Trech.Methods.Rates.diffusivity_roundtrip", recovered,
+                                declared, 0.0, 1e-13));
+  std::printf("rates: D = 1e-12 recovered within %.2e relative (doubles near tau- = 1/2)\n", smallDrift);
+
+  // Refusals where doubles leave (0, 2): D/cs2 below the spacing of doubles at 1/2, and a magic so
+  // large that Lambda / (tau - 1/2) overflows. Unguarded, the default scalar magic is 0/0.
+  std::vector<double> refused;
+  for (const auto& args : std::vector<std::array<double, 4>>{{1.0, 3.0 / 16, 1e-18, -1.0}, {0.5 + 1e-6, 1e308, 0.1, -1.0}}) {
+    bool threw = false;
+    try {
+      build(args[0], args[1], args[2], args[3]);
+    } catch (const std::invalid_argument&) {
+      threw = true;
+    }
+    refused.push_back(threw ? 0.0 : 1.0);
+  }
+  expect(formal::checkAgreement("rates.refuses_outside", "Trech.Methods.Rates.rate_of_tau", refused,
+                                std::vector<double>(refused.size(), 0.0), 0.0, 0.0));
+  const double tauMinus = 0.5 + 1e-18 / cs2;
+  const double unguarded = 1.0 / (0.5 + (0.5 * (tauMinus - 0.5)) / (tauMinus - 0.5));
+  expect(formal::checkAgreement("rates.rounded_tau_negative_control", "Trech.Methods.Rates.default_scalar_plus",
+                                {unguarded}, {1.0}, 0.0, 0.0),
+         false);
+}
+
 void stopPairs() {
   // Trech.Methods.Stop on the classic advanceLattice: a coupled box driven unstable (strong
   // buoyancy, flow tau 0.51) stops at a nonphysical cell. The stop keeps the populations of the
@@ -3352,6 +3423,7 @@ int main(int argc, char** argv) {
     splittingPairs();
     stopPairs();
     velocitySetPairs();
+    ratePairs();
     wallPairs();
     transitionPairs();
     transitionConservation();

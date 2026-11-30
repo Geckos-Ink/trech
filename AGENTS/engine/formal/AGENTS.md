@@ -6,13 +6,13 @@ Related owners: [Builds and dependencies](../../tooling/dependencies/AGENTS.md) 
 
 Read the root principles and the parent handbook first; then open only the subcategory relevant to the task. Source paths and shell commands in code spans/blocks are repository-relative unless stated otherwise; Markdown links resolve from this file.
 
-**Maturity (2026-11-30): thirty-four law pairs, 193 proofs verified. Lean stays optional.** The pairs
+**Maturity (2026-11-30): thirty-five law pairs, 204 proofs verified. Lean stays optional.** The pairs
 ([`formal/laws.json`](../../../formal/laws.json)) are Compton kinematics, the Compton relation
-from four-momentum conservation, the energy balance of a recorded step, Beer–Lambert attenuation, lattice mass conservation, the flow lattice's Guo body force, its moving walls, the convective coupling's mean-reference buoyancy and its step order, the lattice's stop on a nonphysical cell, the moment tables of its four velocity sets, scalar-lattice conservation, the scalar lattice's Dirichlet walls, its relaxation source and its advection flux, `ctx.react` step
+from four-momentum conservation, the energy balance of a recorded step, Beer–Lambert attenuation, lattice mass conservation, the flow lattice's Guo body force, its moving walls, the convective coupling's mean-reference buoyancy and its step order, the lattice's stop on a nonphysical cell, the moment tables of its four velocity sets, its relaxation rates, scalar-lattice conservation, the scalar lattice's Dirichlet walls, its relaxation source and its advection flux, `ctx.react` step
 probabilities and declared count conservation, antisymmetric `ctx.interact` exchange, the bounded explicit step of `ctx.evolve` and `ctx.interact`, the order independence of set networks, the coverage of `ctx.lift`'s absent slots, learned models' `exp`/`sigmoid` output transforms, `ctx.lift` group assembly, its recursion to any depth and its lineage flags, the domain learner's split score, the
 method arbiter's proper squared score and its decayed prequential scores, stage order inside a `ctx.evolve` band, `ctx.learnDomains` routing and its `withhold_extrapolated` gate, the registration order of `ctx.cascade`, the pruned joint-coverage scan of learned models, and their per-feature domain verdict and occupancy bin. Their classic C++/JS code is
 checked against each Lean statement by `trech_formal_laws`, and the pair links by
-`trech_formal_law_pairs` (both in the normal suite, no Lean needed). The 193 Lean theorems
+`trech_formal_law_pairs` (both in the normal suite, no Lean needed). The 204 Lean theorems
 compile with Lean `v4.37.0-rc1` and Mathlib `348837d` and depend only on the standard
 axioms (`propext`, `Classical.choice`, `Quot.sound`), checked by the opt-in
 `trech_formal_lean_build`. The count proof uses mathematical integers. The exchange proof uses
@@ -229,6 +229,15 @@ conservation, exponential attenuation from a constant interaction rate, energy c
   (velocities, weights, `cs2`, opposites); edit both together. The runtime
   `checkVelocityMoments` per built lattice stays as a cheap guard. A 2D set spans two axes
   (`Fin 2`), and D3Q7's sound speed is 1/4 (`d3q7_not_third`).
+- **Every relaxation rate is in (0, 2), and the constructor enforces it.** `Trech.Methods.Rates`
+  proves that the TRT rates `Lattice` builds from `tau`, the magic parameters and the
+  diffusivity lie in (0, 2), where a collision damps every mode (`damps_iff`), with the magic
+  product `(τ₊ − ½)(τ₋ − ½) = Λ`, the default scalar `ω₊ = 1` and `cs2 (τ₋ − ½) = D`. Doubles
+  break the real statement in two places, so the constructor now refuses any computed rate
+  outside (0, 2): `½ + D/cs2` rounds to ½ for `D/cs2` below about 5.5e-17 (the default magic is
+  then 0/0, a NaN rate), and a huge `flowMagic` overflows `Λ/(τ − ½)` to a rate of 0. The rates
+  are readable through `Lattice::relaxationRates()`. Near `τ₋ = ½` the diffusivity is recovered
+  only to about 1.5e-5 relative at `D = 1e-12` (measured in `ratePairs`).
 - **Moving walls are Ladd bounce-back.** A wall link of a flow lattice with `wallVelocity` streams
   the opposite population plus `rho * 2 w (c . u_w) / cs2` (`Trech.Methods.MovingWall`): that term
   is exactly the odd part of the equilibrium at the wall velocity (`feq_odd_part`), the only mass
