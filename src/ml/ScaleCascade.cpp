@@ -62,6 +62,9 @@ std::vector<NamedOutputAccuracy> collectOutputAccuracy(
     record.hasIntervalHalfWidth = accuracy.hasIntervalHalfWidth;
     record.intervalHalfWidth = accuracy.intervalHalfWidth;
     record.intervalCoverage = accuracy.intervalCoverage;
+    record.hasNormalizedInterval = accuracy.hasNormalizedInterval;
+    record.intervalScaleOffset = accuracy.intervalScaleOffset;
+    record.intervalScaleQuantile = accuracy.intervalScaleQuantile;
     records.push_back(std::move(record));
   }
   std::sort(records.begin(), records.end(),
@@ -408,6 +411,15 @@ CascadeResult ScaleCascade::run(
     // Per-output split of that accuracy, so a consumer can report the measured
     // uncertainty of the quantity IT read rather than the model's worst output.
     sr.outputAccuracy = collectOutputAccuracy(*stage->model);
+    // A normalized interval's width depends on the prediction: evaluate it at
+    // the value this stage produced.
+    for (auto& record : sr.outputAccuracy) {
+      const auto value = outputs.find(record.name);
+      if (!record.hasNormalizedInterval || value == outputs.end() || !std::isfinite(value->second)) continue;
+      record.hasPredictionHalfWidth = true;
+      record.predictionHalfWidth = record.intervalScaleQuantile *
+                                   (record.intervalScaleOffset + std::fabs(value->second));
+    }
 
     // Merge this stage's named outputs into the context for the next-higher
     // scale; later stages override earlier keys.

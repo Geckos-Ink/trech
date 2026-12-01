@@ -17,7 +17,7 @@ dated record below, and queue its residuals in the same change.
 - **P2** · R2 · The cascade adds little measurable information yet: pooling the Geant4-fed atomic model gives the best molecular CV (0.2305), but every cascade delta (≤ 0.005) is far inside the CV standard deviation (≈ 0.019). Try per-element embeddings, graph-level attention, and more molecules before reading the deltas as signal. ([detail](#geant4-fed-atomic-rung-2026-11-27))
 - **P2** · R2 · Out-of-group atomic generalisation is still weak. With Z and the Geant4 atomic response only (`atomic_mlp_tanh_geant4_only`), the mean leave-one-group-out RMSE (0.345) is the first below the mean baseline (0.355), but its pooled out-of-group R² (−0.30) stays below the baseline's (−0.20). ([detail](#geant4-fed-atomic-rung-2026-11-27))
 - **P2** · R2 · The Geant4 atomic inputs worsen in-distribution atomic CV for ridge (+0.034) and the MLPs (+0.005, +0.011) on 42 training atoms, while improving leave-one-group-out CV. Regularise or select them (fewer energies, per-input penalties, monotone priors over the cross sections) and grow the atomic data (ionized spectra) before the exported rung's atomic accuracy is relied on. ([detail](#geant4-fed-atomic-rung-2026-11-27))
-- **P2** · R4 · Conditional/normalized conformal intervals (today marginal and homoscedastic per bin; out-of-group under-covers). ([detail](#open-work))
+- **P3** · R4 · Interval residuals after the normalized interval (2026-12-01): the scale uses only the prediction's amplitude, not the inputs' distance from the training data, so out-of-group coverage stays below nominal (atomic 0.861, molecular 0.895); the atomic interval is still nearly the whole [0, 1] range (mean width 1.02); the middle amplitude tercile under-covers (atomic 0.900, molecular 0.858). Try a difficulty scale from the engine's own domain trust (standardized extrapolation, starvation) or an ensemble spread, and Mondrian (per-stratum) calibration. ([detail](#normalized-conformal-intervals-2026-12-01))
 - **P2** · R6 · Studio live re-inspection after a data change and a two-run leaderboard comparison. (owned by the [studio/workspace queue](../../studio/workspace/ROADMAP.md#priority-queue))
 - **P3** · R2 · The Geant4 atomic inputs stop at 10 eV: Geant4 tabulates no optical-energy (1–6 eV) atomic response. Add other Geant4 atomic facts that reach the valence shell (subshell binding energies from `G4AtomicShells`, the lowest Livermore energies) and measure which inputs carry the signal. ([detail](#geant4-fed-atomic-rung-2026-11-27))
 - **P3** · R2 · The MPNN cascade gets worse with the Geant4-fed source (ΔCV +0.0024, Δtest +0.018). ([detail](#geant4-fed-atomic-rung-2026-11-27))
@@ -66,6 +66,34 @@ dated record below, and queue its residuals in the same change.
 - Residuals (queued above): in-distribution atomic accuracy, out-of-group pooled R², the 10 eV
   floor of the Geant4 inputs, the MPNN cascade, and deltas within noise.
 
+## Normalized conformal intervals (2026-12-01)
+
+- [x] Exports now carry an input-conditional interval beside the marginal one. The score is
+  |residual| / (offset + |prediction|), with offset the bin's mean absolute out-of-fold residual;
+  the half-width at a prediction is quantile × (offset + |prediction|). It is calibrated on the
+  same out-of-fold residuals of the ranking CV (`lib/uncertainty.js` `calibrateNormalized`,
+  `normalizedHalfWidth`, `conditionalCoverage`).
+- [x] The engine reads `prediction_interval.normalized` (`GenericSurrogate::OutputAccuracy`
+  `hasNormalizedInterval`) and evaluates the width at each cascade stage's prediction
+  (`interval_half_width_at_prediction`). The scenario's `interval` is that width
+  (`method: "normalized"`), with the constant `marginal_half_width` beside it. The validator
+  checks every bin against quantile × (offset + |prediction|) to 1e-12.
+- [x] Measured on the committed dataset (retrained; every earlier report and model field is
+  byte-identical, only the `normalized` blocks are new):
+
+  | Export | Mean width marginal → normalized | Test coverage | Out-of-group | Terciles weak / mid / strong, marginal → normalized |
+  | --- | --- | --- | --- | --- |
+  | spectrum_atomic | 1.102 → 1.021 | 0.875 → 0.908 | 0.864 → 0.861 | 0.900/0.925/0.800 → 0.887/0.900/0.938 |
+  | spectrum_molecular | 0.734 → 0.630 | 0.906 → 0.924 | 0.891 → 0.895 | 0.983/0.884/0.852 → 0.974/0.858/0.940 |
+
+  The normalized interval is narrower and lifts strong-line coverage from 0.80/0.85 to
+  0.94; the middle tercile and out-of-group use stay below nominal (queued).
+- Verification: `node --test` 23/23 (a heteroscedastic synthetic case where the marginal
+  interval's tercile spread is over 0.1 and the normalized one's under half of it),
+  `trech_generic_surrogate` (parsing, invalid entries, unknown scale, the cascade's
+  per-prediction width), `trech_spectrum_prediction_scenario` on QuickJS and V8, Studio
+  `test_spectra.py`.
+
 ## Open work
 
 - [x] **Particle-trained atomic rung** (2026-11-27): delivered as the Geant4-fed rung, see
@@ -90,9 +118,8 @@ dated record below, and queue its residuals in the same change.
   out-of-group-calibrated widths are 1.25× / 1.08×. All earlier report/model fields are
   byte-identical. Verification: `node --test` 16/16, validator incl. interval checks, Studio
   `test_spectra.py` 10/10, `trech_generic_surrogate`.
-- [ ] Interval residuals: intervals are marginal and homoscedastic per bin (no input-conditional
-  width), the atomic interval is uninformative, and out-of-group use under-covers; try
-  normalized/conditional conformal scores or ensembles.
+- [x] Interval residuals, first part: delivered as the normalized interval, see
+  [the record](#normalized-conformal-intervals-2026-12-01). The rest is queued.
 - [x] Atomic split-noise metrics (2026-11-07). Each atomic architecture now reports 5× repeated
   5-fold CV (per-fold + pooled out-of-fold metrics) and leave-one-chemical-group-out CV on the
   training split, without changing ranking or exports (both models re-trained byte-identical).

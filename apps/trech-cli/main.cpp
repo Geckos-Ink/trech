@@ -437,6 +437,27 @@ int main(int argc, char** argv) {
     if (options.command == trech::CliCommand::Lab) {
       return runLabSession(options, argc, argv);
     }
+    if (options.command == trech::CliCommand::Engines) {
+      // Which JavaScript engines this binary can run, each with its identity, and the one a run
+      // uses when no --js-engine is given ($TRECH_JS_ENGINE, else the build default). Studio
+      // builds its engine selector from this.
+      nlohmann::json available = nlohmann::json::array();
+      nlohmann::json identities = nlohmann::json::object();
+      for (const auto engine : {trech::JsEngine::QuickJs, trech::JsEngine::V8}) {
+        if (!trech::JsRuntime::engineAvailable(engine)) continue;
+        available.push_back(trech::jsEngineName(engine));
+        identities[trech::jsEngineName(engine)] = trech::JsRuntime(engine).engineIdentity();
+      }
+      nlohmann::json out = {{"schema", "trech_js_engines_v1"}, {"available", available}, {"identity", identities}};
+      try {
+        out["default"] = trech::jsEngineName(trech::JsRuntime::defaultEngine());
+      } catch (const std::exception& error) {
+        out["default"] = nullptr;
+        out["default_error"] = error.what();
+      }
+      std::cout << out.dump(2) << "\n";
+      return 0;
+    }
     if (options.command == trech::CliCommand::Budget) {
       const auto& budget = trech::ml::hostComputeBudget();
       const auto capacity = trech::ml::learnerCapacity(

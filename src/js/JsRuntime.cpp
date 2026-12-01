@@ -788,7 +788,20 @@ static void setOutputUncertaintyProperties(
   }
   if (record.hasIntervalHalfWidth) {
     JS_SetPropertyStr(ctx, entry, "interval_half_width", JS_NewFloat64(ctx, record.intervalHalfWidth));
+  }
+  if (record.hasIntervalHalfWidth || record.hasNormalizedInterval) {
     JS_SetPropertyStr(ctx, entry, "interval_coverage", JS_NewFloat64(ctx, record.intervalCoverage));
+  }
+  if (record.hasNormalizedInterval) {
+    JSValue norm = JS_NewObject(ctx);
+    JS_SetPropertyStr(ctx, norm, "scale", JS_NewString(ctx, "offset_plus_abs_prediction"));
+    JS_SetPropertyStr(ctx, norm, "offset", JS_NewFloat64(ctx, record.intervalScaleOffset));
+    JS_SetPropertyStr(ctx, norm, "quantile", JS_NewFloat64(ctx, record.intervalScaleQuantile));
+    JS_SetPropertyStr(ctx, entry, "interval_normalized", norm);
+  }
+  if (record.hasPredictionHalfWidth) {
+    JS_SetPropertyStr(ctx, entry, "interval_half_width_at_prediction",
+                      JS_NewFloat64(ctx, record.predictionHalfWidth));
   }
 }
 
@@ -826,7 +839,8 @@ static void setCascadeOutputUncertainty(JSContext* ctx, JSValueConst meta,
           stage.outputAccuracy.begin(), stage.outputAccuracy.end(), name,
           [](const auto& entry, const auto& output) { return entry.name < output; });
       estimates[name] = accuracy != stage.outputAccuracy.end() && accuracy->name == name &&
-          (accuracy->hasRootMeanSquaredError || accuracy->hasIntervalHalfWidth) ? &*accuracy : nullptr;
+          (accuracy->hasRootMeanSquaredError || accuracy->hasIntervalHalfWidth ||
+           accuracy->hasNormalizedInterval) ? &*accuracy : nullptr;
     }
   }
   JSValue uncertainty = JS_NewObjectProto(ctx, JS_NULL);
@@ -908,6 +922,12 @@ static nlohmann::json modelArtifactEntries(const JsRuntimeState& state,
         if (accuracy.hasIntervalHalfWidth) {
           output["interval_half_width"] = accuracy.intervalHalfWidth;
           output["interval_coverage"] = accuracy.intervalCoverage;
+        }
+        if (accuracy.hasNormalizedInterval) {
+          output["interval_coverage"] = accuracy.intervalCoverage;
+          output["interval_normalized"] = {{"scale", "offset_plus_abs_prediction"},
+                                           {"offset", accuracy.intervalScaleOffset},
+                                           {"quantile", accuracy.intervalScaleQuantile}};
         }
       }
     }

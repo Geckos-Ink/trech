@@ -183,6 +183,31 @@ What this means:
 - Calibrated intervals of the new exports: atomic test-cell coverage 0.875 (0.887 before),
   out-of-group 0.864 (0.840); molecular 0.906 (0.902), out-of-family 0.891 (0.892).
 
+### Normalized intervals (2026-12-01)
+
+The marginal interval has one width per bin, so it is too wide where a bin is predicted empty
+and too narrow on a strong line. Each export now also carries a **normalized** interval,
+calibrated on the same out-of-fold residuals. Its width grows with the prediction:
+
+```text
+half_width(x) = quantile_bin × (offset_bin + |prediction_bin(x)|)
+```
+
+`offset_bin` is the bin's mean absolute out-of-fold residual. `quantile_bin` is the conformal
+quantile of |residual| / (offset + |prediction|), so the 90 % marginal guarantee is kept. For
+example, with offset 0.1 and quantile 2 the band is ±0.3 around a prediction of 0.05 and ±1.4
+around 0.6. The engine computes this width for every prediction it makes
+(`interval_half_width_at_prediction`), and the scenario's interval uses it.
+
+| Export | Mean width (marginal → normalized) | Test coverage | Out-of-group | Coverage by predicted strength, weak / mid / strong |
+| --- | --- | --- | --- | --- |
+| atomic | 1.102 → 1.021 | 0.875 → 0.908 | 0.864 → 0.861 | 0.900/0.925/0.800 → 0.887/0.900/0.938 |
+| molecular | 0.734 → 0.630 | 0.906 → 0.924 | 0.891 → 0.895 | 0.983/0.884/0.852 → 0.974/0.858/0.940 |
+
+The normalized band is narrower on average and covers strong lines at 0.94 instead of 0.80–0.85.
+Out-of-group use still under-covers, because the scale sees only the prediction and not how far
+the inputs are from the training data. The atomic band remains nearly the whole [0, 1] range.
+
 Findings at this data size: dense descriptor MLPs beat the mean baseline modestly. The graph
 networks (DeepSets, MPNN) do not beat the mean baseline yet. The pooled atomic-model features
 change CV RMSE by at most 0.005, so the cascade rung adds no measurable information beyond

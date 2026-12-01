@@ -12,6 +12,7 @@ Use paths relative to the repository root in the examples below.
 | `trech lab --config config.json` | Keep a session open and issue JSON Lines commands. |
 | `trech lab experiment.js` | The same live session driven by a JavaScript scenario, whose hooks can be re-tuned between batches. |
 | `trech budget` | Report host compute budget and model capacity. |
+| `trech engines` | Report, as JSON, the JavaScript engines this binary can run scenarios on and the default one. |
 | `trech arch job.json` | Run the [architecture search workflow](../inference/evolvo_architectures.md). |
 
 Use `--param name=<json>` repeatedly for declared values in `run`, `inspect` or a

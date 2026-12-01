@@ -60,6 +60,15 @@ Per-bin split-conformal intervals at 0.90 nominal coverage, calibrated on the ou
 | spectrum_atomic | 47 | 1.102 | 0.875 | 0.500 | 0.000 | 0.864 | 1.17× |
 | spectrum_molecular | 147 | 0.734 | 0.906 | 0.848 | 0.515 | 0.891 | 1.05× |
 
+### Normalized (input-conditional) intervals
+
+Same calibration residuals, scored as |residual| / (offset + |prediction|) with offset the bin's mean absolute residual; the half-width at a prediction is quantile × (offset + |prediction|), which the engine evaluates per prediction. Strata are equal-count terciles of |prediction| over test cells (weak → strong).
+
+| Export | Test mean width | Test coverage | Test all bins | Out-of-group coverage | Marginal strata coverage | Normalized strata coverage |
+| --- | --- | --- | --- | --- | --- | --- |
+| spectrum_atomic | 1.021 | 0.908 | 0.167 | 0.861 | 0.900 / 0.925 / 0.800 | 0.887 / 0.900 / 0.938 |
+| spectrum_molecular | 0.630 | 0.924 | 0.515 | 0.895 | 0.983 / 0.884 / 0.852 | 0.974 / 0.858 / 0.940 |
+
 ## Atomic → molecular cascade ablation
 
 Negative deltas mean the pooled atomic-model features helped.

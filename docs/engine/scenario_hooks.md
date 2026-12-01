@@ -1039,7 +1039,7 @@ signals that let a stage flag a low-confidence guess instead of silently extrapo
 - **Held-out accuracy carried with the model:** `holdoutR2` (worst output's held-out R², the
   grade-the-gap number) and `holdoutSamples`; both `null` when the model carries no metrics (never a
   fake 0 == perfect for an illustrative map).
-- **Measured per-output uncertainty:** `outputAccuracy` — `{ <output>: { r2?, mae?, rmse?, interval_half_width?, interval_coverage? } }`, the
+- **Measured per-output uncertainty:** `outputAccuracy` — `{ <output>: { r2?, mae?, rmse?, interval_half_width?, interval_coverage?, interval_normalized?, interval_half_width_at_prediction? } }`, the
   per-quantity split of that held-out accuracy. `rmse` is the held-out root mean square residual in
   the output's own units. Each metric is independently optional and an
   unmeasured output is simply **absent** (a metric-less illustrative map reports `{}`) — absent means
@@ -1050,6 +1050,15 @@ signals that let a stage flag a low-confidence guess instead of silently extrapo
   `prediction_interval{nominal_coverage, half_width{<output>}}` block adds `interval_half_width`
   (prediction ± this is meant to contain the truth with marginal probability `interval_coverage`);
   the spectrum-prediction trainer exports one from split-conformal CV residuals.
+  The block may also carry a **normalized** (input-conditional) interval,
+  `normalized{scale: "offset_plus_abs_prediction", offset{<output>: >0}, quantile{<output>: ≥0}}`.
+  Its width depends on the prediction: `quantile × (offset + |prediction|)`, so a bin predicted
+  near zero gets a narrow band and a strong predicted line a wide one, at the same nominal
+  coverage. Every path then reports `interval_normalized{scale, offset, quantile}`, and a stage
+  that knows its prediction (`__cascade.trace[i]`) also reports
+  `interval_half_width_at_prediction`, the width evaluated at the value it predicted. For
+  example, offset 0.1 and quantile 2 give a half-width of 0.3 at a prediction of 0.05 and 1.4 at
+  0.6. An unknown `scale` or an invalid entry is skipped; `interval_half_width` is unaffected.
 
 `__cascade.outputUncertainty` lists one entry per final predicted key. Each entry holds
 `rmse`, the interval fields, or both from the last successful producer. An output with neither

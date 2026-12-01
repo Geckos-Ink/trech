@@ -164,9 +164,20 @@ test('training ranks, ablates and exports engine-loadable models', async () => {
     assert.ok(pi.achieved.test.cells >= 0 && pi.achieved.test.cells <= 1);
     assert.equal(pi.achieved.out_of_group.n, report.splits[task].train.length);
     assert.ok(Number.isFinite(pi.out_of_group.width_ratio));
+    // Normalized interval: a positive offset and a quantile per output, the engine's scale name,
+    // and coverage graded on the same test and out-of-group predictions as the marginal one.
+    const norm = pi.normalized;
+    assert.equal(norm.scale, 'offset_plus_abs_prediction');
+    assert.deepEqual(Object.keys(norm.offset), model.output_features);
+    assert.deepEqual(Object.keys(norm.quantile), model.output_features);
+    assert.ok(Object.values(norm.offset).every(v => v > 0) && Object.values(norm.quantile).every(v => v >= 0));
+    assert.equal(norm.achieved.test.n, report.splits[task].test.length);
+    assert.equal(norm.achieved.out_of_group.n, report.splits[task].train.length);
+    assert.equal(norm.conditional.normalized.reduce((a, x) => a + x.n, 0), report.splits[task].test.length * model.output_features.length);
   }
   assert.deepEqual(report.architectures.filter(a => a.interval).map(a => a.exported).sort(), ['spectrum_atomic', 'spectrum_molecular']);
   assert.match(markdown(report), /Calibrated prediction intervals/);
+  assert.match(markdown(report), /Normalized \(input-conditional\) intervals/);
   // Same seed and data -> identical artifacts; the worker path matches the in-thread path.
   const again = await run();
   assert.equal(JSON.stringify(again.models), JSON.stringify(models));

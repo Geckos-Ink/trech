@@ -32,7 +32,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from ..engine.locator import EngineLocation, locate_engine
+from ..engine.locator import EngineLocation, locate_engine, probe_js_engines
 from ..engine.outputs import RunResult, load_run_result
 from ..engine.parameters import inspect_scenario
 from ..engine.chemistry import read_scene, write_scene, stage_scene_parameters
@@ -117,6 +117,8 @@ class StudioWindow(QMainWindow):
         self.inspector = Inspector(self)
         self.scenario_options = ScenarioOptions(self)
         self.adaptive_controls = AdaptiveControls(settings.target_fps, self)
+        if self._engine.available:
+            self.adaptive_controls.set_js_engines(probe_js_engines(self._engine))
         self.chemistry = ChemistryPanel(self)
         self._quantum_job = QuantumReferenceJob(settings.repo_root, self)
         self.spectra = SpectraPanel(self)
@@ -985,7 +987,8 @@ class StudioWindow(QMainWindow):
             return
         out_dir = self.settings.output_root / f"studio_lab_{experiment.stem}_{uuid.uuid4().hex[:8]}"
         if self._live_lab.start(experiment, self.scenario_options.values(), out_dir,
-                                extra_args=self.trace_log.command_args(out_dir)):
+                                extra_args=(self.adaptive_controls.js_engine_args() +
+                                            self.trace_log.command_args(out_dir))):
             self.trace_log.begin(out_dir, f"live lab {experiment.name}")
 
     def _run_scenario(self) -> None:
@@ -1010,6 +1013,7 @@ class StudioWindow(QMainWindow):
         started = self._runner.run(
             experiment, out_dir, extra_args=(self.scenario_options.command_args() + self._chemistry_command_args() +
                                              self.adaptive_controls.command_args() +
+                                             self.adaptive_controls.js_engine_args() +
                                              self.trace_log.command_args(out_dir))
         )
         if started:

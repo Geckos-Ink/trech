@@ -189,3 +189,46 @@ def test_build_directory_read_error_still_allows_path_engine(tmp_path, monkeypat
     monkeypatch.setattr(Path, "iterdir", unreadable_build)
     location = locate_engine(tmp_path)
     assert location.available and location.path == binary and location.source == "path"
+
+
+def _engines_binary(path, body):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(f"#!{sys.executable}\nimport json, sys\nassert sys.argv[1:] == ['engines']\n" + body,
+                    encoding="utf-8")
+    path.chmod(0o755)
+    return EngineLocation(path, "override")
+
+
+def test_js_engine_probe_reads_the_engines_report(tmp_path):
+    from trech_studio.engine.locator import probe_js_engines
+    report = {"schema": "trech_js_engines_v1", "available": ["quickjs", "v8"], "default": "quickjs",
+              "identity": {"quickjs": "quickjs 2026-06-04", "v8": "v8 15.9.128.11"}}
+    engines = probe_js_engines(_engines_binary(tmp_path / "v8" / "trech", f"print(json.dumps({report!r}))\n"))
+    assert engines.available == ["quickjs", "v8"] and engines.default == "quickjs" and not engines.error
+    assert engines.describe("v8") == "v8 15.9.128.11"
+    # A default the binary cannot honour ($TRECH_JS_ENGINE=v8 on a QuickJS build) is reported.
+    bad = {"schema": "trech_js_engines_v1", "available": ["quickjs"], "default": None,
+           "default_error": "JavaScript engine 'v8' is not built into this binary"}
+    engines = probe_js_engines(_engines_binary(tmp_path / "q" / "trech", f"print(json.dumps({bad!r}))\n"))
+    assert engines.available == ["quickjs"] and engines.default is None and "not built" in engines.error
+
+
+def test_js_engine_probe_tolerates_an_engine_without_the_command(tmp_path):
+    from trech_studio.engine.locator import probe_js_engines
+    old = _engines_binary(tmp_path / "old" / "trech", "print('Error: Unknown command: engines', file=sys.stderr)\nsys.exit(2)\n")
+    engines = probe_js_engines(old)
+    assert engines.available == [] and "Unknown command" in engines.error
+    assert probe_js_engines(EngineLocation(None, "missing")).available == []
+
+
+def test_js_engine_probe_against_built_engines():
+    import pytest
+    from trech_studio.engine.locator import probe_js_engines
+    root = Path(__file__).resolve().parents[2] / "build"
+    built = [p for p in (root / "rel" / "trech", root / "v8" / "trech") if p.is_file()]
+    if not built:
+        pytest.skip("no built engine")
+    for path in built:
+        engines = probe_js_engines(EngineLocation(path, "override"), timeout=30)
+        assert "quickjs" in engines.available and engines.default in engines.available, engines
+        assert engines.describe("quickjs").startswith("quickjs ")

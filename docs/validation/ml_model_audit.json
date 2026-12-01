@@ -1779,7 +1779,7 @@
         "prediction_interval": true,
         "scale_bands": true
       },
-      "sha256": "f3ed449b770b477a534da7bfd5f9cf2e27e8a55ee7cc04ad12e82c5c567db848",
+      "sha256": "ad8543023d5bdd1a60eb5f7d20e6f8bdbac78941e5670f593b8b5e151f319fd1",
       "status": "warn",
       "structure": "mlp(32x2,tanh)",
       "trust": "complete"
@@ -1814,7 +1814,7 @@
         "prediction_interval": true,
         "scale_bands": true
       },
-      "sha256": "3021bc62b2249e229ff716ed455dc6f2e953c69e0202a8deb32b2dc06cc0b084",
+      "sha256": "704638b2baae66ae7b8a5077e0a293ce6aeec69766e8ba39d88ace30e15e6970",
       "status": "warn",
       "structure": "mlp(32x1,tanh)",
       "trust": "complete"

@@ -1818,7 +1818,60 @@
      "min_bin": 0.65957447,
      "samples_all_bins": 0.085106383
     },
-    "out_of_group_width_ratio": 1.1677424
+    "out_of_group_width_ratio": 1.1677424,
+    "normalized": {
+     "test_mean_width": 1.0212818,
+     "test": {
+      "n": 6,
+      "cells": 0.90833333,
+      "min_bin": 0.66666667,
+      "samples_all_bins": 0.16666667
+     },
+     "out_of_group": {
+      "source": "leave-one-chemical-group-out CV on the training split",
+      "n": 47,
+      "cells": 0.86117021,
+      "min_bin": 0.70212766,
+      "samples_all_bins": 0.12765957
+     },
+     "conditional": {
+      "strata": "equal-count terciles of |prediction| over test cells",
+      "marginal": [
+       {
+        "upper_abs_prediction": 0.076965801,
+        "n": 80,
+        "coverage": 0.9
+       },
+       {
+        "upper_abs_prediction": 0.30521752,
+        "n": 80,
+        "coverage": 0.925
+       },
+       {
+        "upper_abs_prediction": 0.91367023,
+        "n": 80,
+        "coverage": 0.8
+       }
+      ],
+      "normalized": [
+       {
+        "upper_abs_prediction": 0.076965801,
+        "n": 80,
+        "coverage": 0.8875
+       },
+       {
+        "upper_abs_prediction": 0.30521752,
+        "n": 80,
+        "coverage": 0.9
+       },
+       {
+        "upper_abs_prediction": 0.91367023,
+        "n": 80,
+        "coverage": 0.9375
+       }
+      ]
+     }
+    }
    }
   },
   {
@@ -3454,7 +3507,60 @@
      "min_bin": 0.82993197,
      "samples_all_bins": 0.40816327
     },
-    "out_of_group_width_ratio": 1.0510084
+    "out_of_group_width_ratio": 1.0510084,
+    "normalized": {
+     "test_mean_width": 0.62979891,
+     "test": {
+      "n": 33,
+      "cells": 0.92424242,
+      "min_bin": 0.84848485,
+      "samples_all_bins": 0.51515152
+     },
+     "out_of_group": {
+      "source": "leave-one-family-out CV on the training split",
+      "n": 147,
+      "cells": 0.89498299,
+      "min_bin": 0.85034014,
+      "samples_all_bins": 0.42176871
+     },
+     "conditional": {
+      "strata": "equal-count terciles of |prediction| over test cells",
+      "marginal": [
+       {
+        "upper_abs_prediction": 0.048849433,
+        "n": 352,
+        "coverage": 0.98295455
+       },
+       {
+        "upper_abs_prediction": 0.33351708,
+        "n": 352,
+        "coverage": 0.88352273
+       },
+       {
+        "upper_abs_prediction": 0.96300983,
+        "n": 352,
+        "coverage": 0.85227273
+       }
+      ],
+      "normalized": [
+       {
+        "upper_abs_prediction": 0.048849433,
+        "n": 352,
+        "coverage": 0.97443182
+       },
+       {
+        "upper_abs_prediction": 0.33351708,
+        "n": 352,
+        "coverage": 0.85795455
+       },
+       {
+        "upper_abs_prediction": 0.96300983,
+        "n": 352,
+        "coverage": 0.94034091
+       }
+      ]
+     }
+    }
    }
   },
   {

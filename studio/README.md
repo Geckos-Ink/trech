@@ -265,9 +265,12 @@ not yet redraw from live batches; open that folder with **File ▸ Open run outp
 The Precision and resources and Chemistry options apply to normal runs only.
 
 To run the scenario's JavaScript on V8 instead of QuickJS, use an engine built with
-`-DTRECH_ENABLE_V8=ON` and start Studio with `TRECH_JS_ENGINE=v8` in its environment. Studio's
-runs and live lab inherit it; there is no engine selector in Studio yet. Hooks that compute a
-lot per batch then finish sooner ([V8 guide](../docs/engine/v8.md)).
+`-DTRECH_ENABLE_V8=ON` and choose **V8** in **Precision and resources ▸ JavaScript engine**.
+Studio asks the engine which JavaScript engines it has (`trech engines`) when it starts, so the
+selector lists V8 only for a V8 build and stays disabled otherwise. Runs and the live lab then
+pass `--js-engine v8`. **Engine default** passes nothing: the run uses `TRECH_JS_ENGINE` from
+Studio's environment, else the build default. Hooks that compute a lot per batch finish sooner
+on V8 ([V8 guide](../docs/engine/v8.md)); physics and strict-mode output do not change.
 
 ## Stack
 

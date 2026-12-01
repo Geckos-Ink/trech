@@ -233,6 +233,10 @@ and `generic_surrogate_v3` set networks (DeepSets / MPNN over element blocks of 
   record — a calibrated `±` at a nominal marginal coverage, e.g. split-conformal CV residuals. The
   block's calibration source and achieved coverage stay in the model JSON; a block without a valid
   coverage claim yields no interval, and a negative/non-finite width is skipped per output.
+  An optional `prediction_interval.normalized{scale:"offset_plus_abs_prediction", offset, quantile}`
+  (2026-12-01) sets `hasNormalizedInterval`/`intervalScaleOffset`/`intervalScaleQuantile`;
+  `ScaleCascade` evaluates `quantile·(offset+|p|)` at each stage's prediction
+  (`NamedOutputAccuracy::predictionHalfWidth` → JS `interval_half_width_at_prediction`).
 - **Tests:** [`tests/test_generic_surrogate.cpp`](../../../tests/test_generic_surrogate.cpp) (v3 set-network parity/permutation/mask/rejection +
   feed-forward +
   coverage measured-vs-heuristic + missing-input-out-of-domain + carried bands/holdout). Trainer:

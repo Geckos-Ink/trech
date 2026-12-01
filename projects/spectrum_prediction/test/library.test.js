@@ -242,3 +242,33 @@ test('split-conformal intervals: finite-sample rank, capping, coverage and excha
   assert.ok(got.cells > 0.87 && got.cells < 0.94, 'held-out cell coverage near nominal: ' + got.cells);
   assert.ok(got.samples_all_bins < got.cells, 'simultaneous coverage is stricter than marginal');
 });
+
+test('normalized conformal intervals: width follows the prediction, coverage holds per amplitude stratum', () => {
+  const U = S.uncertainty;
+  // Heteroscedastic synthetic data: the residual spread grows with the predicted intensity
+  // (sd = 0.02 + 0.3 * pred), as for a spectrum bin that is either empty or a strong line.
+  const rng = TRECH_RANDOM.mulberry32(11), gauss = () => Math.sqrt(-2 * Math.log(1 - rng())) * Math.cos(2 * Math.PI * rng());
+  const make = n => Array.from({length: n}, () => {
+    const p = [rng(), rng() * rng()];
+    return [p.map(v => v + (0.02 + 0.3 * v) * gauss()), p];
+  });
+  const cal = make(600), held = make(6000);
+  const truth = held.map(r => r[0]), pred = held.map(r => r[1]);
+  const marginal = U.calibrate(cal.map(r => r[0]), cal.map(r => r[1]), 0.9);
+  const norm = U.calibrateNormalized(cal.map(r => r[0]), cal.map(r => r[1]), 0.9);
+  assert.equal(norm.scale, 'offset_plus_abs_prediction');
+  assert.ok(norm.offset.every(o => o > 0) && norm.quantile.every(q => q > 0) && !norm.capped);
+  const w = U.normalizedHalfWidth(norm, [0, 1]);
+  assert.ok(Math.abs(w[0] - norm.quantile[0] * norm.offset[0]) < 1e-15 && w[1] > w[0]);
+  const widthAt = (i, j) => norm.quantile[j] * (norm.offset[j] + Math.abs(pred[i][j]));
+  const got = U.coverage(truth, pred, widthAt);
+  assert.ok(got.cells > 0.87 && got.cells < 0.93, 'normalized marginal coverage near nominal: ' + got.cells);
+  const strataM = U.conditionalCoverage(truth, pred, marginal.half_width, 3);
+  const strataN = U.conditionalCoverage(truth, pred, widthAt, 3);
+  const spread = st => Math.max(...st.map(s => s.coverage)) - Math.min(...st.map(s => s.coverage));
+  assert.equal(strataN.length, 3);
+  assert.equal(strataN.reduce((a, s) => a + s.n, 0), truth.length * 2);
+  assert.ok(spread(strataM) > 0.1, 'the marginal interval over/under-covers by amplitude: ' + spread(strataM));
+  assert.ok(spread(strataN) < spread(strataM) / 2, 'the normalized interval evens it out: ' + spread(strataN));
+  assert.ok(strataN.every(s => s.coverage > 0.84), 'every stratum stays near nominal');
+});

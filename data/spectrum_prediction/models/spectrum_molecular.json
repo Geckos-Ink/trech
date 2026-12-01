@@ -4186,6 +4186,136 @@
    },
    "mean_width": 0.771204749494,
    "width_ratio": 1.05100843607
+  },
+  "normalized": {
+   "method": "normalized_split_conformal_cv_abs_residual",
+   "scale": "offset_plus_abs_prediction",
+   "scale_formula": "half_width = quantile * (offset + |prediction|); offset = mean |residual| of the bin",
+   "calibration": {
+    "n": 147,
+    "capped": false
+   },
+   "offset": {
+    "uv_envelope_b00": 0.0624752444878,
+    "uv_envelope_b01": 0.144510090181,
+    "uv_envelope_b02": 0.244091285694,
+    "uv_envelope_b03": 0.307403872868,
+    "uv_envelope_b04": 0.308751543634,
+    "uv_envelope_b05": 0.262239888604,
+    "uv_envelope_b06": 0.213493096798,
+    "uv_envelope_b07": 0.190613729682,
+    "uv_envelope_b08": 0.188383949675,
+    "uv_envelope_b09": 0.198723740869,
+    "uv_envelope_b10": 0.213453171805,
+    "uv_envelope_b11": 0.211874345645,
+    "uv_envelope_b12": 0.194832908075,
+    "uv_envelope_b13": 0.18692250341,
+    "uv_envelope_b14": 0.187484099565,
+    "uv_envelope_b15": 0.184062059842,
+    "uv_envelope_b16": 0.175328952557,
+    "uv_envelope_b17": 0.165881459499,
+    "uv_envelope_b18": 0.154126366845,
+    "uv_envelope_b19": 0.142810262367,
+    "uv_envelope_b20": 0.132860917213,
+    "uv_envelope_b21": 0.122471930371,
+    "uv_envelope_b22": 0.11112347087,
+    "uv_envelope_b23": 0.100106397082,
+    "uv_envelope_b24": 0.0906742015911,
+    "uv_envelope_b25": 0.083894344734,
+    "uv_envelope_b26": 0.0780989302594,
+    "uv_envelope_b27": 0.0720511200814,
+    "uv_envelope_b28": 0.0653446259022,
+    "uv_envelope_b29": 0.0606676181594,
+    "uv_envelope_b30": 0.0573588430516,
+    "uv_envelope_b31": 0.0535894942535
+   },
+   "quantile": {
+    "uv_envelope_b00": 0.828773937229,
+    "uv_envelope_b01": 1.10063191264,
+    "uv_envelope_b02": 1.19714123255,
+    "uv_envelope_b03": 0.798523471313,
+    "uv_envelope_b04": 0.714128275391,
+    "uv_envelope_b05": 0.714250652992,
+    "uv_envelope_b06": 0.714748147281,
+    "uv_envelope_b07": 0.730933065259,
+    "uv_envelope_b08": 0.739047744289,
+    "uv_envelope_b09": 0.721781876065,
+    "uv_envelope_b10": 0.699702818528,
+    "uv_envelope_b11": 0.664710012637,
+    "uv_envelope_b12": 0.701495263466,
+    "uv_envelope_b13": 0.717756511298,
+    "uv_envelope_b14": 0.769995032086,
+    "uv_envelope_b15": 0.808387344176,
+    "uv_envelope_b16": 0.869256373434,
+    "uv_envelope_b17": 0.860476392751,
+    "uv_envelope_b18": 0.904933986346,
+    "uv_envelope_b19": 0.998878041313,
+    "uv_envelope_b20": 0.87569386498,
+    "uv_envelope_b21": 1.03155587888,
+    "uv_envelope_b22": 1.04896428965,
+    "uv_envelope_b23": 0.771325354354,
+    "uv_envelope_b24": 1.00687341968,
+    "uv_envelope_b25": 0.743983006431,
+    "uv_envelope_b26": 0.723340237105,
+    "uv_envelope_b27": 0.74386759932,
+    "uv_envelope_b28": 0.76298611956,
+    "uv_envelope_b29": 0.774844782715,
+    "uv_envelope_b30": 0.719350681993,
+    "uv_envelope_b31": 0.72166105052
+   },
+   "test_mean_width": 0.629798907243,
+   "achieved": {
+    "test": {
+     "n": 33,
+     "cells": 0.924242424242,
+     "min_bin": 0.848484848485,
+     "samples_all_bins": 0.515151515152
+    },
+    "out_of_group": {
+     "source": "leave-one-family-out CV on the training split",
+     "n": 147,
+     "cells": 0.894982993197,
+     "min_bin": 0.850340136054,
+     "samples_all_bins": 0.421768707483
+    }
+   },
+   "conditional": {
+    "strata": "equal-count terciles of |prediction| over test cells",
+    "marginal": [
+     {
+      "upper_abs_prediction": 0.0488494326608,
+      "n": 352,
+      "coverage": 0.982954545455
+     },
+     {
+      "upper_abs_prediction": 0.3335170847,
+      "n": 352,
+      "coverage": 0.883522727273
+     },
+     {
+      "upper_abs_prediction": 0.963009832784,
+      "n": 352,
+      "coverage": 0.852272727273
+     }
+    ],
+    "normalized": [
+     {
+      "upper_abs_prediction": 0.0488494326608,
+      "n": 352,
+      "coverage": 0.974431818182
+     },
+     {
+      "upper_abs_prediction": 0.3335170847,
+      "n": 352,
+      "coverage": 0.857954545455
+     },
+     {
+      "upper_abs_prediction": 0.963009832784,
+      "n": 352,
+      "coverage": 0.940340909091
+     }
+    ]
+   }
   }
  }
 }

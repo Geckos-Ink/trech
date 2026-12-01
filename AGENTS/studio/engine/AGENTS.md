@@ -23,7 +23,10 @@ newest executable builds and PATH against a bounded Geant4-free inspection-proto
 It checks typed overrides, bundle sources and Studio metadata; it does not establish source/version
 or every scenario/backend compatibility. Each probe is synchronous with a three-second timeout.
 Relative paths are normalized at `EngineLocation` construction before subprocess cwd changes.
-Missing/nonexecutable explicit choices report their path without fallback. Tests: `test_engine_locator.py`.
+Missing/nonexecutable explicit choices report their path without fallback.
+`probe_js_engines` runs `trech engines` (3 s timeout) and returns a `JsEngines` report
+(`available`, `default`, `identity`, `error`); an engine without the command yields an empty
+list and the Precision and resources selector stays disabled. Tests: `test_engine_locator.py`.
 `runner.py` (`EngineRunner`, `RunResult`) runs `trech run` and returns the output dir.
 `LabSession.start(..., extra_args)` / `LiveScenarioLab.start(..., extra_args)` append arguments as
 given (the Engine trace panel's `--trace`). `trace_feed.py` (Qt-free) builds `--trace` arguments

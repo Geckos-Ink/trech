@@ -685,6 +685,36 @@ void GenericSurrogate::loadTrainingProvenance(const void* jsonPtr) {
         hasOutputAccuracy_ = true;
       }
     }
+    // Optional normalized interval: {scale: "offset_plus_abs_prediction",
+    // offset: {output: > 0}, quantile: {output: >= 0}}. An unknown scale, or an
+    // output without a finite positive offset and finite non-negative quantile,
+    // carries no normalized interval (the marginal one above is unaffected).
+    if (coverageOk && coverage > 0.0 && coverage < 1.0 &&
+        pi.contains("normalized") && pi.at("normalized").is_object()) {
+      const auto& norm = pi.at("normalized");
+      const bool knownScale = norm.contains("scale") && norm.at("scale").is_string() &&
+                              norm.at("scale").get<std::string>() == "offset_plus_abs_prediction";
+      if (knownScale && norm.contains("offset") && norm.at("offset").is_object() &&
+          norm.contains("quantile") && norm.at("quantile").is_object()) {
+        if (outputAccuracy_.size() != outputNames_.size()) {
+          outputAccuracy_.assign(outputNames_.size(), OutputAccuracy{});
+        }
+        const auto& offsets = norm.at("offset");
+        const auto& quantiles = norm.at("quantile");
+        for (std::size_t o = 0; o < outputNames_.size(); ++o) {
+          const auto off = offsets.find(outputNames_[o]);
+          const auto q = quantiles.find(outputNames_[o]);
+          if (off == offsets.end() || q == quantiles.end() || !off->is_number() || !q->is_number()) continue;
+          const double offset = off->get<double>(), quantile = q->get<double>();
+          if (!std::isfinite(offset) || offset <= 0.0 || !std::isfinite(quantile) || quantile < 0.0) continue;
+          outputAccuracy_[o].hasNormalizedInterval = true;
+          outputAccuracy_[o].intervalScaleOffset = offset;
+          outputAccuracy_[o].intervalScaleQuantile = quantile;
+          outputAccuracy_[o].intervalCoverage = coverage;
+          hasOutputAccuracy_ = true;
+        }
+      }
+    }
   }
   if (!hasOutputAccuracy_) {
     outputAccuracy_.clear();

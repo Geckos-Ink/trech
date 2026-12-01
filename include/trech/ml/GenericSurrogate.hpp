@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cmath>
 #include <cstddef>
 #include <memory>
 #include <string>
@@ -284,9 +285,20 @@ class GenericSurrogate {
     bool hasIntervalHalfWidth = false;
     double intervalHalfWidth = 0.0;
     double intervalCoverage = 0.0;
+    // Normalized (input-conditional) interval from the optional
+    // `prediction_interval.normalized` block (scale
+    // "offset_plus_abs_prediction"): at a prediction p the half-width is
+    // intervalScaleQuantile * (intervalScaleOffset + |p|), at the same nominal
+    // coverage. Calibrated on the same residuals as the marginal width.
+    bool hasNormalizedInterval = false;
+    double intervalScaleOffset = 0.0;
+    double intervalScaleQuantile = 0.0;
+    double normalizedHalfWidthAt(double prediction) const {
+      return intervalScaleQuantile * (intervalScaleOffset + std::fabs(prediction));
+    }
     bool measured() const {
       return hasR2 || hasMeanAbsoluteError || hasRootMeanSquaredError ||
-             hasIntervalHalfWidth;
+             hasIntervalHalfWidth || hasNormalizedInterval;
     }
   };
   // Accuracy of outputNames()[outputIndex]; all-absent for an out-of-range

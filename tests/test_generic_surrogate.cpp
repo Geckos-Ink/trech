@@ -738,6 +738,64 @@ int main() {
     std::remove(badPath.c_str());
   }
 
+  // 11b'') Normalized interval: quantile * (offset + |prediction|) per output,
+  //        read beside the marginal width; the cascade evaluates it at the
+  //        value its stage predicted. Invalid entries and unknown scales are
+  //        skipped without touching the marginal width.
+  {
+    const std::string json = R"({
+      "model": "generic_surrogate_v1",
+      "input_features": ["x"],
+      "output_features": ["a", "b", "c"],
+      "prediction_interval": {
+        "nominal_coverage": 0.9,
+        "half_width": {"a": 0.25, "b": 0.5},
+        "normalized": {"scale": "offset_plus_abs_prediction",
+                       "offset": {"a": 0.1, "b": 0.0, "c": 0.2},
+                       "quantile": {"a": 2.0, "b": 1.0, "c": 3.0}}
+      },
+      "layers": [{"weights": [[1.0],[2.0],[-1.0]], "bias": [0.0, 0.0, 0.0],
+                  "activation": "none"}]
+    })";
+    const std::string path = writeTemp(json, "test_generic_interval_norm.json");
+    trech::ml::GenericSurrogate m;
+    expect(m.load(path), "normalized-interval model should load");
+    const auto a = m.outputAccuracy(0), b = m.outputAccuracy(1), c = m.outputAccuracy(2);
+    expect(a.hasIntervalHalfWidth && a.hasNormalizedInterval && approx(a.intervalScaleOffset, 0.1) &&
+               approx(a.intervalScaleQuantile, 2.0) && approx(a.normalizedHalfWidthAt(-0.4), 1.0),
+           "output a: marginal width and normalized scale, 2 * (0.1 + |-0.4|) = 1.0");
+    expect(b.hasIntervalHalfWidth && !b.hasNormalizedInterval,
+           "a zero offset is skipped and keeps the marginal width");
+    expect(!c.hasIntervalHalfWidth && c.hasNormalizedInterval && c.measured() &&
+               approx(c.intervalCoverage, 0.9),
+           "a normalized interval alone counts as measured, with its coverage");
+    trech::ml::ScaleCascade cascade;
+    cascade.addStage("spectrum", trech::ml::DimensionScale::kAtomic, &m);
+    const auto run = cascade.run({{"x", 0.5}});
+    expect(run.stages.size() == 1 && run.stages[0].ran, "the cascade stage runs");
+    const auto& records = run.stages[0].outputAccuracy;
+    expect(records.size() == 3 && records[0].name == "a" && records[0].hasPredictionHalfWidth &&
+               approx(records[0].predictionHalfWidth, 2.0 * (0.1 + 0.5)) &&
+               !records[1].hasPredictionHalfWidth && records[2].hasPredictionHalfWidth &&
+               approx(records[2].predictionHalfWidth, 3.0 * (0.2 + 0.5)),
+           "the stage evaluates each normalized width at its own prediction (c predicted -0.5)");
+    std::remove(path.c_str());
+
+    const std::string unknown = R"({
+      "model": "generic_surrogate_v1",
+      "input_features": ["x"], "output_features": ["a"],
+      "prediction_interval": {"nominal_coverage": 0.9, "half_width": {"a": 0.25},
+        "normalized": {"scale": "log", "offset": {"a": 0.1}, "quantile": {"a": 2.0}}},
+      "layers": [{"weights": [[1.0]], "bias": [0.0], "activation": "none"}]
+    })";
+    const std::string unknownPath = writeTemp(unknown, "test_generic_interval_scale.json");
+    trech::ml::GenericSurrogate u;
+    expect(u.load(unknownPath) && u.outputAccuracy(0).hasIntervalHalfWidth &&
+               !u.outputAccuracy(0).hasNormalizedInterval,
+           "an unknown normalized scale is ignored; the marginal width stays");
+    std::remove(unknownPath.c_str());
+  }
+
   // 11c) A committed trained operator really carries the metrics (this is the
   //      data the engine hands back as a measured uncertainty, so a regression
   //      that silently drops it must fail here, not in a scenario).

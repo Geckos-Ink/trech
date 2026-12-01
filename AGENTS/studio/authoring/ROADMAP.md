@@ -20,7 +20,7 @@ dated record below, and queue its residuals in the same change.
 - **P2** · R6 · Code editor: inline error markers, dynamic aliases/computed properties, template interpolation and complete config-schema completion (from Milestone 0). ([detail](../ROADMAP.md#milestone-0--the-basis-this-scaffold-landed-2026-07-11))
 - **P3** · R6 · Dependency packaging refuses model files the recorded run never opened (strict mode or a disabled optics/stratifier loader records no SHA-256), so such transport runs cannot be exported with their declared model; files a model names internally are not followed. ([detail](#milestone-2--real-time-scenario-editing))
 - **P3** · R6 · Custom material residuals (2026-11-26): Studio cannot check a `G4_*` component or world/volume material name offline (the engine drops an unknown component with a warning and reports `material_fallback` only after the exported scenario runs); ship Geant4's NIST material list with Studio or ask `trech inspect` to resolve names. A material cannot be renamed in the Inspector (references would need rewriting). ([detail](#milestone-2--real-time-scenario-editing))
-- **P3** · R6 · JavaScript engine selector in Run settings: pass `--js-engine quickjs|v8` to runs and the live lab when the engine binary has V8 (today only an inherited `TRECH_JS_ENGINE` selects it). ([detail](#js-process-editing-and-comparison-scenarios-2026-10-30))
+- **P3** · R6 · JavaScript engine selector residuals: the `trech engines` probe runs synchronously once at Studio start (a rebuilt or swapped binary needs a restart to refresh the list), and the selected engine is not recorded in Studio's run history or the exported scene. ([detail](#js-process-editing-and-comparison-scenarios-2026-10-30))
 - **P3** · R6 · Live authoring extensions: asynchronous inspection, draft persistence, crash recovery, atomic multi-file saves, source-content provenance, widget layout, workflow jobs, validated model/kernel hot swap. ([detail](#js-process-editing-and-comparison-scenarios-2026-10-30))
 
 ## JS process editing and comparison scenarios (2026-10-30)
@@ -48,10 +48,16 @@ dated record below, and queue its residuals in the same change.
   layout, workflow job execution with
   progress/cancellation and validated model/kernel hot swap. Current Save affects the next run;
   active Geant4/model workers are unchanged. Offline trainers remain outside the UI process.
-- [ ] V8 is an optional TRECH engine (2026-11-21, `--js-engine v8` / `TRECH_JS_ENGINE`), not
-  part of Studio. Studio runs and its live lab inherit `TRECH_JS_ENGINE`; an engine selector in
-  Run settings (passing `--js-engine`) is not built. No training or Geant4 logic moves into
-  Studio's viewer/render layer.
+- [x] V8 is an optional TRECH engine (2026-11-21, `--js-engine v8` / `TRECH_JS_ENGINE`), not
+  part of Studio. No training or Geant4 logic moves into Studio's viewer/render layer.
+  **Engine selector (2026-12-01):** `trech engines` reports the JavaScript engines a binary has
+  (schema `trech_js_engines_v1`: `available`, `identity`, `default`, `default_error`). Studio
+  probes it once at start (`engine.locator.probe_js_engines`) and fills **Precision and
+  resources ▸ JavaScript engine**; a choice other than **Engine default** adds
+  `--js-engine <name>` to runs and the live lab. The selector is disabled when the binary has
+  one engine or predates the command. Verification: `studio/tests/test_engine_locator.py`
+  (fake reports, an engine without the command, both real builds) and `test_adaptive.py`
+  (selector arguments). Residuals are in the Priority queue.
 
 Contracts: `docs/studio/studio_authoring.md`, `docs/scenarios/process_references.md`, `docs/engine/v8.md`.
 Behavioural tests: `studio/tests/test_authoring.py` (real-engine reinspection plus Qt editor/stream checks).

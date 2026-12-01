@@ -101,6 +101,8 @@ Read the root principles and the parent handbook first; then open only the subca
 - **Selection:** `JsRuntime(JsEngine)`; default = `setDefaultEngine` (CLI `--js-engine`) >
   `TRECH_JS_ENGINE` > `TRECH_DEFAULT_JS_ENGINE`. Unavailable engine → `std::runtime_error`.
   `engineIdentity()` → `js_engine` in provenance/`lab_script`, written only for non-QuickJS.
+  `trech engines` prints the available engines, their identities and the resolved default
+  (`trech_js_engines_v1`; `default_error` when `TRECH_JS_ENGINE` names a missing engine).
 - **Build:** `TRECH_ENABLE_V8` (default OFF) → static lib `trech_js_v8` (C++20, `-ffp-contract=off`),
   V8 from [`cmake/TrechV8.cmake`](../../../cmake/TrechV8.cmake) (monolith or installed prefix; ABI
   definitions auto-probed). Details and measurements: [`docs/engine/v8.md`](../../../docs/engine/v8.md).

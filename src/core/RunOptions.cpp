@@ -55,6 +55,7 @@ std::string runUsage() {
       << "  trech arch <job.json> [--output <dir>] [--generator evolvo|classic] [--python <exe>]\n"
       << "             [--trace <spec>] [--trace-file <f>] [--trace-stderr]\n"
       << "  trech budget [--features <n>] [--targets <n>]   (compute budget and model capacity, JSON)\n"
+      << "  trech engines     (the JavaScript engines this binary has and the default one, JSON)\n"
       << "Options:\n"
       << "  --macro <file>    Execute Geant4 macro in batch mode (run only)\n"
       << "  --ui              Start interactive UI session (run only)\n"
@@ -136,6 +137,14 @@ RunOptions parseRunOptions(int argc, char** argv) {
       options.experimentPath = argv[2];
       argStart = 3;
     }
+  } else if (command == "engines") {
+    // Report which JavaScript engines are built in; no scenario runs.
+    options.command = CliCommand::Engines;
+    if (argc > 2) {
+      options.valid = false;
+      options.error = std::string("Unknown engines option: ") + argv[2];
+    }
+    return options;
   } else if (command == "budget") {
     // Probe the computational context; no scenario runs.
     options.command = CliCommand::Budget;

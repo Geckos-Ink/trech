@@ -8,7 +8,9 @@ Checks (engine binary required; the JS subproject's own tests are `node --test p
   3. Strict mode: no inference, null predictions, measured references still emitted.
   4. Studio mode: declared input schema, extension descriptor and leaderboard emit; trust traces.
   5. Intervals: the engine reports each model's calibrated per-bin half-width (prediction_interval)
-     and holdout rmse unchanged, and the scenario's held-out coverage equals the trainer's.
+     and holdout rmse unchanged; when the model carries a normalized interval the engine's
+     per-prediction width equals quantile * (offset + |prediction|) and is the record's interval;
+     the scenario's held-out coverage (normalized and marginal) equals the trainer's.
 """
 import argparse
 import json
@@ -115,8 +117,17 @@ def main():
         worst = max(worst, max(abs(a - b) for a, b in zip(expected, r["predicted"])))
         interval, block = r["interval"], model["prediction_interval"]
         assert interval["nominal_coverage"] == block["nominal_coverage"]
-        assert interval["half_width"] == [block["half_width"][n] for n in model["output_features"]], r["id"]
-        assert interval["holdout_rmse"] == [model["holdout"]["rmse"][n] for n in model["output_features"]], r["id"]
+        names = model["output_features"]
+        assert interval["marginal_half_width"] == [block["half_width"][n] for n in names], r["id"]
+        if "normalized" in block:
+            # The engine evaluates quantile * (offset + |prediction|) at this record's prediction.
+            norm = block["normalized"]
+            assert interval["method"] == "normalized", r["id"]
+            for n, p, w in zip(names, r["predicted"], interval["half_width"]):
+                assert abs(w - norm["quantile"][n] * (norm["offset"][n] + abs(p))) < 1e-12, (r["id"], n)
+        else:
+            assert interval["method"] == "marginal" and interval["half_width"] == interval["marginal_half_width"]
+        assert interval["holdout_rmse"] == [model["holdout"]["rmse"][n] for n in names], r["id"]
         for p, lo, hi, w in zip(r["predicted"], interval["lower"], interval["upper"], interval["half_width"]):
             assert abs(hi - (p + w)) < 1e-12 and abs(lo - max(0.0, p - w)) < 1e-12
     assert worst < 1e-9, f"engine vs Python dense forward differs by {worst}"
@@ -132,12 +143,17 @@ def main():
         for key in ("rmse", "cosine"):
             assert abs(stats[key] - trainer[key]) < 1e-6, (name, key, stats[key], trainer[key])
         assert stats["n"] == trainer["n"]
-        expected_cov = next(a for a in report["architectures"] if a["exported"] == name)["interval"]["test"]
+        trained_interval = next(a for a in report["architectures"] if a["exported"] == name)["interval"]
+        normalized = trained_interval.get("normalized")
+        expected_cov = normalized["test"] if normalized else trained_interval["test"]
         for key in ("cells", "min_bin", "samples_all_bins"):
             assert abs(stats["interval_coverage"][key] - expected_cov[key]) < 1e-6, (name, key)  # report: 8 significant figures
+            assert abs(stats["marginal_interval_coverage"][key] - trained_interval["test"][key]) < 1e-6, (name, key)
     print(f"held-out split: {len(records)} records; engine == trainer test metrics; engine vs Python forward max |Δ| {worst:.2e}")
     print("interval coverage (held-out cells): " + ", ".join(
-        f"{name} {stats['interval_coverage']['cells']:.3f} at nominal {stats['interval_coverage']['nominal']}" for name, stats in summary.items()))
+        f"{name} {stats['interval_coverage']['method']} {stats['interval_coverage']['cells']:.3f} "
+        f"(marginal {stats['marginal_interval_coverage']['cells']:.3f}) at nominal {stats['interval_coverage']['nominal']}"
+        for name, stats in summary.items()))
 
     # 1 for the molecular rung: a single molecule's full input vector is reconstructed from the emit.
     emits, prov = run(binary, out / "single", ("molecule", "naphthalene"), ("studio_mode", True))

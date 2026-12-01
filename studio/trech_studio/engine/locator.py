@@ -187,3 +187,41 @@ def locate_engine(
         # The engine remains optional even if the build directory or temporary
         # probe files cannot be read/written.
         return EngineLocation(None, "missing", f"Could not discover a Studio engine: {exc}")
+
+
+@dataclass
+class JsEngines:
+    """What ``trech engines`` reports: the JavaScript engines a binary can run scenarios on.
+
+    ``available`` is empty when the probe failed (``error`` says why) or the binary predates the
+    command; Studio then offers no selector and runs keep the engine's own default."""
+    available: List[str]
+    default: Optional[str] = None
+    identity: Optional[dict] = None
+    error: str = ""
+
+    def describe(self, name: str) -> str:
+        return (self.identity or {}).get(name) or name
+
+
+def probe_js_engines(engine: EngineLocation, timeout: float = 3.0) -> JsEngines:
+    """Ask the engine which JavaScript engines it has (``trech engines``, schema trech_js_engines_v1)."""
+    if not engine.available:
+        return JsEngines([], error=engine.describe())
+    try:
+        result = subprocess.run([str(engine.path), "engines"], capture_output=True, text=True,
+                                timeout=timeout, check=False)
+        if result.returncode:
+            detail = (result.stderr.strip() or result.stdout.strip() or f"exit {result.returncode}").splitlines()[0]
+            return JsEngines([], error=f"engine has no JavaScript engine report ({detail[:200]})")
+        raw = json.loads(result.stdout)
+        if raw.get("schema") != "trech_js_engines_v1":
+            return JsEngines([], error=f"unknown engines report schema {raw.get('schema')!r}")
+        available = [name for name in raw.get("available") or [] if name in ("quickjs", "v8")]
+        identity = raw.get("identity") if isinstance(raw.get("identity"), dict) else {}
+        default = raw.get("default") if raw.get("default") in available else None
+        return JsEngines(available, default, identity, raw.get("default_error") or "")
+    except subprocess.TimeoutExpired:
+        return JsEngines([], error=f"engines probe timed out after {timeout:g} seconds")
+    except (OSError, ValueError, TypeError, AttributeError) as exc:
+        return JsEngines([], error=f"engines probe failed: {exc}")

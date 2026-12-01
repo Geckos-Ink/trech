@@ -92,6 +92,12 @@ def test_interval_is_engine_reported_and_validated():
         build_spectrum_workspace([_record(interval=dict(interval, nominal_coverage=1.0))])
     with pytest.raises(ValueError):
         build_spectrum_workspace([_record(interval=dict(interval, lower=[0.5, 0.4, 0.3, 0.1], upper=[0.4, 0.8, 0.7, 0.5]))])
+    # The engine's input-conditional (normalized) interval is named as such; an unknown method is refused.
+    normalized = build_spectrum_workspace([_record(interval=dict(interval, method="normalized"))]).records[0].interval
+    assert normalized.method == "normalized" and "scaled by the predicted intensity" in normalized.describe()
+    assert first.method == "marginal" and "scaled" not in first.describe()
+    with pytest.raises(ValueError):
+        build_spectrum_workspace([_record(interval=dict(interval, method="ensemble"))])
 
 
 def test_workspace_rejects_malformed_vectors():

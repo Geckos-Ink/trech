@@ -65,9 +65,15 @@ class SpectrumInterval:
     upper: Tuple[float, ...]
     nominal_coverage: float
     covered_fraction: Optional[float]
+    # "normalized": the engine's input-conditional width quantile * (offset + |prediction|);
+    # "marginal": a constant width per bin (models without a normalized block).
+    method: str = "marginal"
 
     def describe(self) -> str:
         covered = "" if self.covered_fraction is None else f"; measured inside {self.covered_fraction:.0%} of bins"
+        if self.method == "normalized":
+            return (f"{self.nominal_coverage:.0%} per-bin calibrated interval, width scaled by the predicted "
+                    f"intensity (normalized split-conformal CV residuals){covered}")
         return f"{self.nominal_coverage:.0%} per-bin calibrated interval (split-conformal CV residuals){covered}"
 
 
@@ -83,8 +89,12 @@ def _interval(payload: Dict[str, Any], length: int) -> Optional[SpectrumInterval
     if any(lo > hi for lo, hi in zip(lower, upper)):
         raise ValueError("spectrum_prediction interval has lower > upper")
     covered = payload.get("interval_covered_fraction")
+    method = raw.get("method", "marginal")
+    if method not in ("marginal", "normalized"):
+        raise ValueError(f"spectrum_prediction interval has unknown method {method!r}")
     return SpectrumInterval(lower=lower, upper=upper, nominal_coverage=float(coverage),
-                            covered_fraction=float(covered) if isinstance(covered, (int, float)) else None)
+                            covered_fraction=float(covered) if isinstance(covered, (int, float)) else None,
+                            method=method)
 
 
 @dataclass(frozen=True)

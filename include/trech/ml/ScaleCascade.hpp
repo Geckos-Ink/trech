@@ -62,6 +62,13 @@ struct NamedOutputAccuracy {
   bool hasIntervalHalfWidth = false;  // calibrated +/- half-width (see
   double intervalHalfWidth = 0.0;     // GenericSurrogate::OutputAccuracy)
   double intervalCoverage = 0.0;      // nominal marginal coverage
+  bool hasNormalizedInterval = false;  // quantile * (offset + |prediction|)
+  double intervalScaleOffset = 0.0;
+  double intervalScaleQuantile = 0.0;
+  // The normalized half-width at the value this stage actually predicted
+  // (set by the cascade where it knows the prediction; absent elsewhere).
+  bool hasPredictionHalfWidth = false;
+  double predictionHalfWidth = 0.0;
 };
 
 // Collect a model's per-output held-out metrics, sorted by output name so the

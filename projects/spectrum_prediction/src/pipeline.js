@@ -80,12 +80,32 @@ function predictionInterval(outputNames, inDist, test, outOfGroup, groupSource) 
     block.out_of_group = {source: groupSource, n: og.n, capped: og.capped, half_width: named(og.half_width),
       mean_width: U.meanWidth(og.half_width), width_ratio: U.meanWidth(og.half_width) / U.meanWidth(cal.half_width)};
   }
+  // Normalized (input-conditional) interval from the same residuals: half-width
+  // quantile_j * (offset_j + |prediction_j|). The engine reads offset/quantile and computes the
+  // width per prediction; `half_width` above stays the marginal (constant per bin) interval.
+  const norm = U.calibrateNormalized(inDist.truth, inDist.pred, INTERVAL_COVERAGE);
+  const widthAt = preds => (i, j) => norm.quantile[j] * (norm.offset[j] + Math.abs(preds[i][j]));
+  const testWidths = test.pred.map(p => U.normalizedHalfWidth(norm, p));
+  block.normalized = {method: 'normalized_split_conformal_cv_abs_residual', scale: norm.scale,
+    scale_formula: 'half_width = quantile * (offset + |prediction|); offset = mean |residual| of the bin',
+    calibration: {n: norm.n, capped: norm.capped}, offset: named(norm.offset), quantile: named(norm.quantile),
+    test_mean_width: testWidths.length ? testWidths.reduce((a, w) => a + U.meanWidth(w), 0) / testWidths.length : null,
+    achieved: {test: U.coverage(test.truth, test.pred, widthAt(test.pred))},
+    conditional: {strata: 'equal-count terciles of |prediction| over test cells',
+      marginal: U.conditionalCoverage(test.truth, test.pred, cal.half_width, 3),
+      normalized: U.conditionalCoverage(test.truth, test.pred, widthAt(test.pred), 3)}};
+  if (outOfGroup && outOfGroup.truth.length) {
+    block.normalized.achieved.out_of_group = Object.assign({source: groupSource},
+      U.coverage(outOfGroup.truth, outOfGroup.pred, widthAt(outOfGroup.pred)));
+  }
   return block;
 }
 function intervalSummary(block) {
   return {nominal_coverage: block.nominal_coverage, n_calibration: block.calibration.n, capped: block.calibration.capped,
     mean_width: block.mean_width, test: block.achieved.test, out_of_group: block.achieved.out_of_group || null,
-    out_of_group_width_ratio: block.out_of_group ? block.out_of_group.width_ratio : null};
+    out_of_group_width_ratio: block.out_of_group ? block.out_of_group.width_ratio : null,
+    normalized: block.normalized ? {test_mean_width: block.normalized.test_mean_width, test: block.normalized.achieved.test,
+      out_of_group: block.normalized.achieved.out_of_group || null, conditional: block.normalized.conditional} : null};
 }
 // R repetitions of k-fold CV, each with its own salted fold assignment. `per_fold` summarises
 // all R*k fold metrics; `pooled` scores each repetition's concatenated out-of-fold predictions
@@ -439,6 +459,22 @@ function markdown(report) {
         `${iv.out_of_group_width_ratio === null ? '—' : fmt(iv.out_of_group_width_ratio, 2) + '×'} |`);
     }
     lines.push('');
+    const normalized = intervals.filter(a => a.interval.normalized);
+    if (normalized.length) {
+      const strata = st => st.map(x => fmt(x.coverage)).join(' / ');
+      lines.push('### Normalized (input-conditional) intervals', '',
+        'Same calibration residuals, scored as |residual| / (offset + |prediction|) with offset the bin\'s mean absolute ' +
+        'residual; the half-width at a prediction is quantile × (offset + |prediction|), which the engine evaluates per ' +
+        'prediction. Strata are equal-count terciles of |prediction| over test cells (weak → strong).', '',
+        '| Export | Test mean width | Test coverage | Test all bins | Out-of-group coverage | Marginal strata coverage | Normalized strata coverage |',
+        '| --- | --- | --- | --- | --- | --- | --- |');
+      for (const a of normalized) {
+        const n = a.interval.normalized;
+        lines.push(`| ${a.exported} | ${fmt(n.test_mean_width)} | ${fmt(n.test.cells)} | ${fmt(n.test.samples_all_bins)} | ` +
+          `${n.out_of_group ? fmt(n.out_of_group.cells) : '—'} | ${strata(n.conditional.marginal)} | ${strata(n.conditional.normalized)} |`);
+      }
+      lines.push('');
+    }
   }
   const KINDS = {cascade: 'Atomic → molecular cascade ablation', geant4_atomic: 'Geant4 atomic-input ablation',
     cascade_geant4: 'Cascade source ablation (Geant4-fed vs PubChem-fed atomic model)',

@@ -69,6 +69,12 @@ Spectra dock is its optional UI extension mode. Contract and current numbers:
   `hook_predict_count` is 0. `TRECH_PARAMETER` may be resolved only once: the UI descriptor reads
   `TRECH_SPECTRUM_DATA.studioMode` instead of re-declaring `studio_mode`. `--param` values are
   JSON (`selection="test_split"`).
+- **Intervals:** exports carry `prediction_interval` with a marginal `half_width` per bin and,
+  since 2026-12-01, a `normalized{scale:"offset_plus_abs_prediction", offset, quantile}` block
+  calibrated on the same out-of-fold residuals (`lib/uncertainty.js` `calibrateNormalized`). The
+  engine evaluates `quantile·(offset+|prediction|)` per prediction
+  (`interval_half_width_at_prediction`); the scenario's `interval` uses it (`method:"normalized"`)
+  and keeps `marginal_half_width`. The scenario computes no width itself.
 - **Studio mode** = `studio_mode=true` → `hooks.inputs.schema = trech_spectrum_inputs_v1` +
   `TRECH_STUDIO.extensions = ["spectrum_prediction"]` + the `spectrum_model_report` emit.
 

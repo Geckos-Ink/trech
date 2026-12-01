@@ -29,6 +29,7 @@ enum class CliCommand {
   Lab,
   Arch,
   Budget,
+  Engines,
 };
 
 // onInit tallies one batch reports (patch/emit/predict counts and unapplied override paths).

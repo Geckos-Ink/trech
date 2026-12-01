@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from PySide6.QtCore import Signal
-from PySide6.QtWidgets import QCheckBox, QDoubleSpinBox, QFormLayout, QLabel, QSpinBox, QWidget
+from PySide6.QtWidgets import QCheckBox, QComboBox, QDoubleSpinBox, QFormLayout, QLabel, QSpinBox, QWidget
 
 from ..render.adaptive import RenderBudget, suggested_memory_mib
 
@@ -41,6 +41,15 @@ class AdaptiveControls(QWidget):
             "percentage of the mean (at least 30 events; the event count stays the limit). Serial "
             "run; strict runs still replay byte for byte. Statistical precision of the Geant4 "
             "tally only, not the accuracy of any model.")
+        # The JavaScript engine a scenario's script and hooks run on (`--js-engine`). Filled from
+        # the engine's own `trech engines` report; the first entry passes nothing, so the run uses
+        # the engine's default ($TRECH_JS_ENGINE, else the build default).
+        self.js_engine = QComboBox(self)
+        self.js_engine.setToolTip(
+            "JavaScript engine for the scenario's script and hooks (runs and the live lab). V8 is "
+            "listed only when the engine binary was built with it. Physics and strict-mode bytes "
+            "do not depend on the choice; heavy hooks finish sooner on V8.")
+        self.set_js_engines(None)
         self.auto = QCheckBox("Adapt rendering to frame cost", self)
         self.auto.setChecked(True)
         self.detail = QDoubleSpinBox(self)
@@ -73,6 +82,7 @@ class AdaptiveControls(QWidget):
         form.addRow("Refinement factor", self.refinement)
         form.addRow("Simulation time", self.seconds)
         form.addRow("Statistical precision", self.target)
+        form.addRow("JavaScript engine", self.js_engine)
         form.addRow("Preview", self.auto)
         form.addRow("Surface / mesh detail", self.detail)
         form.addRow("Parcel merge radius", self.merge_radius)
@@ -112,6 +122,30 @@ class AdaptiveControls(QWidget):
         if self.target.isEnabled() and self.target.value() > 0:
             args += ["--precision-target", f"{self.target.value() / 100.0:g}"]
         return args
+
+    def set_js_engines(self, engines) -> None:
+        """Offer the engines a ``trech engines`` report lists (``engine.locator.JsEngines``).
+
+        With no report, or one listing a single engine, the selector stays on the default and is
+        disabled; its tooltip says why."""
+        previous = self.js_engine.currentData()
+        self.js_engine.clear()
+        available = list(getattr(engines, "available", None) or [])
+        default = getattr(engines, "default", None)
+        label = f"Engine default ({engines.describe(default)})" if default else "Engine default"
+        self.js_engine.addItem(label, None)
+        for name in available:
+            self.js_engine.addItem(engines.describe(name), name)
+        index = self.js_engine.findData(previous) if previous else 0
+        self.js_engine.setCurrentIndex(max(index, 0))
+        self.js_engine.setEnabled(len(available) > 1)
+        if engines is not None and getattr(engines, "error", ""):
+            self.js_engine.setStatusTip(engines.error)
+
+    def js_engine_args(self) -> list[str]:
+        """``--js-engine`` arguments for a run or live lab (none for the engine default)."""
+        name = self.js_engine.currentData()
+        return ["--js-engine", name] if self.js_engine.isEnabled() and name else []
 
     def render_budget(self) -> RenderBudget:
         return RenderBudget(self.auto.isChecked(), self.fps.value(), self.detail.value(), self.memory.value(),

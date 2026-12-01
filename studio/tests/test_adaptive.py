@@ -80,6 +80,32 @@ def test_controls_enable_only_supported_simulation_axes():
     panel.close()
 
 
+def test_js_engine_selector_follows_the_engine_report():
+    from PySide6.QtWidgets import QApplication
+    from trech_studio.engine.locator import JsEngines
+    from trech_studio.ui.adaptive_controls import AdaptiveControls
+    app = QApplication.instance() or QApplication([])
+    panel = AdaptiveControls()
+    # No report (engine missing or too old): the selector is off and passes nothing.
+    assert not panel.js_engine.isEnabled() and panel.js_engine_args() == []
+    # A QuickJS-only binary: nothing to choose.
+    panel.set_js_engines(JsEngines(["quickjs"], "quickjs", {"quickjs": "quickjs 2026-06-04"}))
+    assert not panel.js_engine.isEnabled() and panel.js_engine_args() == []
+    # A V8 build: the default passes nothing, an explicit choice passes --js-engine.
+    both = JsEngines(["quickjs", "v8"], "quickjs", {"quickjs": "quickjs 2026-06-04", "v8": "v8 15.9.128.11"})
+    panel.set_js_engines(both)
+    assert panel.js_engine.isEnabled() and panel.js_engine.count() == 3
+    assert panel.js_engine.itemText(0) == "Engine default (quickjs 2026-06-04)" and panel.js_engine_args() == []
+    panel.js_engine.setCurrentIndex(panel.js_engine.findData("v8"))
+    assert panel.js_engine_args() == ["--js-engine", "v8"]
+    # A refreshed report keeps the choice; the precision arguments stay separate.
+    panel.set_js_engines(both)
+    assert panel.js_engine_args() == ["--js-engine", "v8"] and "--js-engine" not in panel.command_args()
+    panel.js_engine.setCurrentIndex(panel.js_engine.findData("quickjs"))
+    assert panel.js_engine_args() == ["--js-engine", "quickjs"]
+    panel.close()
+
+
 def test_budgeted_output_reports_completed_counts_and_limit_badges(tmp_path):
     import json
     from trech_studio.engine.outputs import load_run_result

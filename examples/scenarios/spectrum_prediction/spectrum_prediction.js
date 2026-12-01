@@ -114,16 +114,26 @@ function vectorFrom(result, names) {
 // Calibrated per-bin interval as the ENGINE reports it (stage outputAccuracy, read from the
 // model's prediction_interval block) next to the measured holdout rmse. Lower bounds clip at
 // the targets' physical floor of 0. Null when inference is off or the model carries none.
+// When the model carries a normalized interval, the engine evaluates its width at this
+// prediction (interval_half_width_at_prediction = quantile * (offset + |prediction|)) and that
+// input-conditional width is the interval; the constant marginal width stays beside it.
 function intervalFrom(result, names, predicted) {
   const trace = result && result.__cascade && result.__cascade.trace && result.__cascade.trace[0];
   const acc = trace && trace.outputAccuracy;
   if (!predicted || !acc) return null;
-  const half = names.map(n => acc[n] ? acc[n].interval_half_width : undefined);
-  if (!half.every(Number.isFinite)) return null;
+  const marginal = names.map(n => acc[n] ? acc[n].interval_half_width : undefined);
+  const conditional = names.map(n => acc[n] ? acc[n].interval_half_width_at_prediction : undefined);
+  const normalized = conditional.every(Number.isFinite);
+  if (!normalized && !marginal.every(Number.isFinite)) return null;
+  const half = normalized ? conditional : marginal;
   const b = SP.uncertainty.bounds(predicted, half, 0);
   return {lower: b.lower, upper: b.upper, half_width: half, nominal_coverage: acc[names[0]].interval_coverage,
+    method: normalized ? "normalized" : "marginal",
+    marginal_half_width: marginal.every(Number.isFinite) ? marginal : null,
     holdout_rmse: names.map(n => Number.isFinite(acc[n].rmse) ? acc[n].rmse : null),
-    marginal: "per bin", source: "engine outputAccuracy from the model prediction_interval (split-conformal CV residuals)"};
+    marginal: "per bin", source: normalized
+      ? "engine outputAccuracy from the model prediction_interval.normalized (split-conformal CV residuals scaled by offset + |prediction|)"
+      : "engine outputAccuracy from the model prediction_interval (split-conformal CV residuals)"};
 }
 function intervalCoverage(measured, predicted, interval) {
   return interval ? SP.uncertainty.coverage([measured], [predicted], interval.half_width).cells : null;
@@ -243,11 +253,16 @@ globalThis.TRECH_HOOKS = {
       const m = SP.validate.metrics(scored[kind].map(r => r.measured), scored[kind].map(r => r.predicted), GRIDS[kind]);
       const withInterval = scored[kind].filter(r => r.interval);
       const cov = withInterval.length ? SP.uncertainty.coverage(withInterval.map(r => r.measured), withInterval.map(r => r.predicted),
-        withInterval[0].interval.half_width) : null;
+        (i, j) => withInterval[i].interval.half_width[j]) : null;
+      const withMarginal = withInterval.filter(r => r.interval.marginal_half_width);
+      const marginalCov = withMarginal.length ? SP.uncertainty.coverage(withMarginal.map(r => r.measured), withMarginal.map(r => r.predicted),
+        (i, j) => withMarginal[i].interval.marginal_half_width[j]) : null;
       summary.models[kind === "atom" ? "spectrum_atomic" : "spectrum_molecular"] = {n: m.n, rmse: m.rmse, cosine: m.cosine,
         peak_error_nm: m.peak_error_nm, r2: m.r2,
         interval_coverage: cov ? {nominal: withInterval[0].interval.nominal_coverage, cells: cov.cells, min_bin: cov.min_bin,
-          samples_all_bins: cov.samples_all_bins, n: cov.n} : null, splits: scored[kind].reduce((o, r) => ((o[r.split] = (o[r.split] || 0) + 1), o), {})};
+          samples_all_bins: cov.samples_all_bins, n: cov.n, method: withInterval[0].interval.method} : null,
+        marginal_interval_coverage: marginalCov ? {cells: marginalCov.cells, min_bin: marginalCov.min_bin,
+          samples_all_bins: marginalCov.samples_all_bins, n: marginalCov.n} : null, splits: scored[kind].reduce((o, r) => ((o[r.split] = (o[r.split] || 0) + 1), o), {})};
     }
     ctx.emit("spectrum_summary", summary);
     if (studioMode) {

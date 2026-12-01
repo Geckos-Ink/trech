@@ -5310,6 +5310,152 @@
    },
    "mean_width": 1.28653529963,
    "width_ratio": 1.16774242099
+  },
+  "normalized": {
+   "method": "normalized_split_conformal_cv_abs_residual",
+   "scale": "offset_plus_abs_prediction",
+   "scale_formula": "half_width = quantile * (offset + |prediction|); offset = mean |residual| of the bin",
+   "calibration": {
+    "n": 47,
+    "capped": false
+   },
+   "offset": {
+    "atomic_line_b00": 0.281658348014,
+    "atomic_line_b01": 0.320304408739,
+    "atomic_line_b02": 0.296170534799,
+    "atomic_line_b03": 0.269046145329,
+    "atomic_line_b04": 0.290325061178,
+    "atomic_line_b05": 0.256003193467,
+    "atomic_line_b06": 0.237200324942,
+    "atomic_line_b07": 0.229641135422,
+    "atomic_line_b08": 0.253767317518,
+    "atomic_line_b09": 0.236178224729,
+    "atomic_line_b10": 0.276704926034,
+    "atomic_line_b11": 0.319544451109,
+    "atomic_line_b12": 0.291470276266,
+    "atomic_line_b13": 0.281132414652,
+    "atomic_line_b14": 0.256641471244,
+    "atomic_line_b15": 0.217371824243,
+    "atomic_line_b16": 0.242152624877,
+    "atomic_line_b17": 0.246926422814,
+    "atomic_line_b18": 0.245123331557,
+    "atomic_line_b19": 0.242552582798,
+    "atomic_line_b20": 0.244507257431,
+    "atomic_line_b21": 0.218104563471,
+    "atomic_line_b22": 0.205523737054,
+    "atomic_line_b23": 0.238590712716,
+    "atomic_line_b24": 0.238133076175,
+    "atomic_line_b25": 0.205975322964,
+    "atomic_line_b26": 0.176369790841,
+    "atomic_line_b27": 0.221375253572,
+    "atomic_line_b28": 0.20859293444,
+    "atomic_line_b29": 0.194235035387,
+    "atomic_line_b30": 0.211216449182,
+    "atomic_line_b31": 0.165892660484,
+    "atomic_line_b32": 0.195066080728,
+    "atomic_line_b33": 0.161416734192,
+    "atomic_line_b34": 0.194434256853,
+    "atomic_line_b35": 0.17233081061,
+    "atomic_line_b36": 0.153038923334,
+    "atomic_line_b37": 0.201079884834,
+    "atomic_line_b38": 0.159098841056,
+    "atomic_line_b39": 0.155271494849
+   },
+   "quantile": {
+    "atomic_line_b00": 0.894278856386,
+    "atomic_line_b01": 1.07786122059,
+    "atomic_line_b02": 1.06745078457,
+    "atomic_line_b03": 1.13975190658,
+    "atomic_line_b04": 1.42144480546,
+    "atomic_line_b05": 0.812309740394,
+    "atomic_line_b06": 1.20174879985,
+    "atomic_line_b07": 0.946445922416,
+    "atomic_line_b08": 1.02547545452,
+    "atomic_line_b09": 0.797543467419,
+    "atomic_line_b10": 1.46635011512,
+    "atomic_line_b11": 1.59504960273,
+    "atomic_line_b12": 1.22217384335,
+    "atomic_line_b13": 1.29190059957,
+    "atomic_line_b14": 1.33192543971,
+    "atomic_line_b15": 1.2744886142,
+    "atomic_line_b16": 0.848472287296,
+    "atomic_line_b17": 1.38822494977,
+    "atomic_line_b18": 1.43642799058,
+    "atomic_line_b19": 1.29032189918,
+    "atomic_line_b20": 1.15273100538,
+    "atomic_line_b21": 1.08782839801,
+    "atomic_line_b22": 0.920834047386,
+    "atomic_line_b23": 1.00049930349,
+    "atomic_line_b24": 1.25617906882,
+    "atomic_line_b25": 0.976843361732,
+    "atomic_line_b26": 0.740497098251,
+    "atomic_line_b27": 1.33544763562,
+    "atomic_line_b28": 1.2049756321,
+    "atomic_line_b29": 0.847606221365,
+    "atomic_line_b30": 1.24096979878,
+    "atomic_line_b31": 0.696989328954,
+    "atomic_line_b32": 0.821238102682,
+    "atomic_line_b33": 0.820438049992,
+    "atomic_line_b34": 0.750311410618,
+    "atomic_line_b35": 0.822466481826,
+    "atomic_line_b36": 0.890081196171,
+    "atomic_line_b37": 1.2039827913,
+    "atomic_line_b38": 0.943900281803,
+    "atomic_line_b39": 0.80106327461
+   },
+   "test_mean_width": 1.02128177281,
+   "achieved": {
+    "test": {
+     "n": 6,
+     "cells": 0.908333333333,
+     "min_bin": 0.666666666667,
+     "samples_all_bins": 0.166666666667
+    },
+    "out_of_group": {
+     "source": "leave-one-chemical-group-out CV on the training split",
+     "n": 47,
+     "cells": 0.861170212766,
+     "min_bin": 0.702127659574,
+     "samples_all_bins": 0.127659574468
+    }
+   },
+   "conditional": {
+    "strata": "equal-count terciles of |prediction| over test cells",
+    "marginal": [
+     {
+      "upper_abs_prediction": 0.0769658006465,
+      "n": 80,
+      "coverage": 0.9
+     },
+     {
+      "upper_abs_prediction": 0.305217519658,
+      "n": 80,
+      "coverage": 0.925
+     },
+     {
+      "upper_abs_prediction": 0.913670228848,
+      "n": 80,
+      "coverage": 0.8
+     }
+    ],
+    "normalized": [
+     {
+      "upper_abs_prediction": 0.0769658006465,
+      "n": 80,
+      "coverage": 0.8875
+     },
+     {
+      "upper_abs_prediction": 0.305217519658,
+      "n": 80,
+      "coverage": 0.9
+     },
+     {
+      "upper_abs_prediction": 0.913670228848,
+      "n": 80,
+      "coverage": 0.9375
+     }
+    ]
+   }
   }
  }
 }
