@@ -12,6 +12,12 @@ failure closed, and `trech_validation.trace_ref` checks it like a `run_end` one.
 Runs that already write provenance keep their records and get no `run_failed`: a clean run, a
 geometry refusal (`geometry_refused`) and a hook that throws mid-run (`run_start`/`run_end`).
 
+`trech lab` writes the same record (2026-12-01) when a session stops before any batch wrote
+provenance: its scenario failed to evaluate, parse or run `onInit`, a `--config` file did not
+parse, or Geant4 refused the first batch. A lab record adds `failure.command` "lab" and the failed
+generation's `lab_script` identity (entry, `sources_sha256`, per-source SHA-256); a lab started
+from `--config` identifies that file as `failure.config_file`.
+
 Usage: test_run_failure_provenance.py <path to trech>
 """
 
@@ -76,16 +82,40 @@ CASES = {
 }
 
 
+# Lab sessions (command file: two batches, then quit). name -> (script or config text, stage or
+# None, phases, traced, started from --config).
+LAB_COMMANDS = '{"action":"simulate","events":2}\n{"action":"simulate","events":2}\n{"action":"quit"}\n'
+LAB_CASES = {
+    "lab_evaluate": (scenario(prefix='throw new Error("boom at evaluate");\n'), "evaluate", ["run_failed"], True, False),
+    "lab_config": (scenario(with_(run={"nEvents": 2.5})), "config", ["run_failed"], False, False),
+    "lab_on_init": (scenario(with_(hooks={"registered": ["onInit"]}), {"onInit": 'throw new Error("init failed");'}),
+                    "on_init", ["run_failed"], True, False),
+    "lab_geant4": (scenario(with_(beam={"particle": "no_such_particle"})), "geant4", ["run_failed"], True, False),
+    "lab_config_file": ('{"run": {"nEvents": 2.5}}', "config", ["run_failed"], False, True),
+}
+
+
 def read(path: Path) -> list[dict]:
     return [json.loads(line) for line in path.read_text().splitlines() if line.strip()] if path.exists() else []
 
 
 def check(trech: str, work: Path, name: str) -> list[str]:
-    script_text, stage, phases, traced = CASES[name]
-    script = work / f"{name}.js"
+    lab = name in LAB_CASES
+    if lab:
+        script_text, stage, phases, traced, from_config = LAB_CASES[name]
+    else:
+        (script_text, stage, phases, traced), from_config = CASES[name], False
+    script = work / (f"{name}.json" if from_config else f"{name}.js")
     script.write_text(script_text)
     out = work / f"out_{name}"
-    command = [trech, "run", str(script), "--output", str(out)] + (["--trace", "summary"] if traced else [])
+    if lab:
+        commands = work / f"{name}.commands.jsonl"
+        commands.write_text(LAB_COMMANDS)
+        source = ["--config", str(script)] if from_config else [str(script)]
+        command = [trech, "lab", *source, "--commands", str(commands), "--output", str(out)]
+    else:
+        command = [trech, "run", str(script), "--output", str(out)]
+    command += ["--trace", "summary"] if traced else []
     proc = subprocess.run(command, capture_output=True, text=True, timeout=300)
     problems = []
     expected_exit = 0 if name == "clean" else 1
@@ -101,10 +131,23 @@ def check(trech: str, work: Path, name: str) -> list[str]:
     failure = record.get("failure") or {}
     if failure.get("schema") != "trech_run_failure_v1" or failure.get("stage") != stage:
         problems.append(f"failure block {failure}")
-    if "TRECH error: " + failure.get("error", "\0") not in proc.stderr:
+    printed = ("lab error: " if lab and stage == "geant4" else "TRECH error: ") + failure.get("error", "\0")
+    if printed not in proc.stderr:
         problems.append("the recorded error is not the one printed")
     data = script.read_bytes()
-    identity = failure.get("script") or {}
+    identity = failure.get("config_file" if from_config else "script") or {}
+    if lab:
+        if failure.get("command") != "lab":
+            problems.append(f"lab failure command {failure.get('command')!r}")
+        lab_script = record.get("lab_script")
+        if from_config:
+            if lab_script is not None or "script" in failure:
+                problems.append("a --config lab recorded a script identity")
+        elif not lab_script or [s.get("sha256") for s in lab_script.get("sources", [])][:1] != [
+                hashlib.sha256(data).hexdigest()] or not lab_script.get("sources_sha256"):
+            problems.append(f"lab_script identity {lab_script}")
+    elif "command" in failure or "lab_script" in record:
+        problems.append("a run failure carries lab fields")
     if (identity.get("sha256"), identity.get("fnv1a64"), identity.get("size_bytes")) != (
             hashlib.sha256(data).hexdigest(), fnv1a64(data), len(data)):
         problems.append(f"script identity {identity}")
@@ -143,7 +186,7 @@ def main() -> int:
     failed = 0
     with tempfile.TemporaryDirectory(prefix="trech_run_failure_") as tmp:
         work = Path(tmp)
-        for name in CASES:
+        for name in [*CASES, *LAB_CASES]:
             problems = check(trech, work, name)
             print(("FAIL " if problems else "PASS ") + name)
             for problem in problems:
@@ -161,7 +204,8 @@ def main() -> int:
         ok = phases == ["run_start", "run_end", "run_failed"]
         print(("PASS" if ok else "FAIL") + f" reused directory {phases}")
         failed += not ok
-    print(f"{len(CASES) + 1 - failed}/{len(CASES) + 1} run-failure provenance checks passed")
+    total = len(CASES) + len(LAB_CASES) + 1
+    print(f"{total - failed}/{total} run-failure provenance checks passed")
     return 1 if failed else 0
 
 

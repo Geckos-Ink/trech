@@ -311,6 +311,7 @@ function initMembrane(rng) {
   }
   const membrane = {
     n, dirs: mesh.dirs, faces: mesh.faces, neighbors: mesh.neighbors,
+    meshId: TRECH_MESH_CREATE({ vertices: n, faces: mesh.faces, directions: mesh.dirs }),
     lookup: buildDirectionLookup(mesh.dirs), rho,
     volume0: 0, area0: 0, volume: 0, area: 0, meanRadius: SCENARIO.cellRadius,
     clampHits: 0
@@ -324,43 +325,14 @@ function initMembrane(rng) {
 }
 
 // Enclosed volume and area (R0 units) of the radial mesh, optionally with
-// their per-vertex radial derivatives dV/drho_i and dA/drho_i.
+// their per-vertex radial derivatives dV/drho_i and dA/drho_i. The geometry is
+// the engine's closed triangle-mesh method (TRECH_MESH_GEOMETRY, C++
+// TriangleMesh): the mesh topology and vertex directions were registered once
+// in initMembrane, and each call passes only the radii. It reproduces the
+// former JavaScript face loop bit for bit (same order, no contraction,
+// deterministic hypot) at a fraction of its cost.
 function membraneGeometry(membrane, dV, dA) {
-  const dirs = membrane.dirs, rho = membrane.rho;
-  let volume = 0.0, area = 0.0;
-  if (dV) dV.fill(0.0);
-  if (dA) dA.fill(0.0);
-  for (const f of membrane.faces) {
-    const ia = f[0], ib = f[1], ic = f[2];
-    const a = [dirs[ia][0] * rho[ia], dirs[ia][1] * rho[ia], dirs[ia][2] * rho[ia]];
-    const b = [dirs[ib][0] * rho[ib], dirs[ib][1] * rho[ib], dirs[ib][2] * rho[ib]];
-    const c = [dirs[ic][0] * rho[ic], dirs[ic][1] * rho[ic], dirs[ic][2] * rho[ic]];
-    const cross = (u, v) => [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2],
-                             u[0] * v[1] - u[1] * v[0]];
-    const bc = cross(b, c), ca = cross(c, a), ab = cross(a, b);
-    volume += (a[0] * bc[0] + a[1] * bc[1] + a[2] * bc[2]) / 6.0;
-    const e1 = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
-    const e2 = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
-    const nrm = cross(e1, e2);
-    const nlen = Math.hypot(nrm[0], nrm[1], nrm[2]);
-    area += 0.5 * nlen;
-    if (dV) {
-      // dV/dp_a = (b x c)/6 (cyclic); radial derivative = u_a . dV/dp_a
-      dV[ia] += (dirs[ia][0] * bc[0] + dirs[ia][1] * bc[1] + dirs[ia][2] * bc[2]) / 6.0;
-      dV[ib] += (dirs[ib][0] * ca[0] + dirs[ib][1] * ca[1] + dirs[ib][2] * ca[2]) / 6.0;
-      dV[ic] += (dirs[ic][0] * ab[0] + dirs[ic][1] * ab[1] + dirs[ic][2] * ab[2]) / 6.0;
-    }
-    if (dA && nlen > 1e-12) {
-      // dA/dp_a = 1/2 (b - c) x n_hat (cyclic)
-      const nh = [nrm[0] / nlen, nrm[1] / nlen, nrm[2] / nlen];
-      const grads = [[ia, b, c], [ib, c, a], [ic, a, b]];
-      for (const [i, p, q] of grads) {
-        const g = cross([p[0] - q[0], p[1] - q[1], p[2] - q[2]], nh);
-        dA[i] += 0.5 * (dirs[i][0] * g[0] + dirs[i][1] * g[1] + dirs[i][2] * g[2]);
-      }
-    }
-  }
-  return { volume, area };
+  return TRECH_MESH_GEOMETRY(membrane.meshId, membrane.rho, dV, dA);
 }
 
 function integrateMembrane(membrane, pressureInside, pressureOutside) {

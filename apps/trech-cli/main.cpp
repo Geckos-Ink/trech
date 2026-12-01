@@ -81,8 +81,12 @@ nlohmann::json scriptIdentity(const std::string& path) {
           {"size_bytes", bytes.size()}};
 }
 
+// `js` is the runtime whose models loaded (null when none survived, as in a lab whose
+// evaluation failed). `labScript` is the failed lab generation's identity; a lab record also
+// names its command, and a lab started from `--config` identifies that file, not a script.
 void writeRunFailure(const RunFailureContext& context, const trech::RunOptions& options,
-                     const trech::JsRuntime& js, const std::string& error) {
+                     const trech::JsRuntime* js, const std::string& error,
+                     const nlohmann::json* labScript = nullptr) {
   if (trech::provenanceRecordsWritten() > 0) return;  // run_start/run_end/refusal already speak
   trech::ProvenanceRecord record;
   record.phase = "run_failed";
@@ -107,16 +111,26 @@ void writeRunFailure(const RunFailureContext& context, const trech::RunOptions& 
     record.predictiveMode = record.determinismMode == "predictive";
     record.hooksRegistered = cfg.hooks.registered;
     record.hookOnInitCount = options.hookInitDispatched ? 1 : 0;
-    record.modelsLoaded = js.loadedModelNames();
-    record.modelArtifactsJson = js.modelArtifactsJson();
+    if (js) {
+      record.modelsLoaded = js->loadedModelNames();
+      record.modelArtifactsJson = js->modelArtifactsJson();
+    }
     record.configUnknownKeys = cfg.unknownKeys;
   }
   nlohmann::json failure = {{"schema", "trech_run_failure_v1"},
                             {"stage", context.stage},
                             {"error", error},
-                            {"script", scriptIdentity(options.experimentPath)},
                             {"config_evaluated", !context.configJson.empty()},
                             {"config_parsed", context.config.has_value()}};
+  if (options.command == trech::CliCommand::Lab) {
+    failure["command"] = "lab";
+    if (labScript && !labScript->empty()) record.labScriptJson = labScript->dump();
+  }
+  if (options.command == trech::CliCommand::Lab && options.experimentPath.empty()) {
+    failure["config_file"] = scriptIdentity(options.configPath);
+  } else {
+    failure["script"] = scriptIdentity(options.experimentPath);
+  }
   record.failureJson = failure.dump();
   trech::trace::record(trech::trace::Level::Info, "run", "error",
                        {{"what", error}, {"stage", context.stage}});
@@ -157,33 +171,88 @@ int runLabSession(const trech::RunOptions& options, int argc, char** argv) {
   // Scenario-backed lab: the scenario's hooks drive every batch, and `reload` / `params`
   // re-evaluate it between batches on the same Geant4 kernel.
   std::unique_ptr<trech::LabScriptHost> script;
-  if (!options.experimentPath.empty()) {
-    script = std::make_unique<trech::LabScriptHost>(
-        options.experimentPath, options.scriptParameterOverrides, options.strictConfig);
-    auto candidate = script->prepare();
-    warnIgnoredInitPaths(candidate.init);
-    cfg = candidate.config;
-    script->commit(std::move(candidate));
-    warnUnknownConfigKeys(cfg, options);
-  } else if (!options.configPath.empty()) {
-    cfg = trech::configFromJsonString(readFileContents(options.configPath));
-    warnUnknownConfigKeys(cfg, options);
+  // A lab that stops before its first batch writes provenance (`run_failed`) the way
+  // `trech run` does: the stage it reached, the config once known and the failed generation's
+  // `lab_script` identity. Then the error propagates as before.
+  RunFailureContext failure;
+  nlohmann::json failedScript;
+  auto writeLabFailure = [&](const std::exception& error) {
+    writeRunFailure(failure, options, script ? script->runtime() : nullptr, error.what(),
+                    failedScript.is_null() ? nullptr : &failedScript);  // also traces the error
+  };
+  auto failSetup = [&](const std::exception& error) {
+    if (trech::provenanceRecordsWritten() == 0) {
+      writeLabFailure(error);
+    } else {
+      trech::trace::record(trech::trace::Level::Info, "run", "error", {{"what", error.what()}});
+    }
+    std::cerr << "TRECH error: " << error.what() << "\n";
+    return 1;
+  };
+  try {
+    if (!options.experimentPath.empty()) {
+      script = std::make_unique<trech::LabScriptHost>(
+          options.experimentPath, options.scriptParameterOverrides, options.strictConfig);
+      std::optional<trech::LabScriptCandidate> candidate;
+      try {
+        candidate.emplace(script->prepare());
+      } catch (...) {
+        const auto& attempt = script->lastAttempt();
+        failure.stage = attempt.stage;
+        failure.configJson = attempt.configJson;
+        failure.config = attempt.config;
+        failedScript = attempt.identity;
+        script.reset();  // the stable runtime never received this generation: no models loaded
+        throw;
+      }
+      warnIgnoredInitPaths(candidate->init);
+      cfg = candidate->config;
+      failure.stage = "prepare";
+      failure.configJson = trech::configToJsonString(cfg);
+      failure.config = cfg;
+      script->commit(std::move(*candidate));
+      failedScript = script->identity();
+      warnUnknownConfigKeys(cfg, options);
+    } else if (!options.configPath.empty()) {
+      failure.stage = "config";
+      failure.configJson = readFileContents(options.configPath);
+      cfg = trech::configFromJsonString(failure.configJson);
+      failure.stage = "prepare";
+      failure.config = cfg;
+      warnUnknownConfigKeys(cfg, options);
+    }
+    cfg.lab.enable = true;
+    if (cfg.lab.mode.empty() || cfg.lab.mode == "scenario") {
+      cfg.lab.mode = "realtime";
+    }
+    trech::applyRunOverrides(cfg, options);
+    failure.config = cfg;
+  } catch (const std::exception& error) {
+    return failSetup(error);
   }
-  cfg.lab.enable = true;
-  if (cfg.lab.mode.empty() || cfg.lab.mode == "scenario") {
-    cfg.lab.mode = "realtime";
-  }
-  trech::applyRunOverrides(cfg, options);
 
   traceRunStart("lab", cfg, options);
-  trech::LabSession session(cfg, options.strictConfig, script != nullptr);
+  failure.stage = "geant4";
+  std::optional<trech::LabSession> sessionStorage;
+#ifdef TRECH_HAS_GEANT4
+  std::optional<trech::GeantLabRunner> geantRunnerStorage;
+#endif
+  try {
+    sessionStorage.emplace(cfg, options.strictConfig, script != nullptr);
+#ifdef TRECH_HAS_GEANT4
+    trech::RunOptions labRunOptions = options;
+    // A stable address: reloads swap a re-evaluated runtime into it between batches.
+    labRunOptions.hookRuntime = script ? script->runtime() : nullptr;
+    labRunOptions.experimentPath.clear();
+    geantRunnerStorage.emplace(std::move(labRunOptions), argc, argv);
+#endif
+  } catch (const std::exception& error) {
+    return failSetup(error);
+  }
+  trech::LabSession& session = *sessionStorage;
   if (script) session.setScriptStatus(script->status());
 #ifdef TRECH_HAS_GEANT4
-  trech::RunOptions labRunOptions = options;
-  // A stable address: reloads swap a re-evaluated runtime into it between batches.
-  labRunOptions.hookRuntime = script ? script->runtime() : nullptr;
-  labRunOptions.experimentPath.clear();
-  trech::GeantLabRunner geantRunner(std::move(labRunOptions), argc, argv);
+  trech::GeantLabRunner& geantRunner = *geantRunnerStorage;
 #endif
   std::ifstream commandFile;
   std::istream* input = &std::cin;
@@ -300,7 +369,16 @@ int runLabSession(const trech::RunOptions& options, int argc, char** argv) {
         // A refused geometry (geometry.refuseOn) or a restart-required patch
         // fails this batch only: an interactive session (Studio) stays up and
         // later batches on a refused kernel are refused again; a command file
-        // stops with exit 1 as before.
+        // stops with exit 1 as before. A batch that fails before the session wrote
+        // any provenance (Geant4 refused the setup of the first batch) writes
+        // `run_failed`; once a batch wrote records, they identify the session and a
+        // later failure adds none, as in `trech run`.
+        if (trech::provenanceRecordsWritten() == 0) {
+          failure.config = session.config();
+          failure.configJson = trech::configToJsonString(session.config());
+          if (script) failedScript = script->identity();
+          writeLabFailure(error);
+        }
         std::cerr << "lab error: " << error.what() << "\n";
         if (!interactive) {
           return 1;
@@ -461,7 +539,7 @@ int main(int argc, char** argv) {
 #endif
     } catch (const std::exception& ex) {
       if (options.command != trech::CliCommand::Run || trech::provenanceRecordsWritten() > 0) throw;
-      writeRunFailure(failure, options, js, ex.what());  // also writes the trace error record
+      writeRunFailure(failure, options, &js, ex.what());  // also writes the trace error record
       std::cerr << "TRECH error: " << ex.what() << "\n";
       return 1;
     }

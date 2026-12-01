@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -20,6 +21,17 @@ struct LabScriptCandidate {
   TrechConfig config;            // the scenario config after onInit
   HookInitTallies init;          // what that onInit did
   nlohmann::json parameters;     // the full TRECH_VALUE override map it was evaluated with
+};
+
+// How far the last prepare() got, kept when it throws so a lab that fails before its first batch
+// can write a `run_failed` provenance record: the stage it reached ("evaluate", "config" or
+// "on_init"), the evaluated config JSON once evaluation returned, the parsed config once it
+// parsed, and the `lab_script` identity of the sources that evaluation read.
+struct LabScriptAttempt {
+  std::string stage = "evaluate";
+  std::string configJson;
+  std::optional<TrechConfig> config;
+  nlohmann::json identity = nlohmann::json::object();
 };
 
 // The JavaScript side of a scenario-backed live lab (`trech lab <experiment.js>`).
@@ -40,6 +52,8 @@ class LabScriptHost {
   // value; null restores the authored default) and dispatch its onInit. Throws on any script,
   // TRECH_VALUE, config or (strict) override error. Never touches the active runtime.
   LabScriptCandidate prepare(const nlohmann::json& changes = nlohmann::json::object()) const;
+  // The last prepare() call's progress (see LabScriptAttempt); meaningful after it threw.
+  const LabScriptAttempt& lastAttempt() const { return lastAttempt_; }
   // Swap `candidate` into the stable runtime, advance the generation and keep its onInit
   // tallies for the next batch. `trigger` records why this generation exists: "start",
   // "params", "reload" or "watch".
@@ -87,6 +101,7 @@ class LabScriptHost {
   };
   std::vector<WatchedFile> watched_;
   std::string refusedFingerprint_;
+  mutable LabScriptAttempt lastAttempt_;
 };
 
 }  // namespace trech

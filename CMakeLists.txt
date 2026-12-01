@@ -12,6 +12,7 @@ trech_require_quickjs()
 add_library(trech_core
   src/core/Config.cpp
   src/core/ScalarField.cpp
+  src/core/TriangleMesh.cpp
   src/core/LatticeKinetic.cpp
   src/core/LatticeContinuum.cpp
   src/core/FormalLaws.cpp
@@ -49,7 +50,9 @@ target_link_libraries(trech_core PUBLIC nlohmann_json::nlohmann_json)
 trech_apply_warnings(trech_core)
 if (CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU|IntelLLVM")
   # The engine's lattice method must not depend on an optimiser's fused multiply-add choice.
+  # TriangleMesh matches the hook-layer JavaScript loop it replaces bit for bit, so it is pinned too.
   set_source_files_properties(src/core/LatticeKinetic.cpp src/core/LatticeContinuum.cpp
+    src/core/TriangleMesh.cpp
     PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
 endif()
 
@@ -66,6 +69,8 @@ endif()
 if (UNIX AND NOT APPLE)
   target_link_libraries(trech_dmath PUBLIC m)
 endif()
+# TriangleMesh takes its face norms from the deterministic hypot.
+target_link_libraries(trech_core PUBLIC trech_dmath)
 
 # Route the vendored QuickJS engine's Math.* and `**` through trech_dmath without patching the
 # submodule: force-include a header that renames the libm transcendentals in quickjs.c only.

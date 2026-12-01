@@ -376,6 +376,9 @@ add_test(NAME trech_chemistry_scene COMMAND test_chemistry_scene)
 add_executable(test_scalar_field test_scalar_field.cpp)
 target_link_libraries(test_scalar_field PRIVATE trech_core)
 add_test(NAME trech_scalar_field COMMAND test_scalar_field)
+add_executable(test_triangle_mesh test_triangle_mesh.cpp)
+target_link_libraries(test_triangle_mesh PRIVATE trech_core)
+add_test(NAME trech_triangle_mesh COMMAND test_triangle_mesh)
 
 # Spectrum-prediction JavaScript subproject (projects/spectrum_prediction). Its library/training
 # tests need only an installed Node.js >= 18; nothing is built or downloaded.

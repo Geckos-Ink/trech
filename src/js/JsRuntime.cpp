@@ -6,6 +6,7 @@
 #include "trech/core/Config.hpp"
 #include "trech/core/Provenance.hpp"
 #include "trech/core/ScalarField.hpp"
+#include "trech/core/TriangleMesh.hpp"
 #include "trech/core/FormalLaws.hpp"
 #include "trech/core/Trace.hpp"
 #include "trech/ml/BoundedStep.hpp"
@@ -128,6 +129,8 @@ struct JsRuntimeState {
   // once after config eval; called from hooks via ctx.predict. std::map keeps
   // the provenance model-name listing deterministic (sorted).
   std::map<std::string, std::unique_ptr<trech::ml::GenericSurrogate>> models;
+  // Closed triangle meshes registered through TRECH_MESH_CREATE; the handle is the index.
+  std::vector<std::unique_ptr<trech::TriangleMesh>> meshes;
   // Per-model dimension-scale band (name -> "atomic"/.../"macro"/""), captured
   // alongside the models so `ctx.cascade` can chain them by scale.
   std::map<std::string, std::string> modelScales;
@@ -6022,6 +6025,117 @@ static JSValue jsTrechFieldStatistics(JSContext* ctx, JSValueConst, int argc, JS
   }
 }
 
+// Closed triangle-mesh geometry (TriangleMesh.hpp): enclosed volume, area and their vertex
+// gradients. Numerical machinery only; the caller decides what the measures mean.
+//   TRECH_MESH_CREATE({vertices: n, faces: [[a, b, c], ...], directions?: [[x, y, z], ...]}) -> id
+//   TRECH_MESH_GEOMETRY(id, coordinates, volumeGradient?, areaGradient?) -> {volume, area}
+// The topology is parsed and validated once; each geometry call reads only the coordinates
+// (n radii for a radial mesh, 3n Cartesian values otherwise) and overwrites the given gradient
+// arrays (typed or plain) in place.
+static JSValue jsTrechMeshCreate(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
+  auto* state = static_cast<JsRuntimeState*>(JS_GetContextOpaque(ctx));
+  if (argc < 1 || !state) return JS_ThrowTypeError(ctx, "TRECH_MESH_CREATE requires {vertices, faces}");
+  JSValue encoded = JS_JSONStringify(ctx, argv[0], JS_UNDEFINED, JS_UNDEFINED);
+  if (JS_IsException(encoded)) return encoded;
+  const char* bytes = JS_ToCString(ctx, encoded);
+  try {
+    if (!bytes || std::strlen(bytes) > 67108864) throw std::invalid_argument("invalid or oversized mesh");
+    const auto input = nlohmann::json::parse(bytes);
+    if (!input.is_object() || !input.contains("vertices") || !input.contains("faces"))
+      throw std::invalid_argument("mesh needs vertices and faces");
+    const auto& count = input.at("vertices");
+    if (!count.is_number_unsigned()) throw std::invalid_argument("vertices must be a vertex count");
+    std::vector<trech::TriangleMesh::Face> faces;
+    for (const auto& face : input.at("faces")) {
+      if (!face.is_array() || face.size() != 3) throw std::invalid_argument("each face needs three vertex indices");
+      trech::TriangleMesh::Face f{};
+      for (std::size_t k = 0; k < 3; ++k) {
+        if (!face[k].is_number_unsigned()) throw std::invalid_argument("face indices must be nonnegative integers");
+        f[k] = face[k].get<std::size_t>();
+      }
+      faces.push_back(f);
+    }
+    std::vector<std::array<double, 3>> directions;
+    if (input.contains("directions") && !input.at("directions").is_null()) {
+      for (const auto& d : input.at("directions")) {
+        if (!d.is_array() || d.size() != 3) throw std::invalid_argument("each direction needs three components");
+        std::array<double, 3> v{};
+        for (std::size_t k = 0; k < 3; ++k) {
+          if (!d[k].is_number()) throw std::invalid_argument("direction components must be numbers");
+          v[k] = d[k].get<double>();
+        }
+        directions.push_back(v);
+      }
+    }
+    state->meshes.push_back(std::make_unique<trech::TriangleMesh>(count.get<std::size_t>(), std::move(faces),
+                                                                  std::move(directions)));
+    JS_FreeCString(ctx, bytes);
+    JS_FreeValue(ctx, encoded);
+    return JS_NewFloat64(ctx, static_cast<double>(state->meshes.size() - 1));
+  } catch (const std::exception& error) {
+    if (bytes) JS_FreeCString(ctx, bytes);
+    JS_FreeValue(ctx, encoded);
+    return JS_ThrowTypeError(ctx, "TRECH_MESH_CREATE: %s", error.what());
+  }
+}
+
+static JSValue jsTrechMeshGeometry(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
+  auto* state = static_cast<JsRuntimeState*>(JS_GetContextOpaque(ctx));
+  if (argc < 2 || !state) return JS_ThrowTypeError(ctx, "TRECH_MESH_GEOMETRY requires a mesh id and coordinates");
+  double id = -1;
+  if (JS_ToFloat64(ctx, &id, argv[0]) != 0) return JS_EXCEPTION;
+  if (!(id >= 0) || id != std::floor(id) || id >= static_cast<double>(state->meshes.size()))
+    return JS_ThrowTypeError(ctx, "TRECH_MESH_GEOMETRY: unknown mesh id");
+  const auto& mesh = *state->meshes[static_cast<std::size_t>(id)];
+  const std::size_t n = mesh.coordinateCount();
+  auto arrayLength = [&](JSValueConst value, std::size_t& out) -> bool {
+    JSValue len = JS_GetPropertyStr(ctx, value, "length");
+    double length = -1;
+    const bool ok = JS_ToFloat64(ctx, &length, len) == 0;
+    JS_FreeValue(ctx, len);
+    if (!ok || !(length >= 0)) return false;
+    out = static_cast<std::size_t>(length);
+    return true;
+  };
+  std::size_t length = 0;
+  if (!JS_IsObject(argv[1]) || !arrayLength(argv[1], length) || length != n)
+    return JS_ThrowTypeError(ctx, "TRECH_MESH_GEOMETRY: coordinates need %zu values", n);
+  std::vector<double> coordinates(n);
+  for (std::size_t i = 0; i < n; ++i) {
+    JSValue item = JS_GetPropertyUint32(ctx, argv[1], static_cast<std::uint32_t>(i));
+    const int rc = JS_ToFloat64(ctx, &coordinates[i], item);
+    JS_FreeValue(ctx, item);
+    if (rc != 0) return JS_EXCEPTION;
+  }
+  auto wanted = [&](int index) {
+    return argc > index && JS_IsObject(argv[index]);
+  };
+  for (int index : {2, 3}) {
+    std::size_t outLength = 0;
+    if (wanted(index) && (!arrayLength(argv[index], outLength) || outLength != n))
+      return JS_ThrowTypeError(ctx, "TRECH_MESH_GEOMETRY: gradient arrays need %zu values", n);
+  }
+  std::vector<double> volumeGradient, areaGradient;
+  trech::TriangleMesh::Measures measures;
+  try {
+    measures = mesh.measure(coordinates, wanted(2) ? &volumeGradient : nullptr,
+                            wanted(3) ? &areaGradient : nullptr);
+  } catch (const std::exception& error) {
+    return JS_ThrowTypeError(ctx, "TRECH_MESH_GEOMETRY: %s", error.what());
+  }
+  const std::pair<int, const std::vector<double>*> outputs[2] = {{2, &volumeGradient}, {3, &areaGradient}};
+  for (const auto& [index, values] : outputs) {
+    if (!wanted(index)) continue;
+    for (std::size_t i = 0; i < n; ++i)
+      if (JS_SetPropertyUint32(ctx, argv[index], static_cast<std::uint32_t>(i), JS_NewFloat64(ctx, (*values)[i])) < 0)
+        return JS_EXCEPTION;
+  }
+  JSValue result = JS_NewObject(ctx);
+  JS_SetPropertyStr(ctx, result, "volume", JS_NewFloat64(ctx, measures.volume));
+  JS_SetPropertyStr(ctx, result, "area", JS_NewFloat64(ctx, measures.area));
+  return result;
+}
+
 // Inspect supplied, calibrated interface recordings. Format checks do not certify
 // experimental accuracy and do not infer surfaces from inventories or photographs.
 static JSValue jsTrechInterfaceSequence(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
@@ -6647,6 +6761,10 @@ JsRuntime::JsRuntime() : impl_(new Impl) {
                     JS_NewCFunction(impl_->ctx, jsTrechFieldStatistics, "TRECH_FIELD_STATS", 2));
   JS_SetPropertyStr(impl_->ctx, global, "TRECH_FIELD_ERROR",
                     JS_NewCFunction(impl_->ctx, jsTrechFieldError, "TRECH_FIELD_ERROR", 3));
+  JS_SetPropertyStr(impl_->ctx, global, "TRECH_MESH_CREATE",
+                    JS_NewCFunction(impl_->ctx, jsTrechMeshCreate, "TRECH_MESH_CREATE", 1));
+  JS_SetPropertyStr(impl_->ctx, global, "TRECH_MESH_GEOMETRY",
+                    JS_NewCFunction(impl_->ctx, jsTrechMeshGeometry, "TRECH_MESH_GEOMETRY", 4));
   JS_SetPropertyStr(impl_->ctx, global, "TRECH_READ_JSON",
                     JS_NewCFunction(impl_->ctx, jsTrechReadJson, "TRECH_READ_JSON", 1));
   JS_SetPropertyStr(impl_->ctx, global, "TRECH_INTERFACE_SEQUENCE",

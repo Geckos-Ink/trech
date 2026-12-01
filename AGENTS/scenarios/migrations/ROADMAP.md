@@ -23,7 +23,7 @@ dated record below, and queue its residuals in the same change.
 - **P1** · R3 · Row 2 — CNT material → device → circuit cascade (cheap deterministic scenarios with validation cases). ([detail](#scenario-migration-ledger--exact-authored-laws-and-learned-targets))
 - **P1** · R3 · Row 3 — magnetic-resonance forward dynamics. ([detail](#scenario-migration-ledger--exact-authored-laws-and-learned-targets))
 - **P1** · R3 · Row 6 remainder — osmosis membrane response: replace the authored `integrateMembrane` pressure/area/bending law with membrane-node operators (efflux promoted 2026-07-26; osmotic particle velocity response and channel passage promoted 2026-11-26). Granularity chosen 2026-11-28 from measured cost: one per-vertex `ctx.evolve` call per substep (the mesh volume/area/bending geometry stays declared machinery and supplies its inputs). ([detail](#scenario-migration-ledger--exact-authored-laws-and-learned-targets))
-- **P2** · R7 · The osmotic membrane's mesh geometry (`membraneGeometry`: enclosed volume, area and their per-vertex gradients over 1,280 faces, six times per tick) is 82 % of the membrane law and about three quarters of the whole run (21.1 of 24.5 ms per tick); a physics-agnostic engine method for triangle-mesh volume/area gradients would cut it whichever law consumes it. ([detail](#scenario-migration-ledger--exact-authored-laws-and-learned-targets))
+- **P3** · R7 · The osmotic membrane's remaining cost is its vertex update (2.9 of 3.2 ms per tick since the mesh geometry moved into the engine, 2026-12-01), mostly the JavaScript umbrella Laplacian and bending sum over each vertex's neighbours. If the membrane-node operator keeps the bending term as an input, add the neighbour Laplacian to the engine's `TriangleMesh` method too. ([detail](#scenario-migration-ledger--exact-authored-laws-and-learned-targets))
 - **P2** · R3 · Seed-averaged osmotic pair: `osmotic_operators_match_reference` grades one trajectory per side, so its water/shrink tolerances (10 molecules, 0.20) are set from a three-seed sweep. Over seeds 31073101/101/202 the operator's mean shrink was 0.43 against the reference's 0.49 (0.405/0.324/0.550 vs 0.423/0.500/0.557), a possible low bias from the motion operator's residual glucose drift (≈0.013). Grade the means over ≥8 seeds per side and tighten the tolerances. ([detail](#scenario-migration-ledger--exact-authored-laws-and-learned-targets))
 - **P2** · R2 · The osmotic operators take no particle-derived input: the bath runs on a 0 MeV geantino and the velocity and passage responses are distilled from the authored teacher alone. Condition them on Geant4-derived material facts, as the efflux crossing operator does with attenuation coefficients and event activation. ([detail](#scenario-migration-ledger--exact-authored-laws-and-learned-targets))
 - **P3** · R3 · The osmotic channel-passage operator's clamped verdict is inexact for 23 of 178,761 fresh rows more than 0.05 from the size threshold, all of them a very small (radius ≈0.2) wrong-polarity molecule in a very wide channel (≈1.15). No declared species is there; fix it before the queued pore-width runs reach that corner. ([detail](#scenario-migration-ledger--exact-authored-laws-and-learned-targets))
@@ -157,8 +157,17 @@ needs.
   granularity): per substep that is 1.4–5.3 ms per tick (8–32 s per run), per tick 1.3–4.3 s per
   run. **Decision:** keep the law's substep structure, one call per substep. Its inference costs
   about what the update it replaces costs, so granularity does not decide the run time; the
-  geometry does, and it is queued as an engine method (P2 above). Synthetic weights grade cost
-  only.
+  geometry does. Synthetic weights grade cost only.
+  **Mesh geometry in the engine (2026-12-01).** `membraneGeometry` now calls
+  `TRECH_MESH_GEOMETRY`, the engine's closed triangle-mesh method (C++ `trech::TriangleMesh`):
+  enclosed volume, area and their vertex gradients, Cartesian or radial, with the topology checked
+  closed and consistently oriented once at `TRECH_MESH_CREATE`. It reproduces the JS face loop
+  bit for bit (same order, `-ffp-contract=off`, deterministic `hypot`). The default run writes the
+  same 546 emits on QuickJS and V8; a 150-event run's emits and scores are byte-identical to the
+  previous binary's. Geometry fell from 21.1 to 0.27 ms per tick, the law from 24.5 to 3.2 ms and
+  the full run from about 158 s to 29.5 s. `test_triangle_mesh` checks exact cube/octahedron
+  measures, gradients against finite differences in both parameterisations, and every refusal.
+  Residual: the vertex update (2.9 ms) is now the law's cost (P3 above).
   Extend `efflux_first_order_kinetics` and `osmotic_shift_observed` with independent compound,
   concentration, temperature and pore-width runs; grade selectivity, clearance rate/half-life,
   flux direction, pressure delta, turgor/crenation and solute retention.

@@ -57,6 +57,9 @@ nlohmann::json failureRecord(const ProvenanceRecord& record) {
       j["config_unknown_keys"] = record.configUnknownKeys;
     }
   }
+  if (!record.labScriptJson.empty()) {
+    j["lab_script"] = nlohmann::json::parse(record.labScriptJson);
+  }
   if (!record.traceJson.empty()) {
     j["trace"] = nlohmann::json::parse(record.traceJson);
   }

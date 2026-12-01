@@ -61,6 +61,38 @@ Matching units/geometry and the credibility of the reference remain the caller's
 These numerical errors do not certify physical accuracy or make independent references valid
 Geant4 training labels. The exact 3D Euler verification fixture uses this API.
 
+## Closed triangle-mesh geometry
+
+`TRECH_MESH_CREATE({vertices, faces, directions})` and
+`TRECH_MESH_GEOMETRY(id, coordinates, volumeGradient, areaGradient)` measure a closed surface
+in C++ (`trech::TriangleMesh`, [`src/core/TriangleMesh.cpp`](../../src/core/TriangleMesh.cpp)).
+They are numerical geometry, not physics: no material, force or law is involved, and the caller
+decides what the volume and area mean. Neither uses inference or RNG, so both work in strict mode.
+
+- **Create once.** `TRECH_MESH_CREATE` takes the vertex count and the faces (`[[a, b, c], ...]`),
+  checks the topology and returns an integer id. It refuses a mesh unless every edge appears once
+  in each direction. That means the surface is closed, two faces meet along each edge, and all
+  faces wind the same way. Give the faces counter-clockwise as seen from outside, so the volume
+  is positive.
+- **Two parameterisations.** Without `directions`, `coordinates` holds `3 n` Cartesian values
+  (x, y, z per vertex), and each gradient is the full 3-vector `dV/dp_i` or `dA/dp_i`, stored the
+  same way. With `directions` (one unit vector per vertex), the mesh is *radial*: `coordinates`
+  holds one radius per vertex, the vertex sits at `directions[i] * radius[i]`, and the gradients
+  are the radial derivatives `dV/dr_i` and `dA/dr_i`.
+- **Measure per step.** `TRECH_MESH_GEOMETRY` returns `{volume, area}`. When you pass gradient
+  arrays (typed or plain, each with the coordinate count), it overwrites them in place; pass
+  `null` to skip one. A face whose cross product has norm at most 1e-12 adds no area gradient.
+  Wrong lengths, non-finite coordinates and unknown ids throw.
+- **Exact replacement.** The faces are summed in declared order, with every product in the order
+  of the usual JavaScript face loop. The C++ is compiled without fused multiply-add, and it takes
+  face norms from the deterministic `hypot` that QuickJS's `Math.hypot` uses. A JS loop moved onto
+  this method therefore gives the same bits on both backends.
+
+Example: the osmotic cell (`testscenario_osmotic`) registers its 642-vertex icosphere once with
+its vertex directions, then passes the 642 radii six times per tick. Its geometry cost fell from
+21.1 ms to 0.27 ms per tick, and the full run from about 158 s to 29.5 s, with byte-identical
+emits.
+
 ## Engine field evolution
 
 [Field walkthrough and method selection](field_evolution.md) · [Emit schema](output_schema.md#engine-field-evolution-emits)

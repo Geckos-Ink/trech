@@ -87,33 +87,48 @@ LabScriptCandidate LabScriptHost::prepare(const nlohmann::json& changes) const {
   for (const auto& [name, value] : candidate.parameters.items()) {
     overrides.push_back(name + "=" + value.dump());
   }
+  lastAttempt_ = LabScriptAttempt{};
   candidate.runtime = std::make_unique<JsRuntime>();
-  candidate.runtime->setScriptParameterOverrides(overrides);
-  const auto configJson = candidate.runtime->evalExperimentAndGetConfigJson(experimentPath_);
-  candidate.config = configFromJsonString(configJson);
-  if (strictConfig_) requireNoUnknownConfigKeys(candidate.config);
+  try {
+    candidate.runtime->setScriptParameterOverrides(overrides);
+    const auto configJson = candidate.runtime->evalExperimentAndGetConfigJson(experimentPath_);
+    lastAttempt_.configJson = configJson;
+    lastAttempt_.stage = "config";
+    candidate.config = configFromJsonString(configJson);
+    if (strictConfig_) requireNoUnknownConfigKeys(candidate.config);
+    lastAttempt_.config = candidate.config;
+    lastAttempt_.stage = "on_init";
 
-  // onInit sees the scenario's own run settings, exactly as in `trech run`.
-  HookRuntimeContext context;
-  context.seed = candidate.config.run.seed;
-  context.nEvents = candidate.config.run.nEvents;
-  context.determinismMode = candidate.config.determinism.mode;
-  context.maxEmitsPerCallback = candidate.config.hooks.maxEmitsPerCallback;
-  context.maxEmitPayloadBytes = candidate.config.hooks.maxEmitPayloadBytes;
-  const auto report = candidate.runtime->dispatchHook("onInit", context, &candidate.config, true);
-  if (strictConfig_ && !report.ignoredPatchPaths.empty()) {
-    throw std::invalid_argument("--strict-config: onInit override has " +
-                                std::to_string(report.ignoredPatchPaths.size()) +
-                                " path(s) that were not applied");
+    // onInit sees the scenario's own run settings, exactly as in `trech run`.
+    HookRuntimeContext context;
+    context.seed = candidate.config.run.seed;
+    context.nEvents = candidate.config.run.nEvents;
+    context.determinismMode = candidate.config.determinism.mode;
+    context.maxEmitsPerCallback = candidate.config.hooks.maxEmitsPerCallback;
+    context.maxEmitPayloadBytes = candidate.config.hooks.maxEmitPayloadBytes;
+    const auto report = candidate.runtime->dispatchHook("onInit", context, &candidate.config, true);
+    lastAttempt_.config = candidate.config;  // with onInit's patches, as `trech run` records it
+    lastAttempt_.stage = "prepare";
+    if (strictConfig_ && !report.ignoredPatchPaths.empty()) {
+      throw std::invalid_argument("--strict-config: onInit override has " +
+                                  std::to_string(report.ignoredPatchPaths.size()) +
+                                  " path(s) that were not applied");
+    }
+    candidate.init.patchCount = report.patchApplied ? 1 : 0;
+    candidate.init.ignoredPatchPaths = report.ignoredPatchPaths;
+    candidate.init.emitCount = static_cast<int>(report.emitCount);
+    candidate.init.emitDroppedCount = static_cast<int>(report.emitDroppedCount);
+    candidate.init.predictCount = static_cast<int>(report.predictCount);
+    candidate.init.outOfDomainCount = static_cast<int>(report.outOfDomainCount);
+    candidate.init.nonFiniteStepCount = static_cast<int>(report.nonFiniteStepCount);
+  } catch (...) {
+    // The failed generation's identity: the sources its evaluation read before it stopped.
+    lastAttempt_.identity = sourceIdentity(experimentPath_, candidate.runtime->sourceDigests());
+    lastAttempt_.identity["generation"] = generation_ + 1;
+    lastAttempt_.identity["parameter_overrides"] = candidate.parameters;
+    throw;
   }
   candidate.init.dispatched = true;
-  candidate.init.patchCount = report.patchApplied ? 1 : 0;
-  candidate.init.ignoredPatchPaths = report.ignoredPatchPaths;
-  candidate.init.emitCount = static_cast<int>(report.emitCount);
-  candidate.init.emitDroppedCount = static_cast<int>(report.emitDroppedCount);
-  candidate.init.predictCount = static_cast<int>(report.predictCount);
-  candidate.init.outOfDomainCount = static_cast<int>(report.outOfDomainCount);
-  candidate.init.nonFiniteStepCount = static_cast<int>(report.nonFiniteStepCount);
   return candidate;
 }
 

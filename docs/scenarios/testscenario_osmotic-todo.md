@@ -64,8 +64,24 @@ synthetic per-vertex operator through `ctx.evolve` and writes a report like the 
 
 So an operator called every substep costs about what the update it replaces costs, and the
 granularity hardly changes the run time. The operator will keep the law's six substeps. What
-would make the run faster is the geometry, which any membrane law needs as input; a general
-engine method for triangle-mesh volume and area gradients is queued. The synthetic operator's
+would make the run faster is the geometry, which any membrane law needs as input.
+
+**Geometry moved into the engine (2026-12-01).** `membraneGeometry` now calls the engine's
+closed triangle-mesh method ([`TRECH_MESH_GEOMETRY`](../engine/scenario_hooks.md#closed-triangle-mesh-geometry)).
+`initMembrane` registers the icosphere's faces and vertex directions once, and each substep
+passes only the 642 radii. The C++ reproduces the former JavaScript loop bit for bit, so the
+outputs did not change. The default run still writes the same 546 emits, with 10 water molecules
+inside, a shrink of 0.405 and 1,373,463 inferences, on QuickJS and V8. Measured over the first
+1,000 traced ticks:
+
+| Part | Before | Now |
+| --- | --- | --- |
+| Mesh geometry | 21.1 ms per tick | 0.27 ms per tick |
+| Whole membrane law | 24.5 ms per tick | 3.2 ms per tick (the vertex update is now 92 % of it) |
+| Full default run | about 158 s | 29.5 s |
+
+A learned membrane-node operator now competes with a 2.9 ms update, not a 24.5 ms law: one call
+per substep at width 16–32 (1.4–2.5 ms per tick) would cost about what it replaces. The synthetic operator's
 weights are random: this measures cost, not accuracy. The trace keeps at most 20,000 records per
 category, so a full run records all 6,000 law spans but the geometry share comes from the 2,857
 ticks recorded in full.

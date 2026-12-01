@@ -156,7 +156,11 @@ The observation-only engine trace (2026-11-22): a process-wide, mutex-guarded ve
   FNV-1a/SHA-256), the config once evaluated (canonical once parsed), the linked Geant4 version
   (`geant4LibraryVersion()`), and seed/mode/hook fields only once the config parsed. When traced
   it calls `batchSummary(-1)` and stores the reference as `trace`. `run_start`/`run_end` and
-  `geometry_refused` runs never get one; `trech lab` does not write it yet.
+  `geometry_refused` runs never get one. `trech lab` (`runLabSession`) writes the same record
+  (2026-12-01) when setup or its first batch fails before any record: `LabScriptHost::prepare`
+  keeps a `LabScriptAttempt` (stage, config, failed generation's source identity) when it throws,
+  and the record adds `failure.command: "lab"` and `lab_script` (`failureRecord` serializes it), or
+  `failure.config_file` for a `--config` lab. Later batch failures add none.
 - **Tallies and children:** `tally(section, key, n)` (session and batch; summary `tallies`; the
   verdict adds a Geant4 sentence when `geant4.events` exists and a Torch one for
   `torch.forwards_by_model`/`torch.train_steps_by_learner`; stderr prints the top six per
@@ -180,6 +184,20 @@ The observation-only engine trace (2026-11-22): a process-wide, mutex-guarded ve
   before the check (cost when off); adding a trace knob to the config (hash churn, and the trace
   must stay out of the decision path).
 - **Tests:** [`tests/test_engine_trace.cpp`](../../../tests/test_engine_trace.cpp).
+
+#### [`src/core/TriangleMesh.cpp`](../../../src/core/TriangleMesh.cpp) · [`TriangleMesh.hpp`](../../../include/trech/core/TriangleMesh.hpp)
+
+Closed triangle-mesh geometry (2026-12-01): enclosed volume (divergence theorem), surface area
+and their vertex gradients, in Cartesian (3 n coordinates) or radial (one radius per vertex along
+fixed unit directions) form. The constructor refuses a mesh unless each directed edge has exactly
+one reverse (closed, manifold, consistently oriented) and every vertex is used. Physics-agnostic
+numerical machinery, bound to JS as `TRECH_MESH_CREATE` / `TRECH_MESH_GEOMETRY` in
+[`JsRuntime.cpp`](../../../src/js/JsRuntime.cpp) (meshes live in `JsRuntimeState::meshes`; the id is
+the index). The source is compiled with `-ffp-contract=off` and takes face norms from
+`trech_dmath_hypot(trech_dmath_hypot(x, y), z)`, QuickJS's `Math.hypot` order. A JS face loop moved
+onto it therefore keeps its bits; `trech_core` links `trech_dmath` for this. Tests:
+[`tests/test_triangle_mesh.cpp`](../../../tests/test_triangle_mesh.cpp). First user: the osmotic
+membrane ([hook docs](../../../docs/engine/scenario_hooks.md#closed-triangle-mesh-geometry)).
 
 ### Entry point & build
 

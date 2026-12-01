@@ -54,7 +54,8 @@ on-disk state, and the batch still runs.
 ### Lab script identity
 
 `lab_script` (object) appears on `run_start` and `run_end` provenance records and in
-`trech_scores.jsonl` only for batches of a scenario-backed lab. Other runs omit the key, so their
+`trech_scores.jsonl` only for batches of a scenario-backed lab, and on a lab's `run_failed`
+record (the generation that failed, which may lack `trigger`). Other runs omit the key, so their
 records are unchanged. It names the JavaScript that drove the batch, because hook code is not
 part of `config_json`: two batches can share a `config_hash` and still run different hooks.
 
@@ -234,7 +235,8 @@ before Geant4 runs writes one (`geometry_refused` or `run_failed`). Fields:
 - `model_artifacts` (object, optional): the model loader snapshots described below.
   Present on both provenance phases when a registry or separate loader is configured.
 - `lab_script` (object, optional): the [hook script identity](#lab-script-identity) of a
-  scenario-backed `trech lab` batch; absent otherwise.
+  scenario-backed `trech lab` batch, or of the failed generation on a lab `run_failed` record;
+  absent otherwise.
 - `trace` (object, optional, `run_end` and `run_failed` only): written only when the [engine trace](engine_trace.md)
   is on. It is a reference to the batch's trace summary, so a provenance record says whether and
   how the run was traced: `schema` (`trech_trace_ref_v1`), `level`, `categories`, `path` (the
@@ -269,7 +271,18 @@ Example:
 A `trech run` that stops before Geant4 writes any provenance record appends one `run_failed`
 record and exits 1. Before 2026-11-27 such a run left no provenance at all. Runs that already wrote a
 record (`run_start`/`run_end`, including a hook that throws during the run, or
-`geometry_refused`) never add one. `trech lab` sessions do not write it yet.
+`geometry_refused`) never add one.
+
+`trech lab` writes it too (2026-12-01), when a session stops before any batch wrote a record:
+its scenario failed to evaluate, its config did not parse, `onInit` threw, or Geant4 refused the
+first batch. The lab record adds `failure.command` (`"lab"`) and `lab_script`, the identity of the
+generation that failed: `entry`, `sources_sha256`, `sources` (the SHA-256 of each file its
+evaluation read before it stopped), `generation` and `parameter_overrides`. A lab started from
+`--config <file>` has no script, so `failure.config_file` identifies that file instead of
+`failure.script`. Once a batch has written records, a later failed batch adds no `run_failed`:
+those records already identify the session, and the error is printed as `lab error: ...`. A
+refused `reload`, `params` or watched edit changes nothing (the previous script stays active) and
+writes nothing.
 
 The record holds only what was known when the run stopped, so it never carries zero counters
 that would read as a run that dispatched nothing:
@@ -281,7 +294,8 @@ that would read as a run that dispatched nothing:
   `config` (the evaluated config did not parse, or `--strict-config` refused unknown keys),
   `on_init` (the `onInit` hook threw), `prepare` (run overrides after `onInit`, for example
   `--strict-config` refusing an unapplied `onInit` patch) and `geant4` (Geant4 refused the setup
-  before its first batch, for example an unknown `beam.particle`).
+  before its first batch, for example an unknown `beam.particle`). Lab records also carry
+  `command` and, for a `--config` lab, `config_file` in place of `script` (see above).
 - `config_json` / `config_hash`: the canonical config once it parsed (with any `onInit`
   patches applied), the evaluated JSON when it did not, and `""` for both when evaluation failed.
 - `geant4_version` (the linked library, in the `run_start` format), `cli_args`, `macro_path`,
@@ -295,8 +309,9 @@ Example: `trech run broken.js --output out` on a script whose first line throws 
 `TRECH error: Error: boom ...` and writes
 `{"phase":"run_failed","failure":{"stage":"evaluate","config_evaluated":false,...},"config_json":"",...}`
 to `out/trech_provenance.jsonl`. `tests/test_run_failure_provenance.py` (CTest
-`trech_run_failure_provenance`) checks every stage, the cases that must not write one, and an
-output directory that already holds an earlier run's records (the failure is appended after them).
+`trech_run_failure_provenance`) checks every stage for `trech run` and `trech lab`, the cases that
+must not write one, and an output directory that already holds an earlier run's records (the
+failure is appended after them).
 
 ### Scenario model artifact manifest
 
