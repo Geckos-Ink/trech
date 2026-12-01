@@ -127,6 +127,7 @@ function temperature(atoms) {
 
 // Forces + potential energy + structure observables.
 function computeForces(atoms, mols) {
+  TRECH_TRACE.authored("h2o_cluster_fluid.computeForces");  // residual authored law (migration ledger)
   const f = atoms.map(() => [0, 0, 0]);
   let pe = 0;
   const addF = (i, vec, s) => { f[i][0] += vec[0] * s; f[i][1] += vec[1] * s; f[i][2] += vec[2] * s; };

@@ -69,6 +69,7 @@ function equilibriumPositions() {
 
 // Forces + potential energy + geometry observables for a configuration.
 function computeForces(pos) {
+  TRECH_TRACE.authored("h2o_molecule_stability.computeForces");  // residual authored law (migration ledger)
   let fO = v(0, 0, 0), fH1 = v(0, 0, 0), fH2 = v(0, 0, 0);
   let pe = 0.0;
 

@@ -336,6 +336,7 @@ function membraneGeometry(membrane, dV, dA) {
 }
 
 function integrateMembrane(membrane, pressureInside, pressureOutside) {
+  TRECH_TRACE.authored("testscenario_osmotic.integrateMembrane");  // residual authored law (migration ledger)
   const n = membrane.n;
   const dV = new Float64Array(n), dA = new Float64Array(n);
   const rhoMin = SCENARIO.membraneRadiusMin, rhoMax = SCENARIO.membraneRadiusMax;

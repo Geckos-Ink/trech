@@ -328,6 +328,7 @@ function forEachNeighbourPair(state, grid, cellSizeMm, maximumDistance2, callbac
 }
 
 function advanceCarrierThermalField(state, dt) {
+  TRECH_TRACE.authored("lava_lamp.advanceCarrierThermalField");  // residual authored law (migration ledger)
   const cells = APPARATUS.carrierThermalCells;
   const dz = APPARATUS.liquidHeightMm / cells;
   const diffusion = state.params.carrierThermalDiffusivityMm2S * dt / (dz * dz);
@@ -347,6 +348,7 @@ function advanceCarrierThermalField(state, dt) {
 }
 
 function applyThermalAndPhaseState(state, dt) {
+  TRECH_TRACE.authored("lava_lamp.applyThermalAndPhaseState");  // residual authored law (migration ledger)
   state.carrierHeatDeltaK.fill(0.0);
   const parcelCapacityShare = state.params.waxToCarrierHeatCapacityRatio / state.n;
   for (let i = 0; i < state.n; i += 1) {
@@ -374,6 +376,7 @@ function applyThermalAndPhaseState(state, dt) {
 }
 
 function applyPairDynamics(state, dt) {
+  TRECH_TRACE.authored("lava_lamp.applyPairDynamics");  // residual authored law (migration ledger)
   state.ax.fill(0.0); state.ay.fill(0.0); state.az.fill(0.0);
   state.mixVx.fill(0.0); state.mixVy.fill(0.0); state.mixVz.fill(0.0);
   state.neighbourCount.fill(0);
@@ -470,6 +473,7 @@ function projectBoundary(state, i) {
 }
 
 function advanceParcelDynamics(state, dt) {
+  TRECH_TRACE.authored("lava_lamp.advanceParcelDynamics");  // residual authored law (migration ledger)
   applyPairDynamics(state, dt);
   const velocityRelax = 1.0 - Math.exp(-state.params.velocityRelaxationPerS * dt);
   const carrierAdvection = 1.0 - Math.exp(-state.params.carrierAdvectionPerS * dt);

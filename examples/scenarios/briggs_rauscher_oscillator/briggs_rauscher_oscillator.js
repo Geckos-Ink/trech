@@ -168,6 +168,7 @@ function inferredCoefficients(cascade) {
 // State: x = HIO2 autocatalyst, z = Mn(III) catalyst, iodide = [I-],
 // iodine = [I2], reservoir = oxidant/substrate remaining (0..1).
 function stepOscillator(s, c, dtau) {
+  TRECH_TRACE.authored("briggs_rauscher_oscillator.stepOscillator");  // residual authored law (migration ledger)
   const feedback = c.f * s.reservoir * s.z * (s.x - c.q) / (s.x + c.q);
   const dx = (s.x * (1.0 - s.x) - feedback) / c.epsilon;
   const dz = s.x - s.z;

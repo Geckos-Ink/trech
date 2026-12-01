@@ -337,6 +337,7 @@ const OPERATOR_FIELDS = [
 // reciprocal: a/b and a*(1/b) are not the same IEEE double, and the reference
 // path must stay bit-identical to the result the validation report records.
 function referenceApplyMechanicsCoupling(s, i, growthRatePerS, relativeViscosity) {
+  TRECH_TRACE.authored("polyurethane_foam.referenceApplyMechanicsCoupling");  // residual authored law (migration ledger)
   const c = s.coeff;
   const foam = s.foam;
   const rigidity = s.rigidity[i];

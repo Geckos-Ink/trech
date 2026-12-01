@@ -153,6 +153,7 @@ function par(g1, g2) { return g1 + g2; }                       // parallel FETs
 function divide(gPu, gPd) { return gPu / (gPu + gPd); }
 function railCloseness(v) { return Math.min(v, 1.0 - v); }     // 0 = clean rail
 function fetG(type, vIn, dev) {
+  TRECH_TRACE.authored("cnt_logic_gates.fetG");  // residual authored law (migration ledger)
   // Read the ratio once per FET, on or off: a mixed-tube slot device (see the
   // chirality-yield panel) hands every FET its own tube in evaluation order.
   const ratio = dev.on_off_ratio;
@@ -859,6 +860,7 @@ const glowRgba = (s) => [CARBON_OFF[0] + (CARBON_ON[0] - CARBON_OFF[0]) * s,
                          CARBON_OFF[2] + (CARBON_ON[2] - CARBON_OFF[2]) * s, 1.0];
 const voltRgba = (v) => [0.15 + 0.85 * v, 0.25 + 0.45 * v, 1.0 - 0.8 * v, 1.0];
 function transferId(dev, vgs) {
+  TRECH_TRACE.authored("cnt_logic_gates.transferId");  // residual authored law (migration ledger)
   const vt = IDEALITY * dev.kT_eV;
   return Math.log(1.0 + Math.exp((vgs - V_TH) / vt)) + Math.exp(-dev.band_gap_eV / (2.0 * dev.kT_eV));
 }

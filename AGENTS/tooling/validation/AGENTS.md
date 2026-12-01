@@ -134,6 +134,12 @@ its own `*.build_record.json` written by `tools/torch/publish_domain_learner.py`
   are exported (21 bundle-graded cases). `scripts/validate_scenario.py --sweep CASE --run ID=DIR`
   grades one sweep outside the suite; Studio's run summary reuses this evaluator (single-run
   checks only). Tests: [`tests/test_scenario_contracts.py`](../../../tests/test_scenario_contracts.py).
+- **Authored-law runtime ledger:** [`authored_ledger.py`](../../../tools/validation/trech_validation/authored_ledger.py)
+  (`PYTHONPATH=tools/validation python3 -m trech_validation.authored_ledger <run_dir>…`) compares a
+  traced run's summary `authored` map with the scenario's `authored_laws` in
+  [`js_law_audit.json`](../../../tools/validation/js_law_audit.json) (`ok`, `mismatch` with
+  `missing`/`unlisted`, `untraced`, `no_ledger_entry`, `unknown_scenario`). Test:
+  [`tests/test_authored_ledger.py`](../../../tests/test_authored_ledger.py) (CTest `trech_authored_ledger`).
 - **Scenario purity report:** [`purity.py`](../../../tools/validation/trech_validation/purity.py)
   (`PYTHONPATH=tools/validation python3 -m trech_validation.purity [--check|--explain NAME]`)
   writes [`docs/validation/TRECH_current_scenarios_purity.md`](../../../docs/validation/TRECH_current_scenarios_purity.md)

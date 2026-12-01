@@ -159,6 +159,30 @@ field methods. Before roles existed, those calls were counted as the lamp's own 
 These reports come from the scenario's own declaration. The [scenario purity report](../validation/TRECH_current_scenarios_purity.md)
 remains the static audit of authored laws in the source. The trace adds what actually ran.
 
+### Checking runtime reports against the migration ledger
+
+Every scenario with a residual authored law reports it (2026-12-01). The static ledger,
+[`tools/validation/js_law_audit.json`](../../tools/validation/js_law_audit.json), lists the
+reported names in each entry's `authored_laws`. Names are `<scenario>.<function>` for a law in the
+scenario, for example `testscenario_osmotic.integrateMembrane`, and `<library>.<step>` for a
+reference solver, for example `water_md.step`. Two magnetic-resonance scenarios
+(`testscenario_magnetic_resonance_brain` and `_tissues`) list none: their forward dynamics run in
+the Python driver named by `authored_outside_run`, not in the `trech` run.
+
+```bash
+trech run examples/scenarios/lava_lamp/lava_lamp.js --events 3 --trace summary --output out
+PYTHONPATH=tools/validation python3 -m trech_validation.authored_ledger out
+```
+
+The check reads the scenario from the run's provenance `cli_args` and the counts from the run
+summary's `authored` map. Reports made under a role count under `roles` instead, so they are
+ignored. The result is `ok` when every listed law ran at least once and nothing else was
+reported. Otherwise it is `mismatch` and names the `missing` and `unlisted` laws. A missing law
+did not run or lost its report; an unlisted law means the ledger is stale or a new authored law
+reached the normal path. The other results are `untraced`, `no_ledger_entry` and
+`unknown_scenario`. CTest `trech_authored_ledger` runs all 21 ledgered scenarios for 3 events
+this way. It skips the three that need PubChem data unless `TRECH_PUBCHEM_CACHE_DIR` holds it.
+
 ## Log from any JavaScript: `TRECH_TRACE` and `console`
 
 Scenarios, companions, domain libraries and model definitions log through one global API. The

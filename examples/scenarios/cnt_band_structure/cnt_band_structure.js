@@ -165,6 +165,7 @@ function fullTightBinding(n, m, diameterNm) {
 }
 
 function tubeProps(n, m) {
+  TRECH_TRACE.authored("cnt_band_structure.tubeProps");  // residual authored law (migration ledger)
   const root = Math.sqrt(n * n + n * m + m * m);
   const d = DIAM_PREFACTOR * root;                       // nm
   const thetaDeg = Math.atan2(Math.sqrt(3) * m, 2 * n + m) * 180 / Math.PI;

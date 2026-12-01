@@ -14,7 +14,8 @@ which is checked like a ``run_end`` one. A run that wrote neither has no referen
 can still end with the ``run attribution summary``; :func:`verify_run` reports which is present.
 
 States: ``ok`` (every reference matches), ``mismatch``, ``unreferenced`` (a trace file but no
-``run_end`` or ``run_failed`` record, e.g. a lab session that failed before its first batch) and
+``run_end`` or ``run_failed`` record, e.g. a run whose provenance file was removed or not
+written) and
 ``untraced``.
 
 Usage: ``python -m trech_validation.trace_ref <run_dir> [<run_dir> ...]`` (exit 1 on a mismatch).

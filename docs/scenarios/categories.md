@@ -53,6 +53,12 @@ The purity report defines the grades in full. In short:
 | **V** | Analytic cross-check fed from Geant4's own data. |
 | **R** | Independent comparison reference, kept off the learned path. |
 
+Grades C, D and E name authored laws that remain. Since 2026-12-01 each of those 21 bundles
+reports its laws at runtime (`ctx.authored` / `TRECH_TRACE.authored`). A traced run's summary
+therefore lists the laws that actually ran, and CTest `trech_authored_ledger` checks them against
+the `authored_laws` of [`js_law_audit.json`](../../tools/validation/js_law_audit.json). See
+[checking runtime reports](../engine/engine_trace.md#checking-runtime-reports-against-the-migration-ledger).
+
 ### Verdicts
 
 | Verdict | Meaning |

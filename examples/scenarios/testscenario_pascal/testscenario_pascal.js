@@ -293,6 +293,7 @@ function reflectSensorWall(p, segments) {
 }
 
 function advanceSensorWall(segments, accumulators, dt) {
+  TRECH_TRACE.authored("testscenario_pascal.advanceSensorWall");  // residual authored law (migration ledger)
   let totalImpulseDelivered = 0.0;
   const n = segments.side;
   // Neighbour tension (deformable walls): sum of (neighbour - self) with the
@@ -457,6 +458,7 @@ function initializeBucket(bucket, seed) {
 }
 
 function tickBucket(bucket, tick) {
+  TRECH_TRACE.authored("testscenario_pascal.tickBucket");  // residual authored law (migration ledger)
   const rng = bucket.tickRng;
   const phaseName = currentPhase(tick);
   const restX = -PASCAL.domainHalfX;

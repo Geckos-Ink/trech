@@ -16,7 +16,7 @@ where they disagree. Keys and route steps: [priority keys](../../ROADMAP.md#prio
 [implementation route](../../ROADMAP.md#implementation-route). When an item lands, delete it here, add a
 dated record below, and queue its residuals in the same change.
 
-- **P2** · R3 · Engine trace adoption: the trace sees a `null` engine result but not the authored law the scenario runs next. Add `ctx.authored(law)` at every residual-law fallback in the migration ledger (scenario purity report), then cross-check the static ledger against runtime `authored` counts per scenario in the validation suite. ([engine trace](#engine-trace-2026-11-22))
+- **P3** · R5 · Authored-ledger residuals: `run_validation_suite.sh` runs its cases untraced, so the full suite does not grade `trech_validation.authored_ledger` per case (only CTest `trech_authored_ledger` does, at 3 events); and the magnetic-resonance brain/tissue drivers (`scripts/run_magnetic_resonance_{brain,tissues}.py`) run their forward dynamics outside the `trech` run without reporting them through the Python trace. ([detail](#authored-law-runtime-ledger-2026-12-01))
 - **P2** · R4 · Engine trace depth: attribution is per hook invocation, not per emitted value (an invocation with one engine call and one unreported authored law counts as engine-backed). Carry value-level origin (lineage) into emit records, and trace the inner decisions of `RivalArbitration` (evolve/react/cascade/interact rivals), cascade stages and `ctx.evolve` operator routing as their own categories instead of only the `trace`-level result digest. ([engine trace](#engine-trace-2026-11-22))
 - **P2** · R6 · Studio engine trace residuals: link a trace row to its emit/timeline frame (`hook`+`event` → Emits tab), show the summary's `roles` (validation/reference work) in the Attribution tab, and change the level of a running live lab (today it applies from the next start). No committed reference capture of the panel yet. ([script logging and Studio panel](#script-logging-and-studio-trace-panel-2026-11-22), [batches and roles](#trace-batches-provenance-and-roles-2026-11-22))
 - **P3** · R3 · Library logging residuals: `trech_helpers.js` and the `.ui.js`/`.view.js` companions have no channel and no role. The host wraps only the functions of a validation companion's `TRECH_CHECKS[<stem>]` entry: a companion that registers under another key, or a scenario that runs a reference solver outside its companion without `TRECH_TRACE.role`, is still counted as the scenario's own path. ([library channels](#library-trace-channels-2026-11-22), [batches and roles](#trace-batches-provenance-and-roles-2026-11-22))
@@ -58,6 +58,22 @@ dated record below, and queue its residuals in the same change.
   candidate and 180 classic training steps, and produced the same TorchScript bytes and weights
   as an untraced run. A dangling `items()` of a temporary in the first `importRecords` crashed
   `trech arch` and was fixed before landing. Residuals queued above.
+
+<a name="authored-law-runtime-ledger-2026-12-01"></a>
+
+- [x] Authored-law runtime ledger (2026-12-01). Every residual authored law in the migration
+  ledger now reports itself: 14 scenarios gained `TRECH_TRACE.authored("<scenario>.<function>")`
+  at the law (the osmotic membrane, lava-lamp thermal/phase/pair/parcel steps, PBF density solve,
+  XSPH and cohesion, MR Bloch/Curie/FID and readout, CNT band and FET laws, Briggs–Rauscher,
+  elephant's toothpaste, flexible-water forces, Pascal's wall and bath, the polyurethane mechanics
+  coupling and the beaker's evaporation timeline). The six solver-library scenarios already reported
+  (`water_md.step`, `water_mw.step`, `euler3d_reference.advance`, `crystallization_reference.step`,
+  `foam_solver.step`). `js_law_audit.json` entries with a residual list the names in
+  `authored_laws` (`authored_outside_run` for the two MR scenarios driven from Python).
+  `trech_validation.authored_ledger` compares a traced run's summary with the list (missing /
+  unlisted), and CTest `trech_authored_ledger` runs all 21 at 3 events (21/21 with the PubChem
+  cache, 18/21 plus 3 skips without) with offline missing/unlisted/untraced/no-entry cases.
+  Untraced emits are unchanged (checked on the osmotic and CNT logic runs). Residuals queued above.
 
 <a name="lab-run-failure-provenance-2026-12-01"></a>
 

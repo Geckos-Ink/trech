@@ -1,5 +1,6 @@
 {
   "schema": "trech_js_law_audit_v1",
+  "authored_laws": "Each entry with a residual lists, in authored_laws, the names its run reports through ctx.authored / TRECH_TRACE.authored (the trace summary's authored map); trech_validation.authored_ledger checks a traced run against the list. authored_outside_run names a driver whose authored law runs outside the trech run.",
   "scope": "Every examples/scenarios/<name>/<name>.js entry point that declares TRECH_HOOKS; companion declarations are inspected together",
   "statuses": {
     "operator_backed": "Normal material-state path uses engine inference operators; authored teachers are audit-only.",
@@ -25,12 +26,14 @@
       "status": "reference_only",
       "operators": [],
       "residual": "Independent ideal-gas Euler comparison only. Exact periodic entropy/shear grid/CFL verification exists; obstacle/shock/acoustic accuracy, external anchors with uncertainty, particle-derived aerodynamic scale lift, thermal coupling and structural failure remain unavailable.",
+      "authored_laws": ["euler3d_reference.advance"],
       "note": "The reference solver is explicitly separate from Geant4 transport and must not become a synthetic training truth. Future learned behaviour needs its own validated path."
     },
     "examples/scenarios/nacl_dehydration_reference/nacl_dehydration_reference.js": {
       "status": "reference_only",
       "operators": [],
       "residual": "Illustrative capacity/attachment lattice comparison only; calibrated solubility/kinetics, nucleation/morphology anchors, particle-derived phase lift and metal heat-treatment response remain unavailable.",
+      "authored_laws": ["crystallization_reference.step"],
       "note": "Exact parcel conservation is an implementation check, not experimental validation of NaCl crystallization."
     },
     "examples/scenarios/chemistry_mode/chemistry_mode.js": {
@@ -44,14 +47,16 @@
       "operators": [
         "ctx.cascade"
       ],
-      "residual": "time-resolved evaporation/dissolution/phase-transfer operator"
+      "residual": "time-resolved evaporation/dissolution/phase-transfer operator",
+      "authored_laws": ["beaker_water_n_pentane.frameClock"]
     },
     "examples/scenarios/briggs_rauscher_oscillator/briggs_rauscher_oscillator.js": {
       "status": "reference_only",
       "operators": [
         "ctx.cascade"
       ],
-      "residual": "six-state oscillatory reaction evolution"
+      "residual": "six-state oscillatory reaction evolution",
+      "authored_laws": ["briggs_rauscher_oscillator.stepOscillator"]
     },
     "examples/scenarios/cascade_multiscale_demo/cascade_multiscale_demo.js": {
       "status": "no_active_material_law",
@@ -63,12 +68,14 @@
     "examples/scenarios/cnt_band_structure/cnt_band_structure.js": {
       "status": "reference_only",
       "operators": [],
-      "residual": "chirality-to-band-structure forward law"
+      "residual": "chirality-to-band-structure forward law",
+      "authored_laws": ["cnt_band_structure.tubeProps"]
     },
     "examples/scenarios/cnt_logic_gates/cnt_logic_gates.js": {
       "status": "reference_only",
       "operators": [],
-      "residual": "CNTFET conductance and Fermi turn-on forward laws"
+      "residual": "CNTFET conductance and Fermi turn-on forward laws",
+      "authored_laws": ["cnt_logic_gates.fetG", "cnt_logic_gates.transferId"]
     },
     "examples/scenarios/config_hook_dispatch/config_hook_dispatch.js": {
       "status": "no_active_material_law",
@@ -80,7 +87,8 @@
       "operators": [
         "ctx.cascade"
       ],
-      "residual": "catalytic reaction, heat, trapping and foam-drainage evolution"
+      "residual": "catalytic reaction, heat, trapping and foam-drainage evolution",
+      "authored_laws": ["elephants_toothpaste.advanceParcels", "elephants_toothpaste.stepReaction"]
     },
     "examples/scenarios/glass_from_sand/glass_from_sand.js": {
       "status": "operator_backed",
@@ -97,32 +105,38 @@
       "operators": [
         "ctx.cascade"
       ],
-      "residual": "PBF neighbour pressure, viscosity and cohesion response"
+      "residual": "PBF neighbour pressure, viscosity and cohesion response",
+      "authored_laws": ["glass_of_water_shaken.applyCohesion", "glass_of_water_shaken.applyXSPH", "glass_of_water_shaken.pbf_density_constraint", "water_md.step"]
     },
     "examples/scenarios/h2o_bulk_water/h2o_bulk_water.js": {
       "status": "reference_only",
       "operators": [],
-      "residual": "SPC/E pair forces; SHAKE/RATTLE and integration are numerical prerequisites"
+      "residual": "SPC/E pair forces; SHAKE/RATTLE and integration are numerical prerequisites",
+      "authored_laws": ["water_md.step"]
     },
     "examples/scenarios/h2o_cluster_fluid/h2o_cluster_fluid.js": {
       "status": "reference_only",
       "operators": [],
-      "residual": "flexible-water bond, angle and intermolecular force laws"
+      "residual": "flexible-water bond, angle and intermolecular force laws",
+      "authored_laws": ["h2o_cluster_fluid.computeForces"]
     },
     "examples/scenarios/h2o_diffusion_temperature/h2o_diffusion_temperature.js": {
       "status": "reference_only",
       "operators": [],
-      "residual": "shared SPC/E pair-force evolution"
+      "residual": "shared SPC/E pair-force evolution",
+      "authored_laws": ["water_md.step"]
     },
     "examples/scenarios/h2o_bulk_freeze_boil/h2o_bulk_freeze_boil.js": {
       "status": "reference_only",
       "operators": [],
-      "residual": "mW Stillinger-Weber two- and three-body force evolution (js/trech_water_mw.js) on a fixed ideal ice Ih template; thermostat-imposed temperature program"
+      "residual": "mW Stillinger-Weber two- and three-body force evolution (js/trech_water_mw.js) on a fixed ideal ice Ih template; thermostat-imposed temperature program",
+      "authored_laws": ["water_mw.step"]
     },
     "examples/scenarios/h2o_molecule_stability/h2o_molecule_stability.js": {
       "status": "reference_only",
       "operators": [],
-      "residual": "flexible-water bond and angle force laws"
+      "residual": "flexible-water bond and angle force laws",
+      "authored_laws": ["h2o_molecule_stability.computeForces"]
     },
     "examples/scenarios/hello_world/hello_world.js": {
       "status": "no_active_material_law",
@@ -134,7 +148,8 @@
       "operators": [
         "ctx.cascade"
       ],
-      "residual": "thermal, phase, pair-interface and buoyancy/drag state evolution"
+      "residual": "thermal, phase, pair-interface and buoyancy/drag state evolution",
+      "authored_laws": ["lava_lamp.advanceCarrierThermalField", "lava_lamp.advanceParcelDynamics", "lava_lamp.applyPairDynamics", "lava_lamp.applyThermalAndPhaseState"]
     },
     "examples/scenarios/molecular_series/molecular_series.js": {
       "status": "no_active_material_law",
@@ -150,7 +165,8 @@
         "ctx.cascade",
         "ctx.evolve"
       ],
-      "residual": "default mechanics coupling (opt-in constitutive candidate has failing observer gates) and persistent bond/contact response"
+      "residual": "default mechanics coupling (opt-in constitutive candidate has failing observer gates) and persistent bond/contact response",
+      "authored_laws": ["foam_solver.step", "polyurethane_foam.referenceApplyMechanicsCoupling"]
     },
     "examples/scenarios/spectrum_prediction/spectrum_prediction.js": {
       "status": "no_active_material_law",
@@ -182,22 +198,28 @@
     "examples/scenarios/testscenario_magnetic_resonance/testscenario_magnetic_resonance.js": {
       "status": "reference_only",
       "operators": [],
-      "residual": "Bloch pulse, Curie magnetization and FID forward dynamics"
+      "residual": "Bloch pulse, Curie magnetization and FID forward dynamics",
+      "authored_laws": ["testscenario_magnetic_resonance.blochPulseResponse", "testscenario_magnetic_resonance.curieMagnetization", "testscenario_magnetic_resonance.measureLarmorFromFidMHz"]
     },
     "examples/scenarios/testscenario_magnetic_resonance_brain/testscenario_magnetic_resonance_brain.js": {
       "status": "reference_only",
       "operators": [],
-      "residual": "shared voxel/isochromat magnetic-resonance forward dynamics"
+      "residual": "shared voxel/isochromat magnetic-resonance forward dynamics",
+      "authored_laws": [],
+      "authored_outside_run": "scripts/run_magnetic_resonance_brain.py"
     },
     "examples/scenarios/testscenario_magnetic_resonance_imaging/testscenario_magnetic_resonance_imaging.js": {
       "status": "reference_only",
       "operators": [],
-      "residual": "voxel excitation and synthesized readout forward dynamics"
+      "residual": "voxel excitation and synthesized readout forward dynamics",
+      "authored_laws": ["testscenario_magnetic_resonance_imaging.synthesizeReadout"]
     },
     "examples/scenarios/testscenario_magnetic_resonance_tissues/testscenario_magnetic_resonance_tissues.js": {
       "status": "reference_only",
       "operators": [],
-      "residual": "shared tissue magnetic-resonance forward dynamics"
+      "residual": "shared tissue magnetic-resonance forward dynamics",
+      "authored_laws": [],
+      "authored_outside_run": "scripts/run_magnetic_resonance_tissues.py"
     },
     "examples/scenarios/testscenario_osmotic/testscenario_osmotic.js": {
       "status": "operator_partial",
@@ -206,12 +228,14 @@
         "ctx.react"
       ],
       "residual": "pressure-driven area-conserving membrane response (integrateMembrane) is still authored on both paths",
+      "authored_laws": ["testscenario_osmotic.integrateMembrane"],
       "note": "The default physics_source=operator runs a distilled micro ctx.evolve particle velocity response and a ctx.react channel-passage operator that infers which molecules cross from their size/polarity and the channel's declared width/polarity; the retired Langevin refresh and passage rule are reference* and reachable only with physics_source=reference. Free flight, bath walls and membrane reflection are numerical machinery."
     },
     "examples/scenarios/testscenario_pascal/testscenario_pascal.js": {
       "status": "reference_only",
       "operators": [],
-      "residual": "3D particle bath and tensioned sensor-wall patch constitutive response"
+      "residual": "3D particle bath and tensioned sensor-wall patch constitutive response",
+      "authored_laws": ["testscenario_pascal.advanceSensorWall", "testscenario_pascal.tickBucket"]
     },
     "examples/scenarios/geometry_procedural_assembly/geometry_procedural_assembly.js": {
       "status": "no_active_material_law",

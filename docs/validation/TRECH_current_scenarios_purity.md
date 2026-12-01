@@ -95,7 +95,7 @@ Performance source: [`docs/validation/validation_report.json`](validation_report
 | [h2o_single_molecule](#h2o_single_molecule) | **G** | `configuration_or_transport` | — | 0 / 0 | 0.0 | — | — | none recorded |
 | [hello_world](#hello_world) | **G** | `no_active_material_law` | — | 0 / 0 | 0.0 | — | — | none recorded |
 | [hooks_track_ledger](#hooks_track_ledger) | **G** | `no_active_material_law` | — | 0 / 0 | 0.0 | — | — | 1 pass |
-| [lava_lamp](#lava_lamp) | **C** ⚠ | `operator_partial` | 12% | 1 / 7 | 4.7 | 2×hand | nano→macro | 1 pass |
+| [lava_lamp](#lava_lamp) | **C** ⚠ | `operator_partial` | 12% | 1 / 7 | 4.6 | 2×hand | nano→macro | 1 pass |
 | [molecular_01_ethane](#molecular_01_ethane) | **B** | `configuration_or_transport` | 60% | 3 / 2 | 13.4 | 2×G4 6×dist | atomic→nano | none recorded |
 | [molecular_02_ethanol](#molecular_02_ethanol) | **B** | `configuration_or_transport` | 60% | 3 / 2 | 13.4 | 2×G4 6×dist | atomic→nano | none recorded |
 | [molecular_03_formamide](#molecular_03_formamide) | **B** | `configuration_or_transport` | 60% | 3 / 2 | 13.4 | 2×G4 6×dist | atomic→nano | none recorded |
@@ -252,7 +252,7 @@ Performance source: [`docs/validation/validation_report.json`](validation_report
 - Status: ledger `operator_partial`, companion `operator_partial`.
 - Authored residual still forcing behaviour: time-resolved evaporation/dissolution/phase-transfer operator
 - Inference sites: 1 (`cascade` 1) · law-shaped math: 1 · inference share: 50%
-- Embedded coefficients: 19 in 377 code lines (5.0/100) · top-level literals: 13 · geometry math: 15
+- Embedded coefficients: 19 in 378 code lines (5.0/100) · top-level literals: 13 · geometry math: 15
 - Geant4 fact reads: 6 · seeded RNG draws: 0 · hooks: yes
 - Utility/data includes (not counted): `js/trech_helpers.js`, `js/trech_math.js`, `js/trech_random.js`, `js/trech_material_facts.js`
 - Scale bands reached by declared models: nano → macro
@@ -282,7 +282,7 @@ Performance source: [`docs/validation/validation_report.json`](validation_report
 
 - Status: ledger `—`, companion `configuration_or_transport`.
 - Inference sites: 1 (`cascade` 1) · law-shaped math: 1 · inference share: 50%
-- Embedded coefficients: 19 in 378 code lines (5.0/100) · top-level literals: 13 · geometry math: 15
+- Embedded coefficients: 19 in 379 code lines (5.0/100) · top-level literals: 13 · geometry math: 15
 - Geant4 fact reads: 6 · seeded RNG draws: 0 · hooks: no
 - Inherited from modules: `examples/scenarios/beaker_water_n_pentane/beaker_water_n_pentane.js` — 1 inference / 1 law-shaped / 19 coefficients
 - Utility/data includes (not counted): `js/trech_helpers.js`, `js/trech_math.js`, `js/trech_random.js`, `js/trech_material_facts.js`
@@ -310,7 +310,7 @@ Performance source: [`docs/validation/validation_report.json`](validation_report
 - Status: ledger `reference_only`, companion `reference_only`.
 - Authored residual still forcing behaviour: six-state oscillatory reaction evolution
 - Inference sites: 1 (`cascade` 1) · law-shaped math: 2 · inference share: 33%
-- Embedded coefficients: 43 in 418 code lines (10.3/100) · top-level literals: 39 · geometry math: 3
+- Embedded coefficients: 43 in 419 code lines (10.3/100) · top-level literals: 39 · geometry math: 3
 - Geant4 fact reads: 6 · seeded RNG draws: 0 · hooks: yes
 - Utility/data includes (not counted): `js/trech_helpers.js`, `js/trech_math.js`, `js/trech_random.js`, `js/trech_material_facts.js`
 - Scale bands reached by declared models: nano → macro
@@ -451,7 +451,7 @@ Performance source: [`docs/validation/validation_report.json`](validation_report
 - Status: ledger `reference_only`, companion `reference_only`.
 - Authored residual still forcing behaviour: chirality-to-band-structure forward law
 - Inference sites: 0 · law-shaped math: 0 · inference share: —
-- Embedded coefficients: 14 in 292 code lines (4.8/100) · top-level literals: 8 · geometry math: 17
+- Embedded coefficients: 14 in 293 code lines (4.8/100) · top-level literals: 8 · geometry math: 17
 - Geant4 fact reads: 0 · seeded RNG draws: 0 · hooks: yes
 - Utility/data includes (not counted): `js/trech_helpers.js`, `js/trech_math.js`, `js/trech_random.js`, `js/trech_material_facts.js`
 
@@ -470,7 +470,7 @@ Performance source: [`docs/validation/validation_report.json`](validation_report
 - Status: ledger `reference_only`, companion `reference_only`.
 - Authored residual still forcing behaviour: CNTFET conductance and Fermi turn-on forward laws
 - Inference sites: 0 · law-shaped math: 20 · inference share: 0%
-- Embedded coefficients: 68 in 1013 code lines (6.7/100) · top-level literals: 23 · geometry math: 10
+- Embedded coefficients: 68 in 1015 code lines (6.7/100) · top-level literals: 23 · geometry math: 10
 - Geant4 fact reads: 3 · seeded RNG draws: 0 · hooks: yes
 - Utility/data includes (not counted): `js/trech_helpers.js`, `js/trech_math.js`, `js/trech_random.js`, `js/trech_material_facts.js`
 
@@ -702,7 +702,7 @@ Performance source: [`docs/validation/validation_report.json`](validation_report
 - Status: ledger `reference_only`, companion `reference_only`.
 - Authored residual still forcing behaviour: catalytic reaction, heat, trapping and foam-drainage evolution
 - Inference sites: 1 (`cascade` 1) · law-shaped math: 3 · inference share: 25%
-- Embedded coefficients: 18 in 487 code lines (3.7/100) · top-level literals: 44 · geometry math: 8
+- Embedded coefficients: 18 in 489 code lines (3.7/100) · top-level literals: 44 · geometry math: 8
 - Geant4 fact reads: 10 · seeded RNG draws: 0 · hooks: yes
 - Utility/data includes (not counted): `js/trech_helpers.js`, `js/trech_math.js`, `js/trech_random.js`, `js/trech_material_facts.js`
 - Scale bands reached by declared models: nano → macro
@@ -825,7 +825,7 @@ Comparison/teacher models off the normal path: 5 (hand-authored response surface
 - Status: ledger `operator_partial`, companion `operator_partial`.
 - Authored residual still forcing behaviour: PBF neighbour pressure, viscosity and cohesion response
 - Inference sites: 1 (`cascade` 1) · law-shaped math: 3 · inference share: 25%
-- Embedded coefficients: 63 in 850 code lines (7.4/100) · top-level literals: 28 · geometry math: 34
+- Embedded coefficients: 63 in 853 code lines (7.4/100) · top-level literals: 28 · geometry math: 34
 - Geant4 fact reads: 0 · seeded RNG draws: 0 · hooks: yes
 - Inherited from modules: `js/trech_water_md.js` — 0 inference / 3 law-shaped / 17 coefficients
 - Utility/data includes (not counted): `js/trech_helpers.js`, `js/trech_math.js`, `js/trech_random.js`, `js/trech_material_facts.js`
@@ -935,7 +935,7 @@ Comparison/teacher models off the normal path: 5 (hand-authored response surface
 - Status: ledger `reference_only`, companion `reference_only`.
 - Authored residual still forcing behaviour: flexible-water bond, angle and intermolecular force laws
 - Inference sites: 0 · law-shaped math: 0 · inference share: —
-- Embedded coefficients: 6 in 261 code lines (2.3/100) · top-level literals: 23 · geometry math: 17
+- Embedded coefficients: 6 in 262 code lines (2.3/100) · top-level literals: 23 · geometry math: 17
 - Geant4 fact reads: 0 · seeded RNG draws: 0 · hooks: yes
 - Utility/data includes (not counted): `js/trech_helpers.js`, `js/trech_math.js`, `js/trech_random.js`, `js/trech_material_facts.js`
 
@@ -992,7 +992,7 @@ Comparison/teacher models off the normal path: 5 (hand-authored response surface
 - Status: ledger `reference_only`, companion `reference_only`.
 - Authored residual still forcing behaviour: flexible-water bond and angle force laws
 - Inference sites: 0 · law-shaped math: 3 · inference share: 0%
-- Embedded coefficients: 6 in 311 code lines (1.9/100) · top-level literals: 11 · geometry math: 14
+- Embedded coefficients: 6 in 312 code lines (1.9/100) · top-level literals: 11 · geometry math: 14
 - Geant4 fact reads: 0 · seeded RNG draws: 1 · hooks: yes
 - Utility/data includes (not counted): `js/trech_helpers.js`, `js/trech_math.js`, `js/trech_random.js`, `js/trech_material_facts.js`
 
@@ -1083,7 +1083,7 @@ Comparison/teacher models off the normal path: 5 (hand-authored response surface
 - Status: ledger `operator_partial`, companion `operator_partial`.
 - Authored residual still forcing behaviour: thermal, phase, pair-interface and buoyancy/drag state evolution
 - Inference sites: 1 (`cascade` 1) · law-shaped math: 7 · inference share: 12%
-- Embedded coefficients: 63 in 1351 code lines (4.7/100) · top-level literals: 40 · geometry math: 28
+- Embedded coefficients: 63 in 1355 code lines (4.6/100) · top-level literals: 40 · geometry math: 28
 - Geant4 fact reads: 6 · seeded RNG draws: 0 · hooks: yes
 - Inherited from modules: `js/trech_domain_tracking.js`, `js/trech_domain_learning.js` — 0 inference / 0 law-shaped / 0 coefficients
 - Utility/data includes (not counted): `js/trech_helpers.js`, `js/trech_math.js`, `js/trech_random.js`, `js/trech_material_facts.js`
@@ -1580,7 +1580,7 @@ Comparison/teacher models off the normal path: 5 (hand-authored response surface
 - Status: ledger `reference_only`, companion `reference_only`.
 - Authored residual still forcing behaviour: Bloch pulse, Curie magnetization and FID forward dynamics
 - Inference sites: 0 · law-shaped math: 4 · inference share: 0%
-- Embedded coefficients: 8 in 424 code lines (1.9/100) · top-level literals: 17 · geometry math: 8
+- Embedded coefficients: 8 in 427 code lines (1.9/100) · top-level literals: 17 · geometry math: 8
 - Geant4 fact reads: 4 · seeded RNG draws: 3 · hooks: yes
 - Utility/data includes (not counted): `js/trech_helpers.js`, `js/trech_math.js`, `js/trech_random.js`, `js/trech_material_facts.js`
 
@@ -1618,7 +1618,7 @@ Comparison/teacher models off the normal path: 5 (hand-authored response surface
 - Status: ledger `reference_only`, companion `reference_only`.
 - Authored residual still forcing behaviour: voxel excitation and synthesized readout forward dynamics
 - Inference sites: 0 · law-shaped math: 1 · inference share: 0%
-- Embedded coefficients: 6 in 270 code lines (2.2/100) · top-level literals: 14 · geometry math: 6
+- Embedded coefficients: 6 in 271 code lines (2.2/100) · top-level literals: 14 · geometry math: 6
 - Geant4 fact reads: 3 · seeded RNG draws: 1 · hooks: yes
 - Utility/data includes (not counted): `js/trech_helpers.js`, `js/trech_math.js`, `js/trech_random.js`, `js/trech_material_facts.js`
 
@@ -1657,7 +1657,7 @@ Comparison/teacher models off the normal path: 5 (hand-authored response surface
 - Authored residual still forcing behaviour: pressure-driven area-conserving membrane response (integrateMembrane) is still authored on both paths
 - Ledger note: The default physics_source=operator runs a distilled micro ctx.evolve particle velocity response and a ctx.react channel-passage operator that infers which molecules cross from their size/polarity and the channel's declared width/polarity; the retired Langevin refresh and passage rule are reference* and reachable only with physics_source=reference. Free flight, bath walls and membrane reflection are numerical machinery.
 - Inference sites: 2 (`evolve` 1, `react` 1) · law-shaped math: 0 · inference share: 100%
-- Embedded coefficients: 13 in 1013 code lines (1.3/100) · top-level literals: 32 · geometry math: 19
+- Embedded coefficients: 13 in 1014 code lines (1.3/100) · top-level literals: 32 · geometry math: 19
 - Geant4 fact reads: 0 · seeded RNG draws: 5 · hooks: yes
 - Comparison-only (excluded): functions `referenceApplyLangevinThermostat`, `referenceChannelPasses`, `referenceStepParticle`
 - Utility/data includes (not counted): `js/trech_helpers.js`, `js/trech_math.js`, `js/trech_random.js`, `js/trech_material_facts.js`
@@ -1689,7 +1689,7 @@ Comparison/teacher models off the normal path: 5 (hand-authored response surface
 - Status: ledger `reference_only`, companion `reference_only`.
 - Authored residual still forcing behaviour: 3D particle bath and tensioned sensor-wall patch constitutive response
 - Inference sites: 0 · law-shaped math: 0 · inference share: —
-- Embedded coefficients: 18 in 617 code lines (2.9/100) · top-level literals: 36 · geometry math: 3
+- Embedded coefficients: 18 in 619 code lines (2.9/100) · top-level literals: 36 · geometry math: 3
 - Geant4 fact reads: 0 · seeded RNG draws: 0 · hooks: yes
 - Utility/data includes (not counted): `js/trech_helpers.js`, `js/trech_math.js`, `js/trech_random.js`, `js/trech_material_facts.js`
 

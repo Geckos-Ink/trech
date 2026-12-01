@@ -211,6 +211,7 @@ function pouredPoint(particle, progress, nozzle, target, frame) {
 }
 
 function frameClock(frameIndex) {
+  TRECH_TRACE.authored("beaker_water_n_pentane.frameClock");  // residual authored law (migration ledger)
   if (frameIndex <= TIMELINE.separationEnd) {
     const playback = frameIndex / TIMELINE.separationEnd * TIMELINE.separationPlaybackEndS;
     return {

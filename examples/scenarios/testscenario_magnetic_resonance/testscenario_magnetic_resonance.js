@@ -196,6 +196,7 @@ function blochPulseResponseMxy(deltaOmega, omega1, tau, nSteps) {
 // The same RK4 pass, returning the whole rotating-frame magnetization at the end of the pulse
 // (the 3D observer frames draw this vector; the sweep records its transverse magnitude).
 function blochPulseResponse(deltaOmega, omega1, tau, nSteps, path) {
+  TRECH_TRACE.authored("testscenario_magnetic_resonance.blochPulseResponse");  // residual authored law (migration ledger)
   const dt = tau / nSteps;
   let mx = 0.0, my = 0.0, mz = 1.0;
   const every = Math.max(1, Math.floor(nSteps / 40));
@@ -222,6 +223,7 @@ function blochPulseResponse(deltaOmega, omega1, tau, nSteps, path) {
 // number density nPerM3 in field b0 at temperature T. M0 ~ N -> this is the ONLY
 // place the Geant4 proton density enters the signal amplitude.
 function curieMagnetization(nPerM3, b0, tempK) {
+  TRECH_TRACE.authored("testscenario_magnetic_resonance.curieMagnetization");  // residual authored law (migration ledger)
   const g = PHYS.gammaProton;
   return (nPerM3 * g * g * PHYS.hbar * PHYS.hbar * b0) / (4.0 * PHYS.kB * tempK);
 }
@@ -239,6 +241,7 @@ function sweepFrequencyMHz(index) {
 // omega0 = gamma*B0 (gamma = proton constant, B0 = machine), so recovering that
 // frequency demonstrates the Larmor relation rather than assuming it.
 function measureLarmorFromFidMHz(state, rng) {
+  TRECH_TRACE.authored("testscenario_magnetic_resonance.measureLarmorFromFidMHz");  // residual authored law (migration ledger)
   const omega0 = state.omega0;
   const tWin = 30.0e-6;                                   // ~2000 cycles at 64 MHz
   const dt = 1.0 / (8.0 * MACHINE.sweepHiMHz * 1.0e6);     // Nyquist-safe for the band

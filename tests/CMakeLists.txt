@@ -470,6 +470,14 @@ if (TRECH_ENABLE_GEANT4 AND Python3_Interpreter_FOUND)
       "$<TARGET_FILE:trech>")
   set_tests_properties(trech_run_failure_provenance PROPERTIES TIMEOUT 400)
 endif()
+# Every residual authored law in tools/validation/js_law_audit.json (authored_laws) is reported at
+# runtime through ctx.authored / TRECH_TRACE.authored, and no unlisted one is.
+if (TRECH_ENABLE_GEANT4 AND Python3_Interpreter_FOUND)
+  add_test(NAME trech_authored_ledger
+    COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/test_authored_ledger.py"
+      "$<TARGET_FILE:trech>")
+  set_tests_properties(trech_authored_ledger PROPERTIES TIMEOUT 600)
+endif()
 # Resim policies on both model backends: JSON networks and TorchScript modules (LibTorch) with the
 # same sidecar trust metadata route identically and write identical scores/events/emits/queue.
 if (TRECH_ENABLE_GEANT4)

@@ -149,6 +149,12 @@ The observation-only engine trace (2026-11-22): a process-wide, mutex-guarded ve
   `TrechRunAction::EndOfRunAction` on the master): level, categories, path, batch index, seq,
   summary hash, totals, verdict. Absent when off, so untraced records keep their bytes. Tallies
   are kept twice (session and since-last-batch); `summary()` is the session.
+- **Authored-law ledger:** every residual authored law reports itself at runtime
+  (`TRECH_TRACE.authored("<scenario>.<function>")` or a solver library's `<library>.<step>`), and
+  `tools/validation/js_law_audit.json` lists the names per scenario in `authored_laws`.
+  `tools/validation/trech_validation/authored_ledger.py` checks a traced run's summary against it
+  (CTest `trech_authored_ledger`). Add the report and the ledger name in the same change as any new
+  or moved residual law; retire both when the law becomes an engine operator.
 - **Failure provenance:** `trech run` (`apps/trech-cli/main.cpp`, `RunFailureContext`) tracks the
   stage (`evaluate`, `config`, `on_init`, `prepare`, `geant4`). When the command throws and
   `provenanceRecordsWritten()` (a process counter in `Provenance.cpp`) is still 0, it appends one

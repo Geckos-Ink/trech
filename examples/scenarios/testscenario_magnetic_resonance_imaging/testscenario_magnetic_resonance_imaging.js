@@ -138,6 +138,7 @@ function protonDensityOf(ctx, name) {
 // gradient-induced offset frequency of voxel i (in the rotating frame at omega0).
 // This is the acquired MRI echo; its DFT is the image.
 function synthesizeReadout(voxels, rng) {
+  TRECH_TRACE.authored("testscenario_magnetic_resonance_imaging.synthesizeReadout");  // residual authored law (migration ledger)
   const N = MACHINE.readoutSamples;
   const dt = MACHINE.readoutS / N;
   const gGx = PHYS.gammaProton * MACHINE.gradientTPerM;

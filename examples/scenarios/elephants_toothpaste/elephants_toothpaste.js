@@ -195,6 +195,7 @@ function inferredCoefficients(cascade) {
 //   peroxide = remaining H2O2 fraction; the iodide catalyst is regenerated each
 //   cycle (I- -> IO- -> I-), so the rate stays first-order in peroxide.
 function stepReaction(s, c, dt) {
+  TRECH_TRACE.authored("elephants_toothpaste.stepReaction");  // residual authored law (migration ledger)
   const arr = Math.exp(c.activationTemperatureK *
     (1.0 / APPARATUS.initialTemperatureK - 1.0 / s.temperatureK));
   const rate = c.catalysedRatePerS * arr;
@@ -307,6 +308,7 @@ function initParcels(state) {
 }
 
 function advanceParcels(state, dt) {
+  TRECH_TRACE.authored("elephants_toothpaste.advanceParcels");  // residual authored law (migration ledger)
   const totalVolume = POOL_VOLUME_MM3 * (1.0 + state.foamVolumes);
   const blendFactor = 1.0 - Math.exp(-PARCEL_RELAX_PER_S * dt);
   const bulge = RENDER_BULGE_PER_SIGMA * renderSigmaMm(state);

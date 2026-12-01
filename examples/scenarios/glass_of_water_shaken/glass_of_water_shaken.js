@@ -565,6 +565,7 @@ globalThis.TRECH_HOOKS = {
     buildNeighbors(s, n);
 
     // 3) density-constraint solve (Jacobi, full constraint)
+    TRECH_TRACE.authored("glass_of_water_shaken.pbf_density_constraint");  // residual authored law
     const rho0 = s.rho0, invRho0 = 1.0 / rho0;
     for (let it = 0; it < SOLVER_ITERS; it++) {
       for (let i = 0; i < n; i++) {
@@ -714,6 +715,7 @@ function projectWalls(xp, yp, zp, n) {
 
 // ---- XSPH viscosity: v_i += c * sum_j (v_j - v_i) W(r) / rho0. ----
 function applyXSPH(s, n) {
+  TRECH_TRACE.authored("glass_of_water_shaken.applyXSPH");  // residual authored law (migration ledger)
   const { vx, vy, vz, xpx, xpy, xpz, dvx, dvy, dvz, nbrCount, nbrIdx } = s;
   const c = s.viscosity, invRho0 = 1.0 / s.rho0;
   if (c <= 0) return;
@@ -737,6 +739,7 @@ function applyXSPH(s, n) {
 //      cascade-scaled. Draws separated drops together so they merge on contact
 //      and holds the free surface smooth. ----
 function applyCohesion(s, n) {
+  TRECH_TRACE.authored("glass_of_water_shaken.applyCohesion");  // residual authored law (migration ledger)
   const { vx, vy, vz, xpx, xpy, xpz, dvx, dvy, dvz, nbrCount, nbrIdx } = s;
   const g = s.surfaceTension;
   if (g <= 0) return;
