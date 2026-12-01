@@ -475,6 +475,11 @@ if (TRECH_ENABLE_GEANT4 AND Python3_Interpreter_FOUND)
     COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/test_pubchem_provenance.py"
       "$<TARGET_FILE:trech>")
   set_tests_properties(trech_pubchem_provenance PROPERTIES TIMEOUT 300)
+  # analytic.stepEnergyBalance: the energy balance of every recorded Geant4 step (EnergyBalance.hpp).
+  add_test(NAME trech_step_energy_balance
+    COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/test_step_energy_balance.py"
+      "$<TARGET_FILE:trech>")
+  set_tests_properties(trech_step_energy_balance PROPERTIES TIMEOUT 400)
 endif()
 # Every residual authored law in tools/validation/js_law_audit.json (authored_laws) is reported at
 # runtime through ctx.authored / TRECH_TRACE.authored, and no unlisted one is.

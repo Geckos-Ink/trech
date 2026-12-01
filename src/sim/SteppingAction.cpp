@@ -12,6 +12,9 @@
 #include "G4EmProcessSubType.hh"
 #include "G4HadronicProcessType.hh"
 #include "G4GammaGeneralProcess.hh"
+#include "G4HadronicInteraction.hh"
+#include "G4HadronicProcess.hh"
+#include "G4Nucleus.hh"
 #include "G4LogicalVolume.hh"
 #include "G4Element.hh"
 #include "G4Isotope.hh"
@@ -210,6 +213,88 @@ std::string opticalBoundaryClass(const G4Track* track) {
 
 }  // namespace
 
+namespace {
+
+// One particle as the every-step energy balance sees it (sim/EnergyBalance.hpp).
+sim::energy_balance::Body bodyOf(const G4ParticleDefinition* def, double kinetic) {
+  sim::energy_balance::Body body;
+  body.kinetic = kinetic / MeV;
+  if (!def) return body;
+  body.mass = def->GetPDGMass() / MeV;
+  const int pdg = def->GetPDGEncoding();
+  body.electronLepton = (pdg == 11 || pdg == 12) ? 1 : (pdg == -11 || pdg == -12) ? -1 : 0;
+  body.baryon = def->GetBaryonNumber();
+  body.charge = static_cast<int>(std::lround(def->GetPDGCharge() / eplus));
+  return body;
+}
+
+// Energy balance E_pre + Q = E_post + sum T_i + deposit of one step, any process and generation
+// (analytic.stepEnergyBalance). Reads the step record only.
+void accountStepEnergy(const G4Step* step, TrechRunAction* runAction) {
+  const auto* track = step->GetTrack();
+  const auto* pre = step->GetPreStepPoint();
+  const auto* post = step->GetPostStepPoint();
+  if (!track || !pre || !post) return;
+  const auto* process = post->GetProcessDefinedStep();
+  const std::string name = process ? std::string(process->GetProcessName()) : std::string("none");
+  // The incoming particle still exists after the step unless a process removed it; leaving the
+  // world also kills the track, but the particle and its energy leave intact.
+  const auto status = track->GetTrackStatus();
+  const bool survives = (status != fStopAndKill && status != fKillTrackAndSecondaries) ||
+                        post->GetStepStatus() == fWorldBoundary;
+  std::vector<sim::energy_balance::Body> products;
+  if (const auto* secondaries = step->GetSecondaryInCurrentStep()) {
+    products.reserve(secondaries->size());
+    for (const auto* secondary : *secondaries) {
+      products.push_back(bodyOf(secondary->GetDefinition(), secondary->GetKineticEnergy()));
+    }
+  }
+  int targetA = 0, targetZ = 0;
+  bool hadronicStep = false;
+  // Geant4's own conservation levels for this hadronic final state (relative, absolute MeV):
+  // those of the model the process chose, or, when it keeps none (hadElastic), the strictest of
+  // its registered models.
+  double relativeLevel = 0.0, absoluteLevel = 0.0;
+  if (process && process->GetProcessType() == fHadronic) {
+    if (auto* hadronic = dynamic_cast<G4HadronicProcess*>(const_cast<G4VProcess*>(process))) {
+      hadronicStep = true;
+      if (const auto* nucleus = hadronic->GetTargetNucleus()) {
+        targetA = nucleus->GetA_asInt();
+        targetZ = nucleus->GetZ_asInt();
+      }
+      bool found = false;
+      const auto take = [&](const G4HadronicInteraction* model) {
+        const auto levels = model->GetFatalEnergyCheckLevels();
+        relativeLevel = found ? std::min(relativeLevel, levels.first) : levels.first;
+        absoluteLevel = found ? std::min(absoluteLevel, levels.second / MeV) : levels.second / MeV;
+        found = true;
+      };
+      if (const auto* model = hadronic->GetHadronicInteraction()) {
+        take(model);
+      } else {
+        for (const auto* model : hadronic->GetHadronicInteractionList()) {
+          if (model) take(model);
+        }
+      }
+    }
+  }
+  const auto account = sim::energy_balance::stepAccount(
+      bodyOf(track->GetDefinition(), pre->GetKineticEnergy()), survives, post->GetKineticEnergy() / MeV,
+      products, targetA, targetZ, step->GetTotalEnergyDeposit() / MeV, electron_mass_c2 / MeV,
+      [](int a, int z) { return G4NucleiProperties::GetNuclearMass(a, z) / MeV; });
+  const bool violated =
+      account.accountable &&
+      (hadronicStep ? !sim::energy_balance::withinHadronicLevels(account.absoluteResidual,
+                                                                 pre->GetKineticEnergy() / MeV,
+                                                                 relativeLevel, absoluteLevel)
+                    : !(account.relativeResidual <= sim::energy_balance::kRelativeTolerance));
+  runAction->AddStepEnergyBalance(name, hadronicStep, account.accountable, violated,
+                                  account.stoppedInMedium, account.relativeResidual,
+                                  account.absoluteResidual, account.restMassReleased, account.reason);
+}
+
+}  // namespace
+
 void TrechSteppingAction::UserSteppingAction(const G4Step* step) {
   sim::g4trace::step(step);  // observation-only; returns at once when the trace is off
   const auto* track = step->GetTrack();
@@ -228,6 +313,7 @@ void TrechSteppingAction::UserSteppingAction(const G4Step* step) {
         const_cast<TrechEventAction*>(
             static_cast<const TrechEventAction*>(manager->GetUserEventAction()));
     if (runAction) {
+      if (runAction->StepEnergyBalanceEnabled()) accountStepEnergy(step, runAction);
       const bool shouldDispatchStepHook = runAction->RecordHookOnStep();
       if (shouldDispatchStepHook) {
         int eventId = -1;

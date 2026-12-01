@@ -160,6 +160,62 @@ void energyBalancePairs() {
   }
 }
 
+void stepAccountPairs() {
+  // energy_balance::stepAccount (analytic.stepEnergyBalance): the rest-mass term Q of any step
+  // from lepton, baryon and charge bookkeeping, then the same residual as relativeResidual.
+  namespace eb = trech::sim::energy_balance;
+  const double me = 0.51099895, mp = 938.272, mn = 939.565;
+  const auto mass = [&](int a, int z) {
+    if (a == 1) return z == 1 ? mp : mn;
+    return a == 2 && z == 1 ? 1875.613 : 0.0;  // deuteron; others unknown here
+  };
+  const eb::Body gamma{0.0, 10.0, 0, 0, 0};
+  const auto electron = [&](double t) { return eb::Body{me, t, 1, 0, -1}; };
+  const auto positron = [&](double t) { return eb::Body{me, t, -1, 0, 1}; };
+  int bad = 0;
+  // Conversion: Q = -2 m_e, no atomic electron.
+  auto conv = eb::stepAccount(gamma, false, 0.0, {electron(6.0), positron(10.0 - 2 * me - 6.0)}, 0, 0, 0.0, me, mass);
+  bad += !(conv.accountable && conv.atomicElectrons == 0 && std::abs(conv.restMassReleased + 2 * me) < 1e-15 &&
+           conv.relativeResidual <= eb::kRelativeTolerance);
+  // Annihilation at rest: the positron and one atomic electron become two photons, Q = +2 m_e.
+  auto annihil = eb::stepAccount(positron(0.0), false, 0.0, {{0.0, me, 0, 0, 0}, {0.0, me, 0, 0, 0}}, 0, 0, 0.0, me, mass);
+  bad += !(annihil.accountable && annihil.atomicElectrons == 1 && std::abs(annihil.restMassReleased - 2 * me) < 1e-15 &&
+           annihil.relativeResidual <= eb::kRelativeTolerance);
+  // Ionisation: a delta electron comes from an atom, Q = 0.
+  auto ioni = eb::stepAccount(electron(5.0), true, 4.0, {electron(0.7)}, 0, 0, 0.3, me, mass);
+  bad += !(ioni.accountable && ioni.atomicElectrons == 1 && ioni.restMassReleased == 0.0 &&
+           ioni.relativeResidual <= eb::kRelativeTolerance);
+  // An electron slowed to rest and removed stays in the medium.
+  auto stopped = eb::stepAccount(electron(0.01), false, 0.0, {}, 0, 0, 0.01, me, mass);
+  bad += !(stopped.accountable && stopped.stoppedInMedium && stopped.relativeResidual == 0.0);
+  // A neutron killer removes kinetic energy: reported, not graded.
+  const eb::Body neutron{mn, 2.0, 0, 1, 0};
+  bad += eb::stepAccount(neutron, false, 2.0, {}, 0, 0, 0.0, me, mass).reason != "removed_with_kinetic_energy";
+  // Elastic scatter on hydrogen with the recoil below threshold: the residual nucleus is the
+  // target, Q = 0, its energy is in the deposit.
+  auto elastic = eb::stepAccount(neutron, true, 1.5, {}, 1, 1, 0.5, me, mass);
+  bad += !(elastic.accountable && elastic.residualA == 1 && elastic.residualZ == 1 &&
+           std::abs(elastic.restMassReleased) < 1e-12 && elastic.absoluteResidual < 1e-12);
+  // Radiative capture n + p -> d + gamma releases the deuteron binding energy.
+  const double binding = mn + mp - 1875.613;
+  auto capture = eb::stepAccount({mn, 0.0, 0, 1, 0}, false, 0.0, {{1875.613, 0.0, 0, 2, 1}, {0.0, binding, 0, 0, 0}},
+                                 1, 1, 0.0, me, mass);
+  bad += !(capture.accountable && std::abs(capture.restMassReleased - binding) < 1e-9 && capture.absoluteResidual < 1e-9);
+  // Negative controls: an unknown residual nucleus and more baryons out than in are not graded;
+  // a step that loses energy is graded and fails.
+  bad += eb::stepAccount(neutron, true, 1.5, {}, 7, 3, 0.5, me, mass).reason != "unknown_target_nucleus";
+  bad += eb::stepAccount(gamma, false, 0.0, {neutron}, 0, 0, 0.0, me, mass).reason != "baryon_or_charge";
+  auto lossy = eb::stepAccount(electron(5.0), true, 4.0, {}, 0, 0, 0.5, me, mass);
+  bad += !(lossy.accountable && lossy.relativeResidual > eb::kRelativeTolerance);
+  // Geant4's hadronic rule: outside only when beyond BOTH the absolute and relative levels.
+  bad += !eb::withinHadronicLevels(0.5, 10.0, 0.02, 1.0) + eb::withinHadronicLevels(2.0, 10.0, 0.02, 1.0) +
+         !eb::withinHadronicLevels(2.0, 200.0, 0.02, 1.0);
+  if (bad) {
+    std::fprintf(stderr, "stepAccount: %d case(s) failed\n", bad);
+    failures += bad;
+  }
+}
+
 void twoBodyPairs() {
   // Trech.Laws.TwoBody.compton_relation: the classic scatteredEnergyRatio must give kinematics
   // that conserve three-momentum when the electron is built the way Geant4's free-electron model
@@ -3505,6 +3561,7 @@ int main(int argc, char** argv) {
   try {
     comptonPairs();
     energyBalancePairs();
+    stepAccountPairs();
     twoBodyPairs();
     attenuationPairs();
     latticePairs();

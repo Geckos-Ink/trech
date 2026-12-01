@@ -252,6 +252,42 @@ grep run_end build/out_compton/trech_scores.jsonl | python3 -c \
   "import json,sys; print([c for c in json.load(sys.stdin)['law_checks'] if c['origin']=='engine'])"
 ```
 
+**Energy balance on every step** (since 2026-12-02). With `analytic: {stepEnergyBalance: true}`
+in the config, the engine checks the same balance on every step Geant4 records, for every
+process and every generation, including the rest-mass term `Q`:
+
+```text
+E_pre + Q = E_post + sum T_secondary + deposit
+```
+
+`Q` is the rest-mass energy the step released, worked out from bookkeeping rather than from a
+per-process table:
+
+- Electron-flavour lepton number is conserved, so each electron a step adds (a Compton or delta
+  electron, or the electron a positron annihilates with) came from an atom and brings its mass.
+  A gamma conversion therefore releases `Q = −2 mₑc²` and an annihilation `+2 mₑc²`.
+- A hadronic step's target nucleus (read from the process) brings its nuclear mass.
+- Baryons and charge that entered but left as no track are one residual nucleus (for example a
+  recoil below the tracking threshold, whose energy is in the deposit), and its mass leaves.
+- A particle slowed to rest and removed with nothing replacing it stays in the medium.
+- A particle a process removes with kinetic energy and nothing else (the neutron killer, a user
+  time cut) takes energy out of the simulation; that step is counted as
+  `removed_with_kinetic_energy`, not graded.
+
+Two engine law checks result. `energy.step_balance_all` covers electromagnetic, decay and
+transport steps at the strict `1e-12` relative tolerance. `energy.step_balance_hadronic` grades
+each hadronic step by Geant4's own rule for its model: a step fails only when its absolute
+residual exceeds both the model's absolute level and its relative level times the projectile
+energy (`G4HadronicInteraction::GetFatalEnergyCheckLevels`). Its `max_abs_error` is in MeV. The
+scores' `step_energy_balance` block lists each process's samples, violations, largest residuals,
+largest `|Q|` and the steps it could not account for, by reason. On 2026-12-02, 30-event runs in
+water closed every non-hadronic step to at most `1.6e-16` relative (gamma, electron, positron,
+neutron, proton, pion, muon and alpha beams). Hadronic steps closed to about `5e-10` MeV, apart
+from pion and muon capture at rest (about 0.17 MeV, inside Geant4's levels). `conv` and
+`annihil` released exactly `2 mₑc²` (Geant4's `0.51099891 MeV` electron mass). Scores without
+the flag are unchanged; `tests/test_step_energy_balance.py` (CTest `trech_step_energy_balance`)
+checks all of this.
+
 To check the proofs yourself you need Lean and Mathlib's prebuilt files (a one-time download
 of about 7 GB):
 

@@ -24,7 +24,12 @@ engine runs four classic checks itself: `Lattice` checks its pair's hypotheses o
 check records `energy.step_balance` over every first Compton scatter and
 `compton.momentum_balance` (the `Trech.Laws.TwoBody` hypothesis) over those whose products are all
 tracks, read from Geant4's step record in `SteppingAction` (`sim/EnergyBalance.hpp`; relative
-tolerance `1e-12`, plus the stated `momentumRoundingBound` for momentum). Runs record their checks (2026-11-22): `law_checks`
+tolerance `1e-12`, plus the stated `momentumRoundingBound` for momentum). With
+`analytic.stepEnergyBalance` (2026-12-02) every recorded step of every generation is graded:
+`energy_balance::stepAccount` forms `Q` from lepton/baryon/charge bookkeeping and nuclear
+masses, `StepBalanceTally` merges per process, and run end records `energy.step_balance_all`
+(non-hadronic, `1e-12`) and `energy.step_balance_hadronic` (Geant4's model levels) plus the
+scores' `step_energy_balance` block. Runs record their checks (2026-11-22): `law_checks`
 in the `run_end` scores (origins `engine` and `validation`) and a provenance `formal` object
 with the build-embedded law-source hashes and, with `--formal-audit`, the Lean audit identity.
 No config field. One bundled companion records checks (`analytic_compton_transfer`).

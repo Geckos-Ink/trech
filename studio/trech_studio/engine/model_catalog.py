@@ -1,8 +1,9 @@
 """Find and read model files for the model browser (file IO only; parsing is ``model_catalog``).
 
 Scans the repository's model folders, the ``trech-ml`` store and any folder the user added for
-``generic_surrogate_v1/v2/v3`` JSON files and evolved TorchScript twins (``*.arch.json`` beside a
-``.pt``), and reads ``trech_arch_outcome_v1`` records so each generated model shows what the
+``generic_surrogate_v1/v2/v3`` JSON files, evolved TorchScript twins (``*.arch.json`` beside a
+``.pt``), TorchScript modules described only by their ``.pt.io.json`` sidecar, and the
+``ridge_optics_n_v1`` / ``logistic_stratifier_v1`` loader formats, and reads ``trech_arch_outcome_v1`` records so each generated model shows what the
 engine decided about it. Each file is hashed (SHA-256) so a loaded run's recorded model snapshot
 can be matched by bytes, not by name. Nothing is executed or loaded as a model.
 """
@@ -22,7 +23,8 @@ GENERATED_ROOT = "build/arch"
 SKIP_DIRS = {".git", "node_modules", "__pycache__", ".venv", "venv", "thirds"}
 MAX_BYTES = 32 * 1024 * 1024
 MAX_FILES = 20000
-MARKERS = (b"generic_surrogate_v", b"trech_evolved_arch_v1", b"trech_arch_outcome_v1")
+MARKERS = (b"generic_surrogate_v", b"trech_evolved_arch_v1", b"trech_arch_outcome_v1",
+           b"trech_torchscript_io_v1", b"ridge_optics_n_v1", b"logistic_stratifier_v1")
 
 
 @dataclass
@@ -109,9 +111,12 @@ def scan_models(repo_root: Path, store: Optional[Path] = None,
         if key in visited:
             continue
         visited.add(key)
-        if path.name.endswith((".manifest.json", ".pt.io.json", ".search.json", ".worker_request.json",
+        if path.name.endswith((".manifest.json", ".search.json", ".worker_request.json",
                                ".worker_result.json")):
             continue
+        if path.name.endswith(".pt.io.json") and \
+                path.with_name(path.name[: -len(".pt.io.json")] + ".arch.json").exists():
+            continue  # the evolved twin already describes this module
         try:
             size = path.stat().st_size
             if size > MAX_BYTES:
@@ -136,17 +141,32 @@ def scan_models(repo_root: Path, store: Optional[Path] = None,
 
     for path, data in payloads.items():
         model_path = path
+        missing_module = ""
         if data.get("schema") == "trech_evolved_arch_v1" and path.name.endswith(".arch.json"):
             pt = path.with_name(path.name[: -len(".arch.json")] + ".pt")
             if pt.exists():
                 model_path = pt
+        elif data.get("schema") == "trech_torchscript_io_v1" and path.name.endswith(".pt.io.json"):
+            pt = path.with_name(path.name[: -len(".io.json")])
+            if pt.exists():
+                model_path = pt
+            else:
+                missing_module = f"the sidecar's module {pt.name} is not in this folder"
         resolved = str(model_path.resolve())
         trained = data.get("trained_from") if isinstance(data.get("trained_from"), dict) else {}
         generated = resolved in decisions or trained.get("generator") in ("evolvo_gfsl_nn", "classic_native")
         entry = describe_model(data, path, _origin(path, repo_root, store, generated))
         entry.path = model_path
+        if model_path != path:
+            entry.descriptor = path
         entry.decisions = decisions.get(resolved, [])
         entry.sha256 = _sha256(model_path)
+        if missing_module:
+            entry.error = missing_module
+        elif data.get("schema") == "trech_torchscript_io_v1" and \
+                data.get("model_sha256") not in (None, entry.sha256):
+            # GenericSurrogate refuses such a pair: the sidecar describes other module bytes.
+            entry.error = "the sidecar's model_sha256 does not match this module; the engine refuses to load it"
         try:
             entry.size_bytes = model_path.stat().st_size
         except OSError:

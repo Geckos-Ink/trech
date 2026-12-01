@@ -203,3 +203,65 @@ def test_browser_dialog_groups_filters_and_remembers_folders(tmp_path):
     assert reopened.extra_folders == [extra.parent]
     reopened.forget_folders()
     assert reopened.extra_folders == [] and len(reopened.entries()) == 2
+
+
+def test_loader_formats_and_sidecar_only_torchscript(tmp_path):
+    """2026-12-02: ridge/logistic loader formats and `.pt` modules known only by their IO sidecar."""
+    repo = tmp_path / "repo"
+    write(repo / "data" / "ridge.json", {"model": "ridge_optics_n_v1", "elements": ["H", "O"],
+                                         "weights": [0.1, 0.2, 0.3], "mean": [0, 0, 0], "std": [1, 1, 1],
+                                         "bias": 1.3, "ridge_lambda": 1.0})
+    write(repo / "data" / "strat.json", {"model": "logistic_stratifier_v1", "feature_names": ["edep", "steps"],
+                                         "weights": [1.0, -1.0], "mean": [0, 0], "std": [1, 1],
+                                         "bias": 0.0, "threshold": 0.4})
+    module = repo / "data" / "net.pt"
+    module.write_bytes(b"module bytes")
+    sha = hashlib.sha256(b"module bytes").hexdigest()
+    write(repo / "data" / "net.pt.io.json", {"schema": "trech_torchscript_io_v1", "model_sha256": sha,
+                                             "input_features": ["t"], "output_features": ["y"],
+                                             "trained_scale_bands": ["micro"],
+                                             "holdout": {"r2_min": 0.97, "samples": 40}})
+    (repo / "data" / "stale.pt").write_bytes(b"other bytes")
+    write(repo / "data" / "stale.pt.io.json", {"schema": "trech_torchscript_io_v1", "model_sha256": sha,
+                                               "input_features": ["t"], "output_features": ["y"]})
+    write(repo / "data" / "orphan.pt.io.json", {"schema": "trech_torchscript_io_v1", "model_sha256": sha,
+                                                "input_features": ["t"], "output_features": ["y"]})
+    # A module with an evolved twin is listed once, through the twin.
+    (repo / "data" / "evo.pt").write_bytes(b"evolved")
+    write(repo / "data" / "evo.arch.json", {"schema": "trech_evolved_arch_v1", "input_features": ["a"],
+                                            "output_features": ["b"], "trained_from": {"parameter_count": 3}})
+    write(repo / "data" / "evo.pt.io.json", {"schema": "trech_torchscript_io_v1", "input_features": ["a"],
+                                             "output_features": ["b"]})
+    scan = scan_models(repo, None)
+    by_name = {e.name: e for e in scan.entries}
+    assert set(by_name) == {"ridge.json", "strat.json", "net.pt", "stale.pt", "orphan.pt", "evo.pt"}
+    ridge, strat, net = by_name["ridge.json"], by_name["strat.json"], by_name["net.pt"]
+    assert ridge.format == "ridge" and ridge.inputs == ["H", "O", "density_gcm3"] and ridge.parameters == 4
+    assert ridge.outputs == ["refractive_index"] and "engine loader assigns" in entry_html(ridge)
+    assert strat.format == "logistic" and strat.inputs == ["edep", "steps"] and strat.outputs == ["p_exceptional"]
+    assert net.format == "torchscript" and net.path == module and net.descriptor == repo / "data" / "net.pt.io.json"
+    assert net.bands == ["micro"] and net.holdout_r2 == 0.97 and not net.error and net.sha256 == sha
+    assert net.readable_path.name == "net.pt.io.json" and "Described by" in entry_html(net, repo)
+    assert "does not match this module" in by_name["stale.pt"].error
+    assert "not in this folder" in by_name["orphan.pt"].error
+    assert by_name["evo.pt"].schema == "trech_evolved_arch_v1"
+
+
+def test_browser_reveal_and_open_actions(tmp_path):
+    repo = tmp_path / "repo"
+    module = repo / "data" / "net.pt"
+    module.parent.mkdir(parents=True)
+    module.write_bytes(b"m")
+    write(repo / "data" / "net.pt.io.json", {"schema": "trech_torchscript_io_v1", "input_features": ["t"],
+                                             "output_features": ["y"]})
+    opened, revealed = [], []
+    browser = ModelBrowser(repo, None, settings=QSettings(str(tmp_path / "s.ini"), QSettings.IniFormat),
+                           pick_folder=lambda: None, open_file=lambda p: opened.append(p) or True,
+                           reveal_file=lambda p: revealed.append(p) or True)
+    assert not browser.open_button.isEnabled() and not browser.open_selected()
+    assert browser.select(module)
+    assert browser.open_button.isEnabled() and browser.reveal_button.isEnabled()
+    browser.open_button.click()
+    browser.reveal_button.click()
+    assert opened == [repo / "data" / "net.pt.io.json"]  # the binary module's readable descriptor
+    assert revealed == [module]

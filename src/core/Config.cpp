@@ -849,6 +849,7 @@ AnalyticConfig analyticFromJson(const nlohmann::json& j, const AnalyticConfig& d
     return cfg;
   }
   cfg.enable = fieldOr(j, "enable", cfg.enable);
+  cfg.stepEnergyBalance = fieldOr(j, "stepEnergyBalance", cfg.stepEnergyBalance);
   if (has(j, "checks")) {
     cfg.checks.clear();
     const auto& checks = j.at("checks");
@@ -1842,9 +1843,10 @@ std::string configToJsonString(const TrechConfig& cfg) {
   };
   // Analytic cross-checks are conditionally serialized so scenarios that do not
   // request them keep their exact config hash.
-  if (cfg.analytic.enable || !cfg.analytic.checks.empty()) {
+  if (cfg.analytic.enable || !cfg.analytic.checks.empty() || cfg.analytic.stepEnergyBalance) {
     nlohmann::json analytic;
     analytic["enable"] = cfg.analytic.enable;
+    if (cfg.analytic.stepEnergyBalance) analytic["stepEnergyBalance"] = true;
     if (!cfg.analytic.checks.empty()) {
       auto checks = nlohmann::json::array();
       for (const auto& check : cfg.analytic.checks) {

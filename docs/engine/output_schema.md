@@ -475,9 +475,21 @@ Each run emits a single `run_end` record with run-level scoring summaries.
   scenario-backed `trech lab` batch; absent otherwise.
 - `pubchem_inputs` (object, optional): the [PubChem cache records](#pubchem-inputs) read so far;
   absent when none.
+- `step_energy_balance` (object, `run_end` only, optional): written only when
+  `analytic.stepEnergyBalance` is true (the [every-step balance](formal_laws.md)). `schema`
+  (`trech_step_energy_balance_v1`), `tolerance` (the strict relative tolerance, `1e-12`),
+  `samples`, `violations` and `unaccounted` (steps not graded) over the run, and `by_process`:
+  per defining process `class` (`strict` or `hadronic`, graded at Geant4's model levels),
+  `samples`, `violations`, `max_relative_residual`, `max_abs_residual_mev`,
+  `max_abs_rest_mass_released_mev` (largest `|Q|`), `stopped_in_medium` (steps graded with the
+  stopped particle counted at rest, when any) and `unaccounted` (reason → steps:
+  `removed_with_kinetic_energy`, `lepton_number`, `baryon_or_charge`,
+  `unknown_target_nucleus`, `unknown_residual_nucleus`, `not_finite`).
 - `law_checks` (array[object], `run_end` only, optional): the [law checks](formal_laws.md#law-checks-in-run-outputs)
   performed since the previous run end, absent when there were none. They come from the engine
-  (`origin: "engine"`, e.g. each built lattice's hypothesis checks, or `energy.step_balance` and
+  (`origin: "engine"`, e.g. each built lattice's hypothesis checks, `energy.step_balance_all` and
+  `energy.step_balance_hadronic` in a run with `analytic.stepEnergyBalance` (see
+  `step_energy_balance` below and [every-step balance](formal_laws.md)), or `energy.step_balance` and
   `compton.momentum_balance` in a run with a `compton_energy_transfer` analytic check, whose
   `max_abs_error` and `tolerance` are relative to the step's largest energy or momentum term;
   the momentum `tolerance` is the largest per-scatter rounding bound used, or

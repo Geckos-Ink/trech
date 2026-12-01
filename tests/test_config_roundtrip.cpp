@@ -15,6 +15,22 @@ bool almostEqual(double a, double b, double eps = 1e-9) {
 
 int main() {
   {
+    // analytic.stepEnergyBalance (2026-12-02): absent unless true, alone it serializes the block,
+    // and it round trips.
+    if (trech::configToJsonString(trech::configFromJsonString(R"({"analytic":{"enable":true}})"))
+            .find("stepEnergyBalance") != std::string::npos ||
+        trech::configToJsonString(trech::TrechConfig{}).find("\"analytic\"") != std::string::npos) {
+      std::cerr << "stepEnergyBalance must not change configs that do not ask for it\n";
+      return 1;
+    }
+    const auto balance = trech::configFromJsonString(R"({"analytic":{"stepEnergyBalance":true}})");
+    const auto again = trech::configFromJsonString(trech::configToJsonString(balance));
+    if (!balance.analytic.stepEnergyBalance || !again.analytic.stepEnergyBalance || !balance.unknownKeys.empty()) {
+      std::cerr << "analytic.stepEnergyBalance does not parse or round trip\n";
+      return 1;
+    }
+  }
+  {
     const auto legacy = trech::configToJsonString(trech::configFromJsonString(
         R"({"materialProbe":{"enable":true,"materials":["G4_WATER"]}})"));
     if (legacy.find("interactions") != std::string::npos) {

@@ -7,6 +7,7 @@
 #include "trech/ml/EventFeatures.hpp"
 #include "trech/sim/ScoreSum.hpp"
 #include "trech/sim/SecondarySpecies.hpp"
+#include "trech/sim/StepBalanceTally.hpp"
 #include "G4UserRunAction.hh"
 #include "G4Accumulable.hh"
 
@@ -128,6 +129,13 @@ public:
   // Record the final state of a primary's first photonuclear absorption (called
   // in addition to AddPrimaryFirstInteraction for fHadronInelastic).
   void AddPhotonuclearFinalState(const PhotonuclearFinalState& state);
+  // Every-step energy balance (analytic.stepEnergyBalance; sim/EnergyBalance.hpp stepAccount):
+  // one call per recorded step, keyed by the step's defining process.
+  bool StepEnergyBalanceEnabled() const { return cfg_.analytic.stepEnergyBalance; }
+  void AddStepEnergyBalance(const std::string& process, bool hadronic, bool accountable,
+                            bool violated, bool stoppedInMedium, double relativeResidual,
+                            double absoluteResidualMeV, double restMassReleasedMeV,
+                            const std::string& reason);
   void RecordEventSummary(G4double eventEdep);
   // The last event closed by RecordEventSummary: its deposit (MeV) in the named scoreEdep volume,
   // or NaN when no such volume is scored. Feeds a volume precision target.
@@ -283,6 +291,7 @@ private:
   G4Accumulable<G4double> comptonFirstKinematicResidualMax_;
   // First-Compton energy balance (sim/EnergyBalance.hpp): measured steps, steps above
   // energy_balance::kRelativeTolerance, and the largest relative residual (kMaximum merge).
+  sim::StepBalanceTally stepEnergyBalance_;
   G4Accumulable<G4int> comptonEnergyBalanceCount_;
   G4Accumulable<G4int> comptonEnergyBalanceViolations_;
   G4Accumulable<G4double> comptonEnergyBalanceResidualMax_;

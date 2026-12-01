@@ -123,7 +123,14 @@ per-output error; `stage_summaries` is the flat form tests assert on),
   generator's recorded count for TorchScript. A missing domain or holdout is stated in words.
   `StudioWindow._sync_model_browser` passes the loaded run's `model_artifacts` so used models are
   matched by SHA-256 and show their registered role, kind and required context. Groups are origin,
-  unnamed input context, scale band or folder; Studio names no system. Tests:
+  unnamed input context, scale band or folder; Studio names no system. Since 2026-12-02 it also
+  lists `.pt` modules described only by a `trech_torchscript_io_v1` sidecar (skipped when an
+  `.arch.json` twin exists; a missing module or a sidecar `model_sha256` that differs from the
+  module's bytes is shown as the entry's problem), and `ridge_optics_n_v1` /
+  `logistic_stratifier_v1` files with the IO names `GenericSurrogate` assigns
+  (`names_from = "engine loader"`). `ModelEntry.descriptor`/`readable_path` name the text file
+  behind a binary module; **Reveal in folder** (`open -R`, `explorer /select,`, else the parent
+  folder) and **Open in editor** (`QDesktopServices`) are injectable for tests. Tests:
   `studio/tests/test_model_catalog.py`.
 - **Models dock — Experimental (2026-11-10).** Pure `studio/trech_studio/models.py` parses
   `trech_model_registry_v1` / `trech_ml_inspection_v1`. Absent accuracy reads "no carried

@@ -661,6 +661,7 @@ TrechRunAction::TrechRunAction(const TrechConfig& cfg, const RunOptions& options
   comptonFirstCosSum_.Register(manager, orderedOutput_);
   comptonFirstCosSumSq_.Register(manager, orderedOutput_);
   manager->Register(comptonFirstKinematicResidualMax_);
+  manager->Register(&stepEnergyBalance_);
   manager->Register(comptonEnergyBalanceCount_);
   manager->Register(comptonEnergyBalanceViolations_);
   manager->Register(comptonEnergyBalanceResidualMax_);
@@ -1084,6 +1085,73 @@ void TrechRunAction::EndOfRunAction(const G4Run* run) {
       check.detail = "first-Compton step: E_pre != E_post + sum T_secondary + deposit (relative)";
     }
     formal::recordRunCheck(check, "engine");
+  }
+  if (cfg_.analytic.stepEnergyBalance) {
+    // Every recorded step of every generation (analytic.stepEnergyBalance; sim/EnergyBalance.hpp
+    // stepAccount), per defining process. Two law checks: electromagnetic, decay and transport
+    // steps at the strict double tolerance, hadronic steps at Geant4's own model levels.
+    nlohmann::json byProcess = nlohmann::json::object();
+    struct Class {
+      long long samples = 0, violations = 0;
+      double worstRelative = 0.0, worstAbsolute = 0.0;
+    } strict, hadronic;
+    long long unaccounted = 0;
+    for (const auto& [process, entry] : stepEnergyBalance_.entries()) {
+      nlohmann::json row = {{"class", entry.hadronic ? "hadronic" : "strict"},
+                            {"samples", entry.samples},
+                            {"violations", entry.violations},
+                            {"max_relative_residual", entry.maxRelativeResidual},
+                            {"max_abs_residual_mev", entry.maxAbsoluteResidualMeV},
+                            {"max_abs_rest_mass_released_mev", entry.maxRestMassReleasedMeV}};
+      if (entry.stoppedInMedium > 0) row["stopped_in_medium"] = entry.stoppedInMedium;
+      if (!entry.unaccounted.empty()) row["unaccounted"] = entry.unaccounted;
+      byProcess[process] = row;
+      auto& cls = entry.hadronic ? hadronic : strict;
+      cls.samples += entry.samples;
+      cls.violations += entry.violations;
+      cls.worstRelative = std::max(cls.worstRelative, entry.maxRelativeResidual);
+      cls.worstAbsolute = std::max(cls.worstAbsolute, entry.maxAbsoluteResidualMeV);
+      for (const auto& [reason, n] : entry.unaccounted) unaccounted += n;
+    }
+    scores["step_energy_balance"] = {{"schema", "trech_step_energy_balance_v1"},
+                                     {"tolerance", sim::energy_balance::kRelativeTolerance},
+                                     {"samples", strict.samples + hadronic.samples},
+                                     {"violations", strict.violations + hadronic.violations},
+                                     {"unaccounted", unaccounted},
+                                     {"by_process", byProcess}};
+    if (strict.samples > 0) {
+      formal::LawCheck check;
+      check.law = "energy.step_balance_all";
+      check.leanDeclaration = "Trech.Laws.EnergyBalance.residual_eq_zero_iff";
+      check.kind = "invariant";
+      check.samples = static_cast<std::size_t>(strict.samples);
+      check.violations = static_cast<std::size_t>(strict.violations);
+      check.maxAbsError = strict.worstRelative;
+      check.tolerance = sim::energy_balance::kRelativeTolerance;
+      check.passed = strict.violations == 0;
+      if (!check.passed) {
+        check.detail = "recorded non-hadronic step: E_pre + Q != E_post + sum T_secondary + deposit "
+                       "(relative); see step_energy_balance.by_process";
+      }
+      formal::recordRunCheck(check, "engine");
+    }
+    if (hadronic.samples > 0) {
+      formal::LawCheck check;
+      check.law = "energy.step_balance_hadronic";
+      check.leanDeclaration = "Trech.Laws.EnergyBalance.residual_eq_zero_iff";
+      check.kind = "invariant";
+      check.samples = static_cast<std::size_t>(hadronic.samples);
+      check.violations = static_cast<std::size_t>(hadronic.violations);
+      // Absolute residual (MeV); each step is graded at its model's own levels
+      // (G4HadronicInteraction::GetFatalEnergyCheckLevels), so no single tolerance applies.
+      check.maxAbsError = hadronic.worstAbsolute;
+      check.tolerance = 0.0;
+      check.passed = hadronic.violations == 0;
+      check.detail = check.passed
+          ? "graded per step at Geant4's model energy-check levels (absolute MeV residual reported)"
+          : "hadronic step outside its model's Geant4 energy-check levels; see step_energy_balance.by_process";
+      formal::recordRunCheck(check, "engine");
+    }
   }
   const G4int momentumBalanceSamples = comptonMomentumBalanceCount_.GetValue();
   if (energyBalanceChecked && momentumBalanceSamples > 0) {
@@ -2217,6 +2285,14 @@ void TrechRunAction::AddPrimaryFirstInteraction(G4int emSubType, G4double transf
   } else if (emSubType == fHadronInelastic) {
     primariesPhotonuclearFirstCount_ += 1;
   }
+}
+
+void TrechRunAction::AddStepEnergyBalance(const std::string& process, bool hadronic,
+                                          bool accountable, bool violated, bool stoppedInMedium,
+                                          double relativeResidual, double absoluteResidualMeV,
+                                          double restMassReleasedMeV, const std::string& reason) {
+  stepEnergyBalance_.add(process, hadronic, accountable, violated, stoppedInMedium,
+                         relativeResidual, absoluteResidualMeV, restMassReleasedMeV, reason);
 }
 
 void TrechRunAction::AddPhotonuclearFinalState(const PhotonuclearFinalState& state) {

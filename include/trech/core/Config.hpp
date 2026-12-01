@@ -254,6 +254,12 @@ struct AnalyticCheckConfig {
 struct AnalyticConfig {
   bool enable = false;
   std::vector<AnalyticCheckConfig> checks;
+  // `stepEnergyBalance: true`: grade the energy balance E_pre + Q = E_post + sum T_i + deposit on
+  // every recorded Geant4 step of every generation (sim/EnergyBalance.hpp stepAccount), recorded
+  // as the run-end law check `energy.step_balance_all` and the `step_energy_balance` score
+  // block. Observation only. Off by default and serialized only when true, so other configs keep
+  // their hash.
+  bool stepEnergyBalance = false;
 };
 
 // Opt-in Geant4 material-composition probe. When enabled, the engine queries the

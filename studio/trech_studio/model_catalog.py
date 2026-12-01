@@ -25,6 +25,10 @@ from pathlib import Path, PurePath
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
 JSON_SCHEMAS = ("generic_surrogate_v1", "generic_surrogate_v2", "generic_surrogate_v3")
+# Fixed-shape formats the engine's loaders also read (GenericSurrogate loads both as generic models).
+RIDGE_SCHEMA = "ridge_optics_n_v1"
+LOGISTIC_SCHEMA = "logistic_stratifier_v1"
+LOADER_SCHEMAS = (RIDGE_SCHEMA, LOGISTIC_SCHEMA)
 EVOLVED_TWIN_SCHEMA = "trech_evolved_arch_v1"
 TORCHSCRIPT_IO_SCHEMA = "trech_torchscript_io_v1"
 OUTCOME_SCHEMA = "trech_arch_outcome_v1"
@@ -83,8 +87,17 @@ class ModelEntry:
     sha256: Optional[str] = None
     size_bytes: Optional[int] = None
     decisions: List[ArchDecision] = field(default_factory=list)
+    names_from: str = "file"            # "engine loader": fixed-format names the engine assigns
     run_context: Optional[Dict[str, Any]] = None  # matching run manifest entry
     error: str = ""
+    # The file that describes the model, when it is not the model itself: the `.arch.json` twin
+    # or `.pt.io.json` sidecar of a TorchScript module. Open-in-editor opens this one.
+    descriptor: Optional[Path] = None
+
+    @property
+    def readable_path(self) -> Path:
+        """The text file to open in an editor (a `.pt` module is binary)."""
+        return self.descriptor if self.descriptor is not None else self.path
 
     @property
     def bands(self) -> List[str]:
@@ -99,8 +112,8 @@ class ModelEntry:
 
 
 def is_model_payload(data: Any) -> bool:
-    return isinstance(data, dict) and (data.get("model") in JSON_SCHEMAS
-                                       or data.get("schema") == EVOLVED_TWIN_SCHEMA)
+    return isinstance(data, dict) and (data.get("model") in JSON_SCHEMAS + LOADER_SCHEMAS
+                                       or data.get("schema") in (EVOLVED_TWIN_SCHEMA, TORCHSCRIPT_IO_SCHEMA))
 
 
 def _layers_summary(layers: Any) -> Tuple[List[str], int]:
@@ -185,6 +198,48 @@ def describe_model(data: Dict[str, Any], path: Path, origin: str = "folder") -> 
                 "train", "selection", "test", "request_sha256", "classic_reference"):
         if key in trained:
             entry.provenance[key] = trained[key]
+
+    if entry.schema == RIDGE_SCHEMA:
+        # GenericSurrogate exposes it with these names: the file's element fractions plus the
+        # density, predicting the refractive index (src/ml/GenericSurrogate.cpp).
+        entry.format = "ridge"
+        entry.inputs = _strings(data.get("elements")) + ["density_gcm3"]
+        entry.outputs = ["refractive_index"]
+        weights = data.get("weights")
+        entry.parameters = (len(weights) + 1) if isinstance(weights, list) else None
+        entry.parameters_source = "stored weights" if entry.parameters is not None else ""
+        entry.architecture = [f"standardised linear (ridge) {len(entry.inputs)} → 1"
+                              + (f", lambda {data['ridge_lambda']}" if "ridge_lambda" in data else "")]
+        for key in ("materials_trained", "feature_count"):
+            if key in data:
+                entry.provenance[key] = data[key]
+        entry.names_from = "engine loader"
+        return entry
+
+    if entry.schema == LOGISTIC_SCHEMA:
+        entry.format = "logistic"
+        entry.inputs = _strings(data.get("feature_names"))
+        entry.outputs = ["p_exceptional"]
+        weights = data.get("weights")
+        entry.parameters = (len(weights) + 1) if isinstance(weights, list) else None
+        entry.parameters_source = "stored weights" if entry.parameters is not None else ""
+        entry.architecture = [f"standardised logistic {len(entry.inputs)} → 1"
+                              + (f", threshold {data['threshold']}" if "threshold" in data else "")]
+        entry.names_from = "engine loader"
+        return entry
+
+    if entry.schema == TORCHSCRIPT_IO_SCHEMA:
+        # A `.pt` module described only by its IO sidecar (no evolved `.arch.json` twin): names,
+        # bands and carried accuracy come from the sidecar; the architecture is inside the module.
+        entry.format = "torchscript"
+        if path.name.endswith(".pt.io.json"):
+            entry.name = path.name[: -len(".io.json")]
+        if isinstance(data.get("parameter_count"), int):
+            entry.parameters = data["parameter_count"]
+            entry.parameters_source = "recorded in sidecar"
+        if isinstance(data.get("model_sha256"), str):
+            entry.provenance["sidecar model_sha256"] = data["model_sha256"]
+        return entry
 
     if entry.schema == EVOLVED_TWIN_SCHEMA:
         entry.format = "torchscript"
@@ -326,6 +381,14 @@ def entry_html(entry: ModelEntry, root: Optional[Path] = None) -> str:
         except ValueError:
             pass
     rows = [_row("File", esc(str(path))), _row("Origin", esc(ORIGIN_LABELS.get(entry.origin, entry.origin)))]
+    if entry.descriptor is not None and entry.descriptor != entry.path:
+        described = entry.descriptor
+        if root is not None:
+            try:
+                described = entry.descriptor.relative_to(root)
+            except ValueError:
+                pass
+        rows.append(_row("Described by", esc(str(described))))
     if entry.error:
         rows.append(_row("Problem", esc(entry.error)))
         return f"<h3>{esc(entry.name)}</h3><table cellspacing='4'>{''.join(rows)}</table>"
@@ -334,8 +397,9 @@ def entry_html(entry: ModelEntry, root: Optional[Path] = None) -> str:
     if entry.parameters_source:
         params += f" <i>({esc(entry.parameters_source)})</i>"
     rows.append(_row("Parameters", params))
-    rows.append(_row("Inputs", esc(", ".join(entry.inputs) or "none recorded")))
-    rows.append(_row("Outputs", esc(", ".join(entry.outputs) or "none recorded")))
+    named = "" if entry.names_from == "file" else " <i>(names the engine loader assigns)</i>"
+    rows.append(_row("Inputs", esc(", ".join(entry.inputs) or "none recorded") + named))
+    rows.append(_row("Outputs", esc(", ".join(entry.outputs) or "none recorded") + named))
     rows.append(_row("Scale", esc(", ".join(entry.bands) or "none recorded")))
     rows.append(_row("Training domain", esc(entry.domain)))
     if entry.routing:

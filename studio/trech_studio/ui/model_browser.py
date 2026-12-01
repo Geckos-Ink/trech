@@ -6,13 +6,20 @@ Lists the repository's models, the ``trech-ml`` checkpoint store, ``trech arch``
 what the file records (architecture, inputs/outputs, scale, measured domain, holdout, generator
 provenance, the ``trech arch`` decision) and, for models a loaded run used (same SHA-256 as its
 recorded snapshot), the context the scenario registered them with. Studio ranks nothing.
+
+**Reveal in folder** shows the selected model's file in the system file manager; **Open in
+editor** opens its readable file (the JSON model, or for a TorchScript module its `.arch.json`
+twin or `.pt.io.json` sidecar) in the system's default application for it.
 """
 from __future__ import annotations
 
 from pathlib import Path
+import subprocess
+import sys
 from typing import Callable, List, Optional, Sequence
 
-from PySide6.QtCore import QSettings, Qt
+from PySide6.QtCore import QSettings, Qt, QUrl
+from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
     QApplication, QComboBox, QDialog, QFileDialog, QHBoxLayout, QLabel, QLineEdit, QPushButton, QSplitter,
     QTextBrowser, QTreeWidget, QTreeWidgetItem, QVBoxLayout,
@@ -27,12 +34,33 @@ FOLDERS_KEY = "model_browser/extra_folders"
 ENTRY_ROLE = Qt.UserRole + 1
 
 
+def open_in_default_app(path: Path) -> bool:
+    """Open a file with the system's default application for it."""
+    return QDesktopServices.openUrl(QUrl.fromLocalFile(str(path)))
+
+
+def reveal_in_file_manager(path: Path) -> bool:
+    """Show a file selected in Finder / Explorer; elsewhere open its folder."""
+    path = Path(path)
+    try:
+        if sys.platform == "darwin":
+            return subprocess.run(["open", "-R", str(path)], check=False).returncode == 0
+        if sys.platform.startswith("win"):
+            subprocess.run(["explorer", "/select,", str(path)], check=False)
+            return True
+    except OSError:
+        return False
+    return QDesktopServices.openUrl(QUrl.fromLocalFile(str(path.parent)))
+
+
 class ModelBrowser(QDialog):
     """Non-modal browser. ``settings`` (a QSettings) keeps added folders; tests pass their own."""
 
     def __init__(self, repo_root: Path, store: Optional[Path], parent=None,
                  settings: Optional[QSettings] = None,
-                 pick_folder: Optional[Callable[[], Optional[Path]]] = None) -> None:
+                 pick_folder: Optional[Callable[[], Optional[Path]]] = None,
+                 open_file: Optional[Callable[[Path], bool]] = None,
+                 reveal_file: Optional[Callable[[Path], bool]] = None) -> None:
         super().__init__(parent)
         self.setWindowTitle("Models")
         self.resize(1100, 680)
@@ -40,6 +68,8 @@ class ModelBrowser(QDialog):
         self.store = Path(store) if store is not None else None
         self._settings = settings if settings is not None else QSettings("TRECH", "Studio")
         self._pick_folder = pick_folder or self._ask_folder
+        self._open_file = open_file or open_in_default_app
+        self._reveal_file = reveal_file or reveal_in_file_manager
         self._manifest = None
         self.scan = CatalogScan()
         self.extra_folders: List[Path] = [Path(p) for p in self._stored_folders()]
@@ -72,11 +102,19 @@ class ModelBrowser(QDialog):
         splitter.setStretchFactor(1, 2)
         self.status = QLabel()
         self.status.setWordWrap(True)
+        self.reveal_button = QPushButton("Reveal in folder")
+        self.open_button = QPushButton("Open in editor")
+        self.reveal_button.setEnabled(False)
+        self.open_button.setEnabled(False)
+        actions = QHBoxLayout()
+        actions.addWidget(self.status, 1)
+        actions.addWidget(self.reveal_button)
+        actions.addWidget(self.open_button)
 
         layout = QVBoxLayout(self)
         layout.addLayout(top)
         layout.addWidget(splitter, 1)
-        layout.addWidget(self.status)
+        layout.addLayout(actions)
 
         self.filter.textChanged.connect(self._populate)
         self.group_by.currentIndexChanged.connect(self._populate)
@@ -84,6 +122,8 @@ class ModelBrowser(QDialog):
         self.remove_folders_button.clicked.connect(self.forget_folders)
         self.refresh_button.clicked.connect(self.refresh)
         self.tree.currentItemChanged.connect(self._show_current)
+        self.reveal_button.clicked.connect(self.reveal_selected)
+        self.open_button.clicked.connect(self.open_selected)
         self.refresh()
 
     # --- folders ---------------------------------------------------------------------------
@@ -197,9 +237,24 @@ class ModelBrowser(QDialog):
                     return True
         return False
 
+    def selected_entry(self) -> Optional[ModelEntry]:
+        current = self.tree.currentItem()
+        path = current.data(0, ENTRY_ROLE) if current is not None else None
+        return self.entry_for(path) if path else None
+
+    def reveal_selected(self) -> bool:
+        entry = self.selected_entry()
+        return bool(entry is not None and self._reveal_file(entry.path if entry.path.exists() else entry.readable_path))
+
+    def open_selected(self) -> bool:
+        entry = self.selected_entry()
+        return bool(entry is not None and self._open_file(entry.readable_path))
+
     def _show_current(self, current: Optional[QTreeWidgetItem], _previous=None) -> None:
         path = current.data(0, ENTRY_ROLE) if current is not None else None
         entry = self.entry_for(path) if path else None
+        self.reveal_button.setEnabled(entry is not None)
+        self.open_button.setEnabled(entry is not None)
         if entry is None:
             self.details.setHtml("<p><i>Select a model to see its architecture and context.</i></p>")
             return

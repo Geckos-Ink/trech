@@ -389,6 +389,17 @@ Hashes remain those of the loaded model if files were later replaced. Studio rea
 without reopening model files; older output says when identities were not recorded. Byte identity
 does not establish physical validity or prove that inference ran.
 
+**Models → Browse all models (architectures and contexts)…** lists every learned model file
+Studio can find in `data/`, `examples/`, `projects/`, `ml/`, the `trech-ml` store, `build/arch`
+and folders you add. That covers `generic_surrogate` JSON models, TorchScript modules (described
+by an evolved `.arch.json` twin or, since 2026-12-02, only by their `.pt.io.json` sidecar), the
+optics ridge (`ridge_optics_n_v1`) and the event stratifier (`logistic_stratifier_v1`). For those
+two fixed formats the inputs and outputs shown are the names the engine's loader gives them
+(for example `refractive_index`), marked as such. A sidecar whose `model_sha256` does not match
+its module, or whose module is missing, is listed with the problem: the engine would refuse to
+load it. **Reveal in folder** shows the selected file in Finder or Explorer; **Open in editor**
+opens its readable file (the JSON, or a module's twin or sidecar) in your default application.
+
 The **Models** dock (**Models** menu) lists the `ml/` definition files (`*.model.js`,
 `*.search.js`) in a JS editor. Each edit is re-inspected from the unsaved draft by
 `tools/ml/bin/trech-ml.cjs`, so structure IDs, parameter counts, search candidates and errors
