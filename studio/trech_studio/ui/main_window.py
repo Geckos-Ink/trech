@@ -285,6 +285,7 @@ class StudioWindow(QMainWindow):
         self.timeline.cursor_changed.connect(self.chemistry.electron_levels.set_cursor)
         # The emit inspector jumps the shared cursor; the timeline stays the only clock.
         self.emit_inspector.cursor_requested.connect(self._jump_to_emit_time)
+        self.trace_log.emit_requested.connect(self._show_trace_emits)
 
         self._runner.started.connect(lambda: self.console.log_info("run started"))
         self._runner.stdout_line.connect(self.console.log_stdout)
@@ -463,6 +464,13 @@ class StudioWindow(QMainWindow):
         self.viewport.set_playback(None)
         self.timeline.set_playback(None)
         self.emit_inspector.set_playback(None)
+
+    def _show_trace_emits(self, hook: str, event: int) -> None:
+        """Open the Emits tab at what the selected trace record's hook invocation emitted."""
+        if self.emit_inspector.select_emit(hook, event):
+            self._script_docks["emits"].raise_()
+        else:
+            self.console.log_info(f"trace: {hook} wrote no emit in event {event} of the loaded run")
 
     def _jump_to_emit_time(self, t: float) -> None:
         if not self.timeline.set_cursor(t):

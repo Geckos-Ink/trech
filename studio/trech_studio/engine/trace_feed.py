@@ -179,3 +179,36 @@ def hook_attribution(summary: Optional[Dict[str, Any]]) -> List[Dict[str, Any]]:
         })
     rows.sort(key=lambda r: (-r["emits_without_inference"], -r["emits"], r["hook"]))
     return rows
+
+
+ROLE_COLUMNS: Sequence[str] = ("Role", "Calls", "Engine-backed", "Authored laws", "Detail")
+
+
+def role_attribution(summary: Optional[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Per-role rows of an attribution summary's ``roles`` block: the work a scenario labelled
+    ``validation``, ``reference``, ``teacher`` or ``forced``, which the engine keeps off the
+    decision path and does not count in the hook rows.
+
+    Each row names its busiest ``ctx.*`` calls and authored laws in ``detail`` (most used first),
+    so a reader sees *what* the off-path work was, not only how much of it there was."""
+    rows: List[Dict[str, Any]] = []
+    for role, tally in ((summary or {}).get("roles") or {}).items():
+        if not isinstance(tally, dict):
+            continue
+        totals = tally.get("totals") or {}
+        calls: Dict[str, int] = {}
+        for call, outcomes in (tally.get("calls") or {}).items():
+            if isinstance(outcomes, dict):
+                calls[str(call)] = sum(int(n or 0) for n in outcomes.values())
+        authored = {str(law): int(n or 0) for law, n in (tally.get("authored") or {}).items()}
+        parts = [f"{name} x{n}" for name, n in sorted(calls.items(), key=lambda kv: (-kv[1], kv[0]))]
+        parts += [f"law {name} x{n}" for name, n in sorted(authored.items(), key=lambda kv: (-kv[1], kv[0]))]
+        rows.append({
+            "role": str(role),
+            "calls": int(totals.get("calls", sum(calls.values())) or 0),
+            "engine_backed": int(totals.get("engine_backed", 0) or 0),
+            "authored_reports": int(totals.get("authored_reports", sum(authored.values())) or 0),
+            "detail": ", ".join(parts),
+        })
+    rows.sort(key=lambda r: (-(r["calls"] + r["authored_reports"]), r["role"]))
+    return rows

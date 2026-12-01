@@ -118,6 +118,11 @@ its own `*.build_record.json` written by `tools/torch/publish_domain_learner.py`
   Each run's own provenance also carries `pubchem_inputs` (2026-12-01; the engine hashes what
   `TRECH_PUBCHEM` returned, same schema and digest); `pubchem_inputs.run_errors` /
   `--snapshot PATH --run DIR` check it against a pinned snapshot. CTest `trech_pubchem_provenance`.
+  The report checks every run in `RUNS_DIR` automatically (2026-12-01): with a recorded snapshot,
+  `pubchem_inputs.runs_summary` compares each subdirectory whose provenance has `pubchem_inputs`
+  and the report lists the result as `pubchem_runs` (`consistent`/`mismatch`/`no_snapshot`, the
+  checked run names and each mismatching run's errors, in Markdown and JSON). It reports and does
+  not change the suite's exit code. Tested in `tests/test_validation_offline.py`.
 - **Bundle-declared family gates:** [`declarative.py`](../../../tools/validation/trech_validation/declarative.py)
   evaluates `family_checks` from scenario validation companions; `_declared_family_verdict` in
   `cases.py` takes the verdict from them and adds a `verdict: N/N family_checks …` note. A missing

@@ -378,7 +378,9 @@ TRECH trace summary: No ctx inference call ran and nothing was emitted. Torch ra
 The **Engine trace** tab in Studio's bottom dock asks the engine for the level and categories
 you choose, and shows records as they are written. Records written with the functions above
 appear there under their categories. When the run ends, the panel shows the attribution
-verdict. See [the Studio guide](../../studio/README.md#engine-trace-panel). The engine flushes
+verdict, its per-hook breakdown, and the validation/reference work listed per role. A record
+written inside a hook names its `hook` and `event`; *Show its emits* opens the Emits tab at what
+that invocation emitted. See [the Studio guide](../../studio/README.md#engine-trace-panel). The engine flushes
 every record so that a live reader sees it right away.
 
 ## Batches and provenance

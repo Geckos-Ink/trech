@@ -74,7 +74,12 @@ are pure (no Qt) and unit-tested headless. `settings.py` holds app settings.
 tells a `batch attribution summary` from the run summary, each verdict goes to the banner
 (`Batch N attribution: …`, then `Run attribution (N batches): …`); the right-hand **Attribution**
 tab (`scope` combo: Run, Batch 1…N; `hooks` table from `hook_attribution`, sorted by
-`emits_without_inference`, with the backed share) breaks a summary down per hook; Level/Categories persist in `QSettings("TRECH","Studio")` under
+`emits_without_inference`, with the backed share) breaks a summary down per hook, and a `roles`
+table from `role_attribution` (2026-12-01; hidden when the summary has no `roles`) lists the
+validation/reference/teacher/forced work off the decision path with its busiest calls and laws;
+a record with `hook` and `event` (`emit_link`) enables **Show its emits** / double-click, whose
+`emit_requested(hook, event)` signal reaches `EmitInspector.select_emit` (clears the tag/text
+filters, selects the first matching emit, raises the Emits dock, or logs that none exists); Level/Categories persist in `QSettings("TRECH","Studio")` under
 `trace/*`; an opened output dir loads its trace; tests `studio/tests/test_trace_log.py` incl. a real
 engine run), [`run_summary.py`](../../../studio/trech_studio/ui/run_summary.py) (sectioned run header from
 `studio/trech_studio/run_summary.py`), [`emits.py`](../../../studio/trech_studio/ui/emits.py) (tag-filtered hook-emit browser;

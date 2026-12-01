@@ -84,6 +84,14 @@ run, then grade per-run checks and cross-run `series_aggregate` reductions (mono
 span ratios, `argmax`); `validate_scenario.py --sweep CASE --run ID=DIR` grades one directly. When `RUNS_DIR/pubchem_input_snapshot.json` exists, the report metadata
 (Markdown and `pubchem_inputs` in JSON) records its verified digest and record count, or marks
 an edited/unreadable snapshot `invalid`; without one it says no snapshot was recorded.
+With a recorded snapshot, the report also checks every run directory under `RUNS_DIR` whose
+`trech_provenance.jsonl` names the PubChem records it read (`pubchem_inputs`) against it, and
+lists the result as `pubchem_runs`: how many runs read PubChem records and, for each run that
+read a record the snapshot does not pin or read different bytes, the record and both SHA-256
+prefixes. For example, `- pubchem_runs: MISMATCH in 1 of 9 run(s) …` followed by
+`` `out_efflux`: 'benzene': the run read … `` means that run did not read the pinned inputs, so
+its grades were not computed on the snapshot the report names. The check reports only; the
+suite's exit code is unchanged.
 
 ## Trace reference check
 

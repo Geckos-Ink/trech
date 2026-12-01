@@ -339,7 +339,9 @@ read by then: `run_start` holds the reads made while the config was evaluated, `
 the reads made in hooks, and `run_failed` holds the reads made before the failure. Check a run
 against a pinned snapshot with
 `python -m trech_validation.pubchem_inputs --snapshot pins.json --run <output dir>`. That command
-exits 3 if the run read a record the snapshot does not pin, or one whose bytes differ.
+exits 3 if the run read a record the snapshot does not pin, or one whose bytes differ. The
+validation report runs the same check on every run directory of a suite with a recorded
+snapshot and lists the result under `pubchem_runs`.
 `tests/test_pubchem_provenance.py` (CTest `trech_pubchem_provenance`) covers each case. As
 with the suite snapshot, the hashes prove which bytes were read, not that PubChem published them.
 

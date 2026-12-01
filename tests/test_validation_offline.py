@@ -200,13 +200,38 @@ class ReportSnapshotTests(unittest.TestCase):
             self.assertIn(pinned["snapshot_sha256"], markdown)
             self.assertEqual(payload["pubchem_inputs"], {"status": "recorded", "records": 2,
                                                          "snapshot_sha256": pinned["snapshot_sha256"]})
+            self.assertEqual(payload["pubchem_runs"], {"status": "consistent", "checked": [], "mismatched": {}})
             pinned["records"]["water"]["bytes"] += 1
             (runs / "pubchem_input_snapshot.json").write_text(json.dumps(pinned))
             markdown, payload = self.report(runs)
             self.assertIn("INVALID snapshot", markdown)
+            self.assertEqual(payload["pubchem_runs"]["status"], "no_snapshot")
             self.assertEqual(payload["pubchem_inputs"]["status"], "invalid")
             (runs / "pubchem_input_snapshot.json").write_text("{")
             self.assertEqual(self.report(runs)[1]["pubchem_inputs"]["status"], "invalid")
+
+
+    def test_every_run_that_read_pubchem_is_listed_against_the_snapshot(self):
+        with tempfile.TemporaryDirectory() as directory:
+            runs = Path(directory)
+            cache = runs / "cache"
+            write_cache(cache)
+            pinned = snapshot(cache, ["water", "oxygen"])
+            (runs / "pubchem_input_snapshot.json").write_text(json.dumps(pinned))
+            writer = RunInputsTests()
+            writer.write_run(runs / "out_ok", snapshot(cache, ["water"]))
+            writer.write_run(runs / "out_none", None)
+            writer.write_run(runs / "out_unpinned", snapshot(cache, ["water", "benzene"]))
+            markdown, payload = self.report(runs)
+            self.assertEqual(payload["pubchem_runs"]["status"], "mismatch")
+            self.assertEqual(payload["pubchem_runs"]["checked"], ["out_ok", "out_unpinned"])
+            self.assertEqual(list(payload["pubchem_runs"]["mismatched"]), ["out_unpinned"])
+            self.assertIn("MISMATCH in 1 of 2 run(s)", markdown)
+            self.assertIn("`out_unpinned`: 'benzene'", markdown)
+            (runs / "out_unpinned" / "trech_provenance.jsonl").unlink()
+            markdown, payload = self.report(runs)
+            self.assertEqual(payload["pubchem_runs"]["status"], "consistent")
+            self.assertIn("- pubchem_runs: 1 run(s) read PubChem records, every one pinned", markdown)
 
 
 class OfflineOrchestratorTests(unittest.TestCase):

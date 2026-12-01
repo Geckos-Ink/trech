@@ -188,6 +188,36 @@ def run_errors(run_dir: Path, pinned: object) -> list[str]:
     return errors
 
 
+def runs_summary(runs_dir: Path, snapshot_path: Path) -> dict:
+    """Check every run under ``runs_dir`` that recorded ``pubchem_inputs`` against the snapshot.
+
+    The suite writes one run per ``runs_dir`` subdirectory; each one whose provenance names the
+    PubChem records it read is compared with :func:`run_errors`. Returns ``checked`` (run names,
+    sorted), ``mismatched`` ({run name: [errors]}) and ``status``: ``consistent``, ``mismatch``
+    or ``no_snapshot`` (nothing to compare against: network/refresh mode or an invalid manifest).
+    """
+    if snapshot_summary(snapshot_path)["status"] != "recorded":
+        return {"status": "no_snapshot", "checked": [], "mismatched": {}}
+    pinned = json.loads(snapshot_path.read_text(encoding="utf-8"))
+    checked: list[str] = []
+    mismatched: dict[str, list[str]] = {}
+    for run_dir in sorted(p for p in Path(runs_dir).iterdir() if p.is_dir()):
+        try:
+            recorded = run_inputs(run_dir)
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+            checked.append(run_dir.name)
+            mismatched[run_dir.name] = [f"unreadable provenance: {exc}"]
+            continue
+        if recorded is None:
+            continue
+        checked.append(run_dir.name)
+        errors = run_errors(run_dir, pinned)
+        if errors:
+            mismatched[run_dir.name] = errors
+    return {"status": "mismatch" if mismatched else "consistent", "checked": checked,
+            "mismatched": mismatched}
+
+
 def main(argv: Optional[list[str]] = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--cache-dir", type=Path, help="The cache to check (required unless --run)")

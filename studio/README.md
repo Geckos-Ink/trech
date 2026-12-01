@@ -367,7 +367,16 @@ lab is running. For what the engine records, see the [engine trace guide](../doc
   the share of emits that were engine-backed. Hooks with the most unbacked emits come first, so
   the hooks that rest on authored JavaScript or bare Geant4 tallies stand out. Work done by a
   validation companion is not counted here (see
-  [roles](../docs/engine/engine_trace.md#validation-and-reference-code-roles)).
+  [roles](../docs/engine/engine_trace.md#validation-and-reference-code-roles)). When the summary
+  has a `roles` block, a second table below lists that work per role (`validation`, `reference`,
+  `teacher`, `forced`): its `ctx.*` calls, how many were engine-backed, its authored-law uses, and
+  the busiest calls and laws by name, for example *"ctx.evolveField x6, law lamp.column x3"*. It is
+  hidden for a run with no role work.
+- A record written inside a hook invocation names that hook and its event. Select it and press
+  **Show its emits** (or double-click the row) to open the **Emits** tab at the first emit that
+  hook wrote in that event. If the loaded run has no such emit, for example because the hook only
+  logged, the console says so and the Emits tab is left as it was. Run-level records (no hook, or
+  no event) have nothing to link to, so the button stays disabled.
 - Opening a finished output directory loads its `trech_trace.jsonl`. If Studio was started with
   `TRECH_TRACE` set, a run's trace is shown even when the panel is set to *Off*.
 

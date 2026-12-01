@@ -13,7 +13,12 @@ The panel does two jobs:
   summary, which say how much of the run the engine answered, appear in the banner as they arrive.
 * **Attribute.** The *Attribution* tab lists every hook of the run or of one batch with its
   invocations, emits and the emits that had no engine result behind them, those first, so the
-  hooks that rest on authored JavaScript or bare Geant4 tallies stand out.
+  hooks that rest on authored JavaScript or bare Geant4 tallies stand out. Below it, the work a
+  scenario labelled ``validation``, ``reference``, ``teacher`` or ``forced`` (the summary's
+  ``roles``) is listed per role with its busiest calls and authored laws: graded work that the
+  engine keeps off the decision path and does not count in the hook rows.
+* **Locate.** A record written inside a hook invocation names its ``hook`` and ``event``;
+  *Show its emits* (or a double-click) opens the Emits tab at the first emit that invocation wrote.
 
 Studio stays a viewer: the panel never changes what the engine computes, and the trace itself
 is observation-only.
@@ -31,8 +36,9 @@ from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QHBoxLay
                                QLineEdit, QPlainTextEdit, QPushButton, QSplitter, QTableView, QTableWidget,
                                QTableWidgetItem, QTabWidget, QVBoxLayout, QWidget)
 
-from ..engine.trace_feed import (HOOK_COLUMNS, LEVELS, TRACE_FILE, TraceFilter, TraceTail, compact,
-                                 hook_attribution, parse_categories, summary_kind, trace_args, where)
+from ..engine.trace_feed import (HOOK_COLUMNS, LEVELS, ROLE_COLUMNS, TRACE_FILE, TraceFilter, TraceTail, compact,
+                                 hook_attribution, parse_categories, role_attribution, summary_kind, trace_args,
+                                 where)
 
 MAX_RECORDS = 50000
 COLUMNS = ("#", "Level", "Category", "Where", "Message", "Data")
@@ -127,6 +133,7 @@ class TraceLogPanel(QWidget):
     """Live engine-trace viewer with the level/category request for the next run."""
 
     level_changed = Signal(str)
+    emit_requested = Signal(str, int)   # hook, event of the selected record: show its emits
 
     def __init__(self, parent: Optional[QWidget] = None, settings: Optional[QSettings] = None,
                  poll_ms: int = 250) -> None:
@@ -175,6 +182,15 @@ class TraceLogPanel(QWidget):
         self.details.setReadOnly(True)
         self.details.setFont(font)
         self.details.setPlaceholderText("Select a record to see it in full.")
+        self.show_emits = QPushButton("Show its emits", self)
+        self.show_emits.setEnabled(False)
+        self.show_emits.setToolTip("Open the Emits tab at the first emit this record's hook wrote in its event "
+                                   "(double-click a record does the same).")
+        record_tab = QWidget(self)
+        record_layout = QVBoxLayout(record_tab)
+        record_layout.setContentsMargins(0, 0, 0, 0)
+        record_layout.addWidget(self.details, 1)
+        record_layout.addWidget(self.show_emits)
         self.scope = QComboBox(self)
         self.scope.setToolTip("Which attribution summary to break down per hook: the whole run or one batch.")
         self.hooks = QTableWidget(0, len(HOOK_COLUMNS), self)
@@ -190,8 +206,22 @@ class TraceLogPanel(QWidget):
         attribution_layout.setContentsMargins(0, 0, 0, 0)
         attribution_layout.addWidget(self.scope)
         attribution_layout.addWidget(self.hooks, 1)
+        self.roles_label = QLabel("Off the decision path (validation/reference roles, not counted above)", self)
+        self.roles_label.setWordWrap(True)
+        self.roles = QTableWidget(0, len(ROLE_COLUMNS), self)
+        self.roles.setHorizontalHeaderLabels(list(ROLE_COLUMNS))
+        self.roles.verticalHeader().setVisible(False)
+        self.roles.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        self.roles.setSelectionBehavior(QAbstractItemView.SelectRows)
+        self.roles.horizontalHeader().setStretchLastSection(True)
+        self.roles.setToolTip("ctx.* calls and authored-law uses made under a validation, reference, teacher or "
+                              "forced role: graded work that never feeds the scenario's physics.")
+        attribution_layout.addWidget(self.roles_label)
+        attribution_layout.addWidget(self.roles)
+        self.roles_label.setVisible(False)
+        self.roles.setVisible(False)
         self.side = QTabWidget(self)
-        self.side.addTab(self.details, "Record")
+        self.side.addTab(record_tab, "Record")
         self.side.addTab(attribution, "Attribution")
 
         bar = QHBoxLayout()
@@ -221,6 +251,8 @@ class TraceLogPanel(QWidget):
         self.search.textChanged.connect(self._on_search)
         self.clear_button.clicked.connect(self.clear)
         self.table.selectionModel().currentRowChanged.connect(self._on_row)
+        self.table.doubleClicked.connect(lambda _index: self._request_emits())
+        self.show_emits.clicked.connect(self._request_emits)
         self.scope.currentIndexChanged.connect(self._show_hooks)
         self._apply_filter()
 
@@ -363,7 +395,25 @@ class TraceLogPanel(QWidget):
                     return batch
         return None
 
+    def role_rows(self) -> List[Dict[str, Any]]:
+        """Rows the Attribution tab's role table shows for the selected scope."""
+        return role_attribution(self._scope_summary())
+
+    def _show_roles(self) -> None:
+        rows = self.role_rows()
+        self.roles.setRowCount(len(rows))
+        for r, row in enumerate(rows):
+            values = (row["role"], row["calls"], row["engine_backed"], row["authored_reports"], row["detail"])
+            for c, value in enumerate(values):
+                item = QTableWidgetItem(str(value))
+                if 0 < c < 4:
+                    item.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
+                self.roles.setItem(r, c, item)
+        self.roles_label.setVisible(bool(rows))
+        self.roles.setVisible(bool(rows))
+
     def _show_hooks(self, *_args: Any) -> None:
+        self._show_roles()
         rows = hook_attribution(self._scope_summary())
         self.hooks.setRowCount(len(rows))
         for r, row in enumerate(rows):
@@ -398,3 +448,24 @@ class TraceLogPanel(QWidget):
     def _on_row(self, current: QModelIndex, _previous: QModelIndex) -> None:
         record = self.model.record(current.row())
         self.details.setPlainText(json.dumps(record, indent=2, ensure_ascii=False) if record else "")
+        self.show_emits.setEnabled(emit_link(record) is not None)
+
+    def selected_emit_link(self) -> Optional[tuple]:
+        """``(hook, event)`` of the selected record, or ``None`` when it names no hook and event."""
+        return emit_link(self.model.record(self.table.currentIndex().row()))
+
+    def _request_emits(self) -> None:
+        link = self.selected_emit_link()
+        if link is not None:
+            self.emit_requested.emit(*link)
+
+
+def emit_link(record: Optional[Dict[str, Any]]) -> Optional[tuple]:
+    """The ``(hook, event)`` an engine-trace record was written under, which locates the emits
+    that hook invocation wrote; ``None`` for run-level records (no hook, or no event)."""
+    if not record or not record.get("hook"):
+        return None
+    event = record.get("event")
+    if isinstance(event, bool) or not isinstance(event, int) or event < 0:
+        return None
+    return str(record["hook"]), event

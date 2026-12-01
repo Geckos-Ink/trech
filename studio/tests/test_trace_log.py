@@ -22,8 +22,8 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 
 from trech_studio.engine.locator import locate_engine  # noqa: E402
 from trech_studio.engine.trace_feed import (TraceFilter, TraceTail, describe, hook_attribution,  # noqa: E402
-                                            parse_categories, summary_kind, trace_args, trace_spec)
-from trech_studio.ui.trace_log import TraceLogPanel  # noqa: E402
+                                            parse_categories, role_attribution, summary_kind, trace_args, trace_spec)
+from trech_studio.ui.trace_log import TraceLogPanel, emit_link  # noqa: E402
 
 _APP = QApplication.instance() or QApplication([])
 REPO = Path(__file__).resolve().parents[2]
@@ -154,6 +154,57 @@ def test_panel_shows_batches_then_the_run_per_hook(tmp_path):
     assert panel.hooks.item(0, 4).text() == "0"
     panel.clear()
     assert panel.scope.count() == 0 and panel.hooks.rowCount() == 0
+
+
+_ROLES = {"validation": {"calls": {"ctx.evolveField": {"ok": 6}, "ctx.predict": {"ok": 1, "strict_null": 1}},
+                          "authored": {"lamp.column": 3},
+                          "totals": {"calls": 8, "engine_backed": 7, "authored_reports": 3}},
+          "reference": {"calls": {}, "authored": {"beer_lambert": 1},
+                        "totals": {"calls": 0, "engine_backed": 0, "authored_reports": 1}}}
+
+
+def test_role_attribution_names_the_busiest_work_first():
+    rows = role_attribution({"roles": _ROLES})
+    assert [r["role"] for r in rows] == ["validation", "reference"]
+    assert rows[0]["calls"] == 8 and rows[0]["engine_backed"] == 7 and rows[0]["authored_reports"] == 3
+    assert rows[0]["detail"] == "ctx.evolveField x6, ctx.predict x2, law lamp.column x3"
+    assert rows[1]["detail"] == "law beer_lambert x1"
+    assert role_attribution(None) == [] and role_attribution({"hooks": {}}) == []
+
+
+def test_panel_shows_roles_only_when_the_summary_has_them(tmp_path):
+    panel = TraceLogPanel(settings=_settings(tmp_path))
+    path = tmp_path / "trech_trace.jsonl"
+    path.write_text(json.dumps(_record(1, cat="summary", msg="run", data={
+        "verdict": "v", "hooks": _hooks(onEventEnd=(1, 1, 1, 0)), "roles": _ROLES})) + "\n")
+    panel.load_file(path)
+    assert panel.scope.currentText() == "Run"
+    assert [r["role"] for r in panel.role_rows()] == ["validation", "reference"]
+    assert panel.roles.rowCount() == 2 and panel.roles.item(0, 1).text() == "8"
+    assert not panel.roles.isHidden()
+    panel.clear()
+    assert panel.roles.rowCount() == 0 and panel.roles.isHidden()
+
+
+def test_a_hook_record_links_to_its_emits(tmp_path):
+    assert emit_link(_record(1, hook="onEventEnd", event=3)) == ("onEventEnd", 3)
+    assert emit_link(_record(1, hook="onRunEnd")) is None          # run-level: no event
+    assert emit_link(_record(1, event=2)) is None                  # no hook
+    assert emit_link(_record(1, hook="onEventEnd", event=-1)) is None
+    assert emit_link(None) is None
+    panel = TraceLogPanel(settings=_settings(tmp_path))
+    path = tmp_path / "trech_trace.jsonl"
+    path.write_text("\n".join(json.dumps(r) for r in (
+        _record(1, msg="run"), _record(2, hook="onEventEnd", event=4, msg="emit"))) + "\n")
+    panel.load_file(path)
+    seen = []
+    panel.emit_requested.connect(lambda hook, event: seen.append((hook, event)))
+    panel.table.selectRow(0)
+    assert not panel.show_emits.isEnabled() and panel.selected_emit_link() is None
+    panel.table.selectRow(1)
+    assert panel.show_emits.isEnabled()
+    panel.show_emits.click()
+    assert seen == [("onEventEnd", 4)]
 
 
 def test_panel_off_adds_no_arguments_but_still_shows_an_inherited_trace(tmp_path):

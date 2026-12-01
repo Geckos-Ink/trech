@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Iterable, List, Optional
 
 from .cases import CaseResult
-from .pubchem_inputs import snapshot_summary
+from .pubchem_inputs import runs_summary, snapshot_summary
 
 
 def portable_path(path) -> str:
@@ -78,6 +78,8 @@ def write_report(
     counts = _summary_counts(results)
     git_sha = _git_sha()
     pubchem = snapshot_summary(runs_dir / PUBCHEM_SNAPSHOT_FILE) if runs_dir is not None else None
+    pubchem_runs = (runs_summary(runs_dir, runs_dir / PUBCHEM_SNAPSHOT_FILE)
+                    if pubchem is not None and pubchem["status"] == "recorded" else None)
 
     lines: List[str] = []
     lines.append("# TRECH validation report")
@@ -104,6 +106,17 @@ def write_report(
             lines.append(f"- pubchem_inputs: INVALID snapshot ({pubchem['reason']})")
         else:
             lines.append("- pubchem_inputs: no snapshot recorded (network/refresh mode or older runs)")
+    if pubchem_runs is not None:
+        checked, mismatched = pubchem_runs["checked"], pubchem_runs["mismatched"]
+        if mismatched:
+            lines.append(f"- pubchem_runs: MISMATCH in {len(mismatched)} of {len(checked)} run(s) that read "
+                         "PubChem records (provenance `pubchem_inputs` vs the snapshot)")
+            for run, errors in sorted(mismatched.items()):
+                for error in errors:
+                    lines.append(f"  - `{run}`: {error}")
+        else:
+            lines.append(f"- pubchem_runs: {len(checked)} run(s) read PubChem records, every one pinned by "
+                         f"{PUBCHEM_SNAPSHOT_FILE}")
     lines.append(
         f"- counts: total={counts['total']}, "
         f"pass={counts['pass']}, fail={counts['fail']}, "
@@ -157,6 +170,8 @@ def write_report(
             "git_sha": git_sha,
             "runs_dir": portable_path(runs_dir) if runs_dir is not None else "",
             "pubchem_inputs": pubchem if pubchem is not None else {"status": "absent"},
+            "pubchem_runs": pubchem_runs if pubchem_runs is not None else {"status": "no_snapshot",
+                                                                           "checked": [], "mismatched": {}},
             "counts": counts,
             "results": [r.to_dict() for r in results],
         }

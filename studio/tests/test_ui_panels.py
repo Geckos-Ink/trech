@@ -955,6 +955,23 @@ def test_emit_inspector_filters_and_jumps_to_the_emitted_frame() -> None:
         assert not panel._jump_button.isEnabled()
 
 
+def test_emit_inspector_selects_what_a_trace_record_hook_emitted() -> None:
+    with tempfile.TemporaryDirectory() as tmp:
+        result = load_run_result(_write_run(Path(tmp)))
+        panel = EmitInspector()
+        panel.set_run(result)
+        # A filter that hides the target is cleared so the emit is listed and selected.
+        panel._tag_combo.setCurrentIndex(panel._tag_combo.findData("lava_lamp_summary"))
+        panel._search.setText("merges")
+        assert panel.select_emit("onEventEnd", 1)
+        emit = panel.selected_emit()
+        assert emit is not None and (emit.hook, emit.event_id) == ("onEventEnd", 1)
+        assert len(panel.visible_emits()) == 3 and panel._search.text() == ""
+        # No such emit: the selection stays where it was.
+        assert not panel.select_emit("onEventEnd", 7) and not panel.select_emit("onStep", 0)
+        assert panel.selected_emit() is emit
+
+
 def test_timeline_set_cursor_rejects_times_outside_the_run() -> None:
     tl = Timeline()
     pb = _fake_particle_playback(5)

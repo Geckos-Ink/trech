@@ -131,6 +131,24 @@ class EmitInspector(QWidget):
     def select_row(self, row: int) -> None:
         self._list.setCurrentRow(row)
 
+    def select_emit(self, hook: str, event: int) -> bool:
+        """Select the first emit that ``hook`` wrote during ``event`` (an engine-trace record's
+        ``hook``/``event``), clearing the tag and text filters so it is listed. Returns ``False``
+        and leaves the selection alone when the run has no such emit: the hook may have logged
+        without emitting, or the trace belongs to another run."""
+        match = next((e for e in self._emits if e.hook == hook and e.event_id == event), None)
+        if match is None:
+            return False
+        self._tag_combo.blockSignals(True)
+        self._tag_combo.setCurrentIndex(0)
+        self._tag_combo.blockSignals(False)
+        self._search.blockSignals(True)
+        self._search.clear()
+        self._search.blockSignals(False)
+        self._refresh_list()
+        self._list.setCurrentRow(next(i for i, e in enumerate(self._visible) if e is match))
+        return True
+
     # --- filtering ----------------------------------------------------------------------
 
     def _selected_tag(self) -> Optional[str]:
