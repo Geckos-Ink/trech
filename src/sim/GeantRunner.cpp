@@ -243,7 +243,8 @@ int runGeant4Impl(const TrechConfig& cfg, RunOptions options, int argc, char** a
       throw std::runtime_error("run.precisionTarget requires a batch run (not lab, UI or macro mode).");
     }
     options.precisionTarget = std::make_shared<PrecisionTarget>(cfg.run.precisionRelativeStderr,
-                                                                cfg.run.precisionMinEvents);
+                                                                cfg.run.precisionMinEvents,
+                                                                cfg.run.precisionVolume);
   }
   if (!options.outputDir.empty()) {
     std::filesystem::create_directories(options.outputDir);

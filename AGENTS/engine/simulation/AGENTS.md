@@ -34,7 +34,9 @@ and pending migration items for the pinned checkout: [`docs/engine/GEANT4_featur
   `hook <name> threw: <message>`; `trech run` prints `TRECH error: …` and exits 1, and a lab batch
   fails that batch only. Outputs written before the failure stay on disk; `onRunEnd` does not run.
   Gate: `tests/test_hook_failure_exit.py` (CTest `trech_hook_failure_exit`: a throw in
-  `onEventStart`, serial and two workers, and in `onRunStart`).
+  `onEventStart`, serial and two workers, in `onRunStart` serial and two workers, and in
+  `onRunEnd` serial and two workers). An `onRunEnd` throw happens after the event loop, so the
+  run's events and `run_start`/`run_end` provenance are complete; it still exits 1.
 - **An unknown beam particle fails closed (2026-11-27).** `TrechPrimaryGeneratorAction` used to
   replace a name missing from the particle table with `e-`; it now throws, and `GeantRunner`
   also refuses the name right after `Initialize`. Either way `trech run` exits 1 with

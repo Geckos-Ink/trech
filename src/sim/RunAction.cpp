@@ -862,9 +862,14 @@ void TrechRunAction::BeginOfRunAction(const G4Run* run) {
   record.requestedEvents = activeNEvents_;
   record.timeBudgetSeconds = cfg_.run.timeBudgetSeconds;
   if (options_.precisionTarget) {
-    record.precisionTargetJson = nlohmann::json{
+    nlohmann::json precision{
         {"relative_stderr", options_.precisionTarget->target()},
-        {"min_events", options_.precisionTarget->minEvents()}}.dump();
+        {"min_events", options_.precisionTarget->minEvents()}};
+    if (!options_.precisionTarget->volume().empty()) {
+      precision["tally"] = options_.precisionTarget->tally();
+      precision["volume"] = options_.precisionTarget->volume();
+    }
+    record.precisionTargetJson = precision.dump();
   }
   record.seed = activeSeed_;
   record.determinismMode = normalizeDeterminismMode(cfg_.determinism.mode);
@@ -1536,7 +1541,7 @@ void TrechRunAction::EndOfRunAction(const G4Run* run) {
     scores["stop_reason"] = stopReason(requestedEvents);
     scores["precision_target"] = {
         {"schema", "trech_precision_target_v1"},
-        {"tally", "event_edep_mev"},
+        {"tally", target.tally()},
         {"relative_stderr", target.target()},
         {"min_events", target.minEvents()},
         {"reached", target.reached()},
@@ -1544,6 +1549,7 @@ void TrechRunAction::EndOfRunAction(const G4Run* run) {
         {"mean_mev", target.mean()},
         // null before two events or with a zero mean (never a fake 0).
         {"achieved_relative_stderr", std::isfinite(achieved) ? nlohmann::json(achieved) : nlohmann::json()}};
+    if (!target.volume().empty()) scores["precision_target"]["volume"] = target.volume();
   }
   if ((options_.simulationBudget || options_.precisionTarget) && cfg_.viz.enable) {
     writeVizSceneManifest(cfg_, options_, options_.outputDir, activeNEvents_, activeSeed_);
@@ -1939,13 +1945,19 @@ void TrechRunAction::EndOfRunAction(const G4Run* run) {
   if (options_.precisionTarget) {
     const auto& target = *options_.precisionTarget;
     const double achieved = target.relativeStderr();
-    record.precisionTargetJson = nlohmann::json{
+    nlohmann::json precision{
         {"relative_stderr", target.target()},
         {"min_events", target.minEvents()},
         {"reached", target.reached()},
         {"events", target.events()},
         {"achieved_relative_stderr",
-         std::isfinite(achieved) ? nlohmann::json(achieved) : nlohmann::json()}}.dump();
+         std::isfinite(achieved) ? nlohmann::json(achieved) : nlohmann::json()}};
+    // Named only for a volume tally, so total-deposit records keep their bytes.
+    if (!target.volume().empty()) {
+      precision["tally"] = target.tally();
+      precision["volume"] = target.volume();
+    }
+    record.precisionTargetJson = precision.dump();
   }
   if (options_.simulationBudget) {
     record.simulationWallSeconds = simulationWallSeconds;
@@ -2240,6 +2252,14 @@ void TrechRunAction::AddPhotonuclearFinalState(const PhotonuclearFinalState& sta
   }
 }
 
+double TrechRunAction::ClosedEventVolumeEdepMeV(const std::string& volume) const {
+  const auto found = volumeScoreIndex_.find(volume);
+  if (found == volumeScoreIndex_.end() || found->second >= closedEventVolumeEdepMeV_.size()) {
+    return std::numeric_limits<double>::quiet_NaN();
+  }
+  return closedEventVolumeEdepMeV_[found->second];
+}
+
 void TrechRunAction::RecordEventSummary(G4double eventEdep) {
   eventSummaryCount_ += 1;
   const auto edepMeV = eventEdep / MeV;
@@ -2263,6 +2283,7 @@ void TrechRunAction::RecordEventSummary(G4double eventEdep) {
     }
   }
   // Close this event's per-volume deposits (same event count as above).
+  closedEventVolumeEdepMeV_.assign(volumeEventEdepMeV_.begin(), volumeEventEdepMeV_.end());
   for (std::size_t i = 0; i < volumeScores_.size() && i < volumeEventEdepMeV_.size(); ++i) {
     if (volumeScores_[i].eventEdepMeV) {
       volumeScores_[i].eventEdepMeV->Add(volumeEventEdepMeV_[i]);

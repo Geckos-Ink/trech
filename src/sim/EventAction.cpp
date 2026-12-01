@@ -16,6 +16,7 @@
 #include "G4SystemOfUnits.hh"
 
 #include <algorithm>
+#include <limits>
 #include <utility>
 
 #include <nlohmann/json.hpp>
@@ -138,7 +139,18 @@ void TrechEventAction::EndOfEventAction(const G4Event* event) {
   }
   // Both stops are soft: the finished event is kept and no further event starts. The precision
   // target sees the same per-event deposit as the run's event moments.
-  const bool precise = event && options_.precisionTarget && options_.precisionTarget->observe(totalEdepMeV);
+  // A volume target watches that scored volume's deposit in the event just closed.
+  bool precise = false;
+  if (event && options_.precisionTarget) {
+    auto& target = *options_.precisionTarget;
+    double tally = totalEdepMeV;
+    if (!target.volume().empty()) {
+      auto* runAction = currentRunAction();
+      tally = runAction ? runAction->ClosedEventVolumeEdepMeV(target.volume())
+                        : std::numeric_limits<double>::quiet_NaN();
+    }
+    precise = target.observe(tally);
+  }
   const bool outOfTime = event && options_.simulationBudget && options_.simulationBudget->finishEvent();
   if (precise || outOfTime) {
     G4RunManager::GetRunManager()->AbortRun(true);

@@ -5,6 +5,7 @@
 
 #include <exception>
 #include <filesystem>
+#include <algorithm>
 #include <cmath>
 #include <sstream>
 
@@ -67,6 +68,8 @@ std::string runUsage() {
       << "  --time-budget <s> Soft simulation wall-time budget (predictive run only)\n"
       << "  --precision-target <r> Stop once the per-event deposit mean has relative standard\n"
       << "                    error <= r (0 < r < 1; run mode; serial; nEvents stays the limit)\n"
+      << "  --precision-volume <name> Watch that scoreEdep volume's per-event deposit instead of\n"
+      << "                    the total (with a precision target; run mode)\n"
       << "  --param <n>=<json> Override a typed TRECH_VALUE (run/inspect/lab scenario; repeatable)\n"
       << "  --viz             Capture trajectories + scene manifest for 3D replay (run only)\n"
       << "  --viz-all         As --viz, also recording non-optical particles (run only)\n"
@@ -337,6 +340,20 @@ RunOptions parseRunOptions(int argc, char** argv) {
       options.scriptParameterOverrides.push_back(value);
       continue;
     }
+    if (arg == "--precision-volume") {
+      if (options.command != CliCommand::Run) {
+        options.valid = false;
+        options.error = "--precision-volume is only supported in run mode.";
+        return options;
+      }
+      if (i + 1 >= argc || std::string(argv[i + 1]).empty()) {
+        options.valid = false;
+        options.error = "Missing value for --precision-volume.";
+        return options;
+      }
+      options.precisionVolume = argv[++i];
+      continue;
+    }
     if (arg == "--macro") {
       if (options.command != CliCommand::Run) {
         options.valid = false;
@@ -507,6 +524,23 @@ void applyRunOverrides(TrechConfig& cfg, const RunOptions& options) {
   }
   if (options.precisionRelativeStderr > 0.0) {
     cfg.run.precisionRelativeStderr = options.precisionRelativeStderr;
+  }
+  if (!options.precisionVolume.empty()) {
+    cfg.run.precisionVolume = options.precisionVolume;
+  }
+  if (!cfg.run.precisionVolume.empty()) {
+    if (cfg.run.precisionRelativeStderr <= 0.0) {
+      throw std::runtime_error("run.precisionTarget.volume needs a precision target "
+                               "(run.precisionTarget.relativeStderr or --precision-target).");
+    }
+    const auto& volumes = cfg.geometry.volumes;
+    const bool scored = std::any_of(volumes.begin(), volumes.end(), [&](const VolumeConfig& v) {
+      return v.scoreEdep && v.name == cfg.run.precisionVolume;
+    });
+    if (!scored) {
+      throw std::runtime_error("run.precisionTarget.volume '" + cfg.run.precisionVolume +
+                               "' is not a geometry volume with scoreEdep: true.");
+    }
   }
   if (cfg.run.precisionRelativeStderr > 0.0 && cfg.run.threads > 1) {
     throw std::runtime_error("run.precisionTarget stops on the serial event order; "

@@ -32,3 +32,7 @@ Read the root principles and the parent handbook first; then open only the subca
   strict mode keeps replay; threads > 1 is refused in `applyRunOverrides`, lab/UI/macro in
   `runGeant4Impl`. Scores `precision_target` (`trech_precision_target_v1`); provenance
   `precision_target` / `stop_reason`. A sampling-error stop, never a model-accuracy claim.
+  `precisionTarget.volume` / `--precision-volume` (2026-12-01) swaps the tally for one `scoreEdep`
+  volume's per-event deposit (`TrechRunAction::ClosedEventVolumeEdepMeV`, copied as
+  `RecordEventSummary` closes the event); validated in `applyRunOverrides`; `tally`/`volume`
+  are written only for a volume target.

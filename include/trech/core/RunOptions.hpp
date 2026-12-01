@@ -80,6 +80,8 @@ struct RunOptions {
   double timeBudgetSeconds = 0.0;
   // --precision-target: overrides run.precisionTarget.relativeStderr (0 = keep the config's).
   double precisionRelativeStderr = 0.0;
+  // --precision-volume: overrides run.precisionTarget.volume (empty = keep the config's).
+  std::string precisionVolume;
   // Observation-only 3D capture (`--viz`/`--viz-all`/`--viz-max-trajectories`):
   // turns on the Geant4 trajectory recorder + scene manifest for this run
   // without editing the scenario, so any experiment can be replayed in the

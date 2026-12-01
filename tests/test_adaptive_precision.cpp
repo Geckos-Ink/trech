@@ -86,6 +86,29 @@ int main() {
       trech::applyRunOverrides(plain, flag);
       require(plain.run.precisionRelativeStderr == 0.05 && plain.run.precisionMinEvents == 30,
               "--precision-target sets the target with the default minimum");
+      // A volume tally (2026-12-01) round trips, stays out of total-deposit configs, and must
+      // name a scoreEdep volume of the geometry.
+      require(!nlohmann::json::parse(trech::configToJsonString(with))["run"]["precisionTarget"].contains("volume"),
+              "a total-deposit target serializes no volume");
+      const char* scored = R"({"run":{"precisionTarget":{"relativeStderr":0.1,"volume":"slab"}},
+        "geometry":{"volumes":[{"name":"slab","material":"G4_WATER","scoreEdep":true,
+          "shape":{"type":"box","sizeMm":[1,1,1]},"placement":{"parent":"world"}}]}})";
+      auto volume = trech::configFromJsonString(scored);
+      require(volume.run.precisionVolume == "slab" && volume.unknownKeys.empty(), "volume target parses");
+      auto volumeAgain = trech::configFromJsonString(trech::configToJsonString(volume));
+      require(volumeAgain.run.precisionVolume == "slab", "volume target round trips");
+      trech::applyRunOverrides(volume, none);
+      bool refusedVolume = false;
+      try {
+        auto bad = trech::configFromJsonString(R"({"run":{"precisionTarget":{"relativeStderr":0.1,"volume":"slab"}}})");
+        trech::applyRunOverrides(bad, none);
+      } catch (const std::exception&) { refusedVolume = true; }
+      require(refusedVolume, "a volume target naming no scored volume is refused");
+      bool refusedEmpty = false;
+      try {
+        trech::configFromJsonString(R"({"run":{"precisionTarget":{"relativeStderr":0.1,"volume":""}}})");
+      } catch (const std::exception&) { refusedEmpty = true; }
+      require(refusedEmpty, "an empty volume name is refused");
     }
     auto original = nlohmann::json::parse(trech::configToJsonString(trech::TrechConfig{}));
     require(!original["run"].contains("timeBudgetSeconds"), "default config hash changed");

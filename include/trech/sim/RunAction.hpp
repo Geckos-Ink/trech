@@ -129,6 +129,9 @@ public:
   // in addition to AddPrimaryFirstInteraction for fHadronInelastic).
   void AddPhotonuclearFinalState(const PhotonuclearFinalState& state);
   void RecordEventSummary(G4double eventEdep);
+  // The last event closed by RecordEventSummary: its deposit (MeV) in the named scoreEdep volume,
+  // or NaN when no such volume is scored. Feeds a volume precision target.
+  double ClosedEventVolumeEdepMeV(const std::string& volume) const;
   // Per-event multiplicity/length shape: secondary tracks created in the
   // event (all stepped tracks minus the event's primaries) and the summed
   // step length of every track, in mm.
@@ -245,6 +248,7 @@ private:
   // This thread's deposit per scored volume in the current event (MeV),
   // flushed into VolumeScore::eventEdepMeV by RecordEventSummary.
   std::vector<G4double> volumeEventEdepMeV_;
+  std::vector<G4double> closedEventVolumeEdepMeV_;  // copy taken as RecordEventSummary closes it
   // Same per-event buffers for step length (mm) and created secondaries.
   std::vector<G4double> volumeEventTrackLengthMm_;
   std::vector<G4double> volumeEventSecondaries_;

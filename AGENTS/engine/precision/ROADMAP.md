@@ -16,9 +16,21 @@ dated record below, and queue its residuals in the same change.
 
 - **P2** · R4 · Soft deadlines cannot interrupt a long event, hook or initialization; confidence/error-driven space/time refinement needs validated scenario error estimates first. ([detail](#adaptive-precision-inference-depth-and-resource-scheduling))
 - **P2** · R4 · Shared per-run inference budget: cascade caps are per call and batched `evolve`/`react`/`interact` calls are atomic. ([detail](#adaptive-precision-inference-depth-and-resource-scheduling))
-- **P3** · R4 · Precision-target residuals: the stop watches only the total per-event deposit; let a run name another tally (a scored volume's deposit, a transmitted fraction, a declared emit) and grade several at once; a multi-threaded stop that stays reproducible (fixed event blocks merged in order); lab sessions and Studio's live lab. ([detail](#statistical-precision-target-2026-11-28))
+- **P3** · R4 · Precision-target residuals: the stop watches the total per-event deposit or one scored volume's (2026-12-01); let a run name other tallies (a transmitted fraction, a declared emit) and grade several at once; a multi-threaded stop that stays reproducible (fixed event blocks merged in order); lab sessions and Studio's live lab. ([detail](#statistical-precision-target-2026-11-28))
 
 ## Statistical precision target (2026-11-28)
+
+- [x] Scored-volume tally (2026-12-01): `run.precisionTarget.volume` / `--precision-volume <name>`
+  makes the stop watch one `scoreEdep` volume's per-event deposit (`TrechRunAction` keeps the
+  closed event's per-volume deposits; `ClosedEventVolumeEdepMeV` feeds `PrecisionTarget`).
+  `applyRunOverrides` refuses an unknown/unscored volume and a volume without a target; config
+  parse refuses an empty name. Scores/provenance add `tally: "volume_event_edep_mev"` and `volume`
+  only for a volume target, so total-deposit records keep their bytes. Measured: a 30 mm water
+  slab across a 1 MeV photon beam reached 10 % after 1036 events (achieved = the slab's own
+  `volume_event_edep` stderr/mean to 1e-15) where the total reached it after 137.
+  `trech_precision_target` 16/16 (7 new: early stop and estimator identity, differs from total,
+  provenance, CLI equivalence, three refusals); `test_adaptive_precision` adds parse, round trip
+  and refusals.
 
 - [x] `run.precisionTarget {relativeStderr, minEvents}` / `--precision-target <r>`: a batch run stops
   (soft, after the event) once the standard error of the mean per-event deposited energy is at

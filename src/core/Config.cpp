@@ -448,6 +448,7 @@ RunConfig runFromJson(const nlohmann::json& j, const RunConfig& defaults) {
     located("precisionTarget", [&] {
       cfg.precisionRelativeStderr = fieldOr(target, "relativeStderr", 0.0);
       cfg.precisionMinEvents = fieldOr(target, "minEvents", cfg.precisionMinEvents);
+      cfg.precisionVolume = fieldOr(target, "volume", std::string());
     });
     if (!std::isfinite(cfg.precisionRelativeStderr) || cfg.precisionRelativeStderr <= 0.0 ||
         cfg.precisionRelativeStderr >= 1.0) {
@@ -455,6 +456,9 @@ RunConfig runFromJson(const nlohmann::json& j, const RunConfig& defaults) {
     }
     if (cfg.precisionMinEvents < 2) {
       throw std::runtime_error("run.precisionTarget.minEvents must be at least 2");
+    }
+    if (has(target, "volume") && cfg.precisionVolume.empty()) {
+      throw std::runtime_error("run.precisionTarget.volume must name a scored volume");
     }
   }
   return cfg;
@@ -1614,6 +1618,9 @@ std::string configToJsonString(const TrechConfig& cfg) {
   if (cfg.run.precisionRelativeStderr > 0.0) {
     root["run"]["precisionTarget"] = {{"relativeStderr", cfg.run.precisionRelativeStderr},
                                       {"minEvents", cfg.run.precisionMinEvents}};
+    if (!cfg.run.precisionVolume.empty()) {
+      root["run"]["precisionTarget"]["volume"] = cfg.run.precisionVolume;
+    }
   }
   // Only a scenario that selects non-default physics carries a `physics` block.
   if (!cfg.physics.list.empty() || cfg.physics.radioactiveDecayThresholdYears > 0.0 ||

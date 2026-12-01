@@ -23,10 +23,17 @@ dated record below, and queue its residuals in the same change.
 - **P3** · R5 · A lab geometry change still needs a new lab process; an in-process kernel restart would also need a fresh overlap report (today `RunOptions::geometryResolution` is filled once per kernel). Tracked with the runtime reinitialization P1. (dated records below)
 - **P3** · R5 · Overlap sampling is a bound, not a proof (thin slivers can be missed). (dated records below)
 - **P3** · R5 · Diagnostics depth: fixed log10 grid cannot resolve sub-decade structure; no per-species per-volume histograms; per-volume entries are keyed by name (repeated placements share one); species summaries lack min/skew/kurtosis and a per-process split. (dated records below)
-- **P3** · R5 · Hook-failure coverage: no test throws from `onRunEnd`, or from a hook the master run action dispatches in a multi-worker run; both go through the same latch as the tested worker hooks. (dated records below)
 - **P3** · R5 · The scored-volume pointer cache has no direct CTest and was not profiled with many volumes or optical-photon-heavy runs. (dated records below)
 
 ## Delivery records
+
+- [x] Hook-failure coverage for `onRunEnd` and master-dispatched hooks (2026-12-01).
+  `trech_hook_failure_exit` gained three cases, all passing on the current engine (coverage, no
+  fix needed): a throw in `onRunStart` with two workers (the master run action dispatches it), and
+  a throw in `onRunEnd` serial and with two workers. Each exits 1 with `TRECH error: hook onRunEnd
+  threw: …` inside the timeout. An `onRunEnd` throw comes after the event loop: the hook is
+  entered once, every event ran (serial: 40 of 40), and `run_start`/`run_end` provenance is still
+  written.
 
 - [x] An unknown beam particle fails the run instead of firing electrons (2026-11-27). Found
   while probing traced failures: `beam.particle: "no_such_particle"` exited 0 after transporting

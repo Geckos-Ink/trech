@@ -14,7 +14,13 @@ Checks, on real serial Geant4 runs:
 - an unreachable target runs every event (stop_reason "event_limit", reached false);
 - events that deposit nothing never reach it (achieved null);
 - run.threads > 1 with a target is refused (exit 1);
-- a run without a target keeps its score shape (no precision_target, stop_reason, requested_events).
+- a run without a target keeps its score shape (no precision_target, stop_reason, requested_events);
+- a volume target (`precisionTarget.volume`, 2026-12-01; 10% on a 30 mm water slab, whose sparse
+  deposits a 5% target does not reach in 4000 events) watches that scoreEdep volume's per-event
+  deposit: it stops early, its achieved error equals the volume's own volume_event_edep
+  stderr/mean, scores and provenance name tally "volume_event_edep_mev" and the volume, and
+  `--precision-volume` gives the same run; a volume that is unknown or not scored, or a volume
+  with no target, is refused (exit 1).
 
 Usage: test_precision_target.py <path to trech>
 """
@@ -27,15 +33,22 @@ import tempfile
 from pathlib import Path
 
 
-def config(target=None, particle="gamma", events=4000, threads=None) -> dict:
+def config(target=None, particle="gamma", events=4000, threads=None, volume=None, slab=None) -> dict:
     run = {"nEvents": events, "seed": 11}
     if target is not None:
         run["precisionTarget"] = {"relativeStderr": target, "minEvents": 30}
+        if volume is not None:
+            run["precisionTarget"]["volume"] = volume
     if threads is not None:
         run["threads"] = threads
-    return {"environment": {"worldSizeMm": 200, "worldMaterial": "G4_WATER"},
-            "beam": {"particle": particle, "energyMeV": 1.0, "direction": [0, 0, 1]},
-            "run": run, "determinism": {"mode": "strict"}}
+    cfg = {"environment": {"worldSizeMm": 200, "worldMaterial": "G4_WATER"},
+           "beam": {"particle": particle, "energyMeV": 1.0, "direction": [0, 0, 1]},
+           "run": run, "determinism": {"mode": "strict"}}
+    if slab is not None:  # a scored (or unscored) water slab across the beam
+        cfg["geometry"] = {"volumes": [{"name": "slab", "material": "G4_WATER", "scoreEdep": slab,
+                                        "shape": {"type": "box", "sizeMm": [150.0, 150.0, 30.0]},
+                                        "placement": {"parent": "world", "positionMm": [0, 0, 0]}}]}
+    return cfg
 
 
 def run(trech: str, work: Path, name: str, cfg: dict, *flags: str):
@@ -110,6 +123,34 @@ def main() -> int:
         _, _, plain = run(trech, work, "plain", config(None, events=20))
         expect(plain.get("n_events") == 20 and not ({"precision_target", "stop_reason", "requested_events"} & set(plain)),
                "a run without a target keeps its score shape")
+        proc, vout, v = run(trech, work, "volume", config(0.1, volume="slab", slab=True))
+        vt = v.get("precision_target") or {}
+        own_slab = ((v.get("volume_event_edep") or {}).get("slab") or {})
+        own_rel = own_slab.get("stderr_mev", 0) / own_slab.get("mean_mev", 1) if own_slab.get("mean_mev") else None
+        expect(proc.returncode == 0 and v.get("stop_reason") == "precision_target" and vt.get("reached") is True
+               and vt.get("tally") == "volume_event_edep_mev" and vt.get("volume") == "slab"
+               and own_rel is not None and abs(vt.get("achieved_relative_stderr", -1) - own_rel) <= 1e-12 * own_rel
+               and abs(vt.get("mean_mev", -1) - own_slab.get("mean_mev")) <= 1e-12 * own_slab.get("mean_mev"),
+               f"a volume target stops on the slab's own per-event deposit ({v.get('n_events')} events, "
+               f"achieved {vt.get('achieved_relative_stderr')} = slab stderr/mean {own_rel})")
+        _, _, total_slab = run(trech, work, "volume_total", config(0.1, slab=True))
+        expect(total_slab.get("n_events") != v.get("n_events")
+               and (total_slab.get("precision_target") or {}).get("tally") == "event_edep_mev",
+               f"the volume tally is not the total ({total_slab.get('n_events')} vs {v.get('n_events')} events)")
+        vprov = [json.loads(l) for l in (vout / "trech_provenance.jsonl").read_text().splitlines()]
+        expect(vprov[0].get("precision_target") == {"relative_stderr": 0.1, "min_events": 30,
+                                                    "tally": "volume_event_edep_mev", "volume": "slab"}
+               and (vprov[-1].get("precision_target") or {}).get("volume") == "slab",
+               "provenance names the volume tally")
+        _, _, vflag = run(trech, work, "volume_flag", config(0.1, slab=True), "--precision-volume", "slab")
+        expect(vflag.get("n_events") == v.get("n_events") and vflag.get("precision_target") == vt,
+               "--precision-volume gives the same run as the config block")
+        for name, cfg, flags, message in [
+                ("volume_unknown", config(0.05, volume="nowhere", slab=True), (), "is not a geometry volume with scoreEdep"),
+                ("volume_unscored", config(0.05, volume="slab", slab=False), (), "is not a geometry volume with scoreEdep"),
+                ("volume_no_target", config(None, slab=True), ("--precision-volume", "slab"), "needs a precision target")]:
+            proc, _, _ = run(trech, work, name, cfg, *flags)
+            expect(proc.returncode == 1 and message in proc.stderr, f"{name} is refused ({message})")
     print(f"{len(checks) - len(problems)}/{len(checks)} precision-target checks passed")
     return 1 if problems else 0
 

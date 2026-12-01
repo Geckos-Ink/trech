@@ -107,6 +107,25 @@ events, with an achieved 4.997 % that equals the run's own
 (CTest `trech_precision_target`) checks this, strict replay, the CLI flag, an unreachable target, a
 zero-deposit beam and the threads refusal.
 
+### Watching one scored volume
+
+By default the stop watches the whole event's deposit. When the quantity you care about is the
+dose in one part of the setup, name that volume instead (2026-12-01):
+
+```sh
+build/dev/trech run experiment.js --events 100000 --precision-target 0.1 --precision-volume slab --output build/precise
+```
+
+or `run.precisionTarget: {relativeStderr: 0.1, volume: "slab"}`. The volume must be a geometry
+volume with `scoreEdep: true`, since the engine tallies per-event deposits only for those. The
+run then stops once the slab's per-event deposit mean is known to ±10 %, using the same estimator
+as that volume's `volume_event_edep.slab` statistics. An unknown or unscored volume, an empty
+name, or a volume with no target is refused before Geant4 starts. Scores and provenance name the
+tally (`volume_event_edep_mev`) and the `volume`. A total-deposit target writes neither key, so
+its records keep their bytes. Measured: a 30 mm water slab across a 1 MeV photon beam reached
+10 % after 1036 events, while the whole-event deposit reached it after 137. The slab sees fewer
+and sparser interactions, so its estimate needs more events.
+
 ## Studio and captures
 
 The **Precision and resources** dock exposes continuous scenario refinement, predictive time

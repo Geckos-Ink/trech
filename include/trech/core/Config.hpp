@@ -77,6 +77,10 @@ struct RunConfig {
   // stays the upper limit. Runs serially, so strict mode keeps byte replay.
   double precisionRelativeStderr = 0.0;
   int precisionMinEvents = 30;
+  // Optional tally for the stop (`precisionTarget.volume`): the name of a `scoreEdep` volume
+  // whose per-event deposit replaces the total per-event deposit. Empty = the total (the
+  // default; not serialized).
+  std::string precisionVolume;
   // Worker-thread count. 0 keeps Geant4's default (multithreaded with the
   // hardware count). Set to 1 to force serial event processing, which makes
   // hook-driven scenarios whose state accumulates across events (e.g. the MD
