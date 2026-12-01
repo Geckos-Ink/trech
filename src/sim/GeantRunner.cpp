@@ -204,6 +204,7 @@ std::string recordGeometryRefusal(const TrechConfig& cfg, const RunOptions& opti
   record.nuclearCycleCount = static_cast<int>(cfg.nuclear.cycles.size());
   record.modelsLoaded = options.modelsLoaded;
   record.modelArtifactsJson = options.modelArtifactsJson;
+  if (options.hookRuntime) record.pubchemInputsJson = options.hookRuntime->pubchemInputsJson();
   for (const auto& issue : report.issues) {
     record.geometryIssues.push_back({issue.kind, issue.role, issue.volume, issue.requested,
                                      issue.resolved, issue.reason, issue.depthMm});
@@ -465,6 +466,7 @@ int runGeant4Impl(const TrechConfig& cfg, RunOptions options, int argc, char** a
 
   runManager->Initialize();
   trech::sim::g4trace::kernelInitialized(cfg, options.physicsList, runManager->GetNumberOfThreads());
+  trech::sim::g4trace::geometryResolved(*options.geometryResolution);
 
   // The particle table is complete once the physics list is constructed. A beam particle it
   // does not know used to be replaced by e- in the primary generator, so the run reported the

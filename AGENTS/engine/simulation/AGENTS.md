@@ -15,12 +15,16 @@ and pending migration items for the pinned checkout: [`docs/engine/GEANT4_featur
 
 - **Geant4 trace (2026-11-22).** [`src/sim/Geant4Trace.cpp`](../../../src/sim/Geant4Trace.cpp)
   (`trech::sim::g4trace`) is the only Geant4 instrumentation: one guarded call each from
-  `GeantRunner` (after `Initialize`: `kernelInitialized`), the master `RunAction` begin/end
+  `GeantRunner` (after `Initialize`: `kernelInitialized`, then `geometryResolved`, which mirrors
+  each geometry resolution issue as a `geant4` record), the master `RunAction` begin/end
   (`runStarted`, `runEnded`, before `batchSummary`), `EventAction` begin/end, `TrackingAction`
   pre/post and `SteppingAction`. Categories `geant4` (info/debug/trace), `geant4_track` and
   `geant4_step` (trace). Step/track counts go into a thread-local `ThreadTally` flushed into
   `trace::tally` at each event end (no mutex on the step path); `runEnded` flushes the master's.
-  It only reads Geant4 state. `ActionInitialization` also registers `TrechTrackingAction` while
+  It only reads Geant4 state. Hadronic steps also name their model, target nucleus and
+  cross-section data set (2026-12-01; `hadronicSource` reads the process, and for `hadElastic`
+  lists energy-range candidates rather than calling Geant4's random model pick), and
+  `none`/`NoProcess` steps their `no_process_reason`. `ActionInitialization` also registers `TrechTrackingAction` while
   tracing (its hooks stay off unless a track hook is declared). End-to-end gate:
   `tests/test_geant4_trace.py` (CTest `trech_geant4_trace`, serial and two workers).
 - **A hook exception never leaves a Geant4 user action (2026-11-26).** `JsRuntime::dispatchHook`

@@ -126,6 +126,7 @@ void writeRunFailure(const RunFailureContext& context, const trech::RunOptions& 
     failure["command"] = "lab";
     if (labScript && !labScript->empty()) record.labScriptJson = labScript->dump();
   }
+  if (js) record.pubchemInputsJson = js->pubchemInputsJson();  // the reads before the failure
   if (options.command == trech::CliCommand::Lab && options.experimentPath.empty()) {
     failure["config_file"] = scriptIdentity(options.configPath);
   } else {

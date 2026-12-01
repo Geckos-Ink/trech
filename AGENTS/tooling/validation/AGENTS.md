@@ -115,6 +115,9 @@ its own `*.build_record.json` written by `tools/torch/publish_domain_learner.py`
   the manifest's own digest does not match. Pinning proves byte identity, not PubChem provenance.
   `report.py` copies the self-verified snapshot digest/record count into the report metadata
   (`pubchem_inputs`: `recorded`/`invalid`/`absent`) via `pubchem_inputs.snapshot_summary`.
+  Each run's own provenance also carries `pubchem_inputs` (2026-12-01; the engine hashes what
+  `TRECH_PUBCHEM` returned, same schema and digest); `pubchem_inputs.run_errors` /
+  `--snapshot PATH --run DIR` check it against a pinned snapshot. CTest `trech_pubchem_provenance`.
 - **Bundle-declared family gates:** [`declarative.py`](../../../tools/validation/trech_validation/declarative.py)
   evaluates `family_checks` from scenario validation companions; `_declared_family_verdict` in
   `cases.py` takes the verdict from them and adds a `verdict: N/N family_checks …` note. A missing

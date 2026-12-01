@@ -469,6 +469,12 @@ if (TRECH_ENABLE_GEANT4 AND Python3_Interpreter_FOUND)
     COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/test_run_failure_provenance.py"
       "$<TARGET_FILE:trech>")
   set_tests_properties(trech_run_failure_provenance PROPERTIES TIMEOUT 400)
+  # Provenance names the PubChem cache records a script read (pubchem_inputs), in the validation
+  # suite's snapshot shape and digest.
+  add_test(NAME trech_pubchem_provenance
+    COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/test_pubchem_provenance.py"
+      "$<TARGET_FILE:trech>")
+  set_tests_properties(trech_pubchem_provenance PROPERTIES TIMEOUT 300)
 endif()
 # Every residual authored law in tools/validation/js_law_audit.json (authored_laws) is reported at
 # runtime through ctx.authored / TRECH_TRACE.authored, and no unlisted one is.

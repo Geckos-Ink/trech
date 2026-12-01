@@ -181,6 +181,9 @@ public:
   // failed loads and non-operator models. Hashes describe the loader snapshot.
   // Empty string when no models were declared; no inference, RNG or file IO.
   std::string modelArtifactsJson() const;
+  // PubChem cache records TRECH_PUBCHEM returned so far (trech_pubchem_input_snapshot_v1: per
+  // name {file, bytes, sha256} and the snapshot digest). Empty string when none were read.
+  std::string pubchemInputsJson() const;
   // Run-total learned inferences across predict/cascade/evolve/react.
   int totalPredictCount() const;
   // Run-total learned predictions made outside the model's trained domain

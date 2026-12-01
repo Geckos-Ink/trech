@@ -128,6 +128,7 @@ std::vector<HookEmitRecord> JsRuntime::takeEmittedRecords() { return impl_->back
 void JsRuntime::loadDeclaredModels() { impl_->backend->loadDeclaredModels(); }
 std::vector<std::string> JsRuntime::loadedModelNames() const { return impl_->backend->loadedModelNames(); }
 std::string JsRuntime::modelArtifactsJson() const { return impl_->backend->modelArtifactsJson(); }
+std::string JsRuntime::pubchemInputsJson() const { return impl_->backend->pubchemInputsJson(); }
 int JsRuntime::totalPredictCount() const { return impl_->backend->totalPredictCount(); }
 int JsRuntime::totalOutOfDomainCount() const { return impl_->backend->totalOutOfDomainCount(); }
 

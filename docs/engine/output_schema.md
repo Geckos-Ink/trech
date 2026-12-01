@@ -237,6 +237,9 @@ before Geant4 runs writes one (`geometry_refused` or `run_failed`). Fields:
 - `lab_script` (object, optional): the [hook script identity](#lab-script-identity) of a
   scenario-backed `trech lab` batch, or of the failed generation on a lab `run_failed` record;
   absent otherwise.
+- `pubchem_inputs` (object, optional): the [PubChem cache records](#pubchem-inputs) the script
+  read through `TRECH_PUBCHEM`; absent when it read none. On `run_start`, `run_end`,
+  `run_failed` and `geometry_refused` records.
 - `trace` (object, optional, `run_end` and `run_failed` only): written only when the [engine trace](engine_trace.md)
   is on. It is a reference to the batch's trace summary, so a provenance record says whether and
   how the run was traced: `schema` (`trech_trace_ref_v1`), `level`, `categories`, `path` (the
@@ -303,6 +306,7 @@ that would read as a run that dispatched nothing:
 - Only once the config parsed: `requested_events`, `seed`, `determinism_mode`,
   `predictive_mode`, `hooks_registered`, `hook_on_init_count` (1 when `onInit` completed),
   `models_loaded`, `model_artifacts` and `config_unknown_keys` (when non-empty).
+- `pubchem_inputs` whenever the script had read a PubChem record before failing.
 - `trace` when the engine trace is on: the reference to the batch summary the failure closed.
 
 Example: `trech run broken.js --output out` on a script whose first line throws prints
@@ -312,6 +316,32 @@ to `out/trech_provenance.jsonl`. `tests/test_run_failure_provenance.py` (CTest
 `trech_run_failure_provenance`) checks every stage for `trech run` and `trech lab`, the cases that
 must not write one, and an output directory that already holds an earlier run's records (the
 failure is appended after them).
+
+### PubChem inputs
+
+`TRECH_PUBCHEM(name)` returns a compound record from the local PubChem cache
+(`TRECH_PUBCHEM_CACHE_DIR`, then `data/pubchem`). Since 2026-12-01 every provenance record of a
+script that read one names exactly which bytes it used:
+
+```json
+"pubchem_inputs": {
+  "schema": "trech_pubchem_input_snapshot_v1",
+  "records": {"water": {"file": "water.json", "bytes": 689, "sha256": "ddb97e96..."}},
+  "snapshot_sha256": "..."
+}
+```
+
+`records` is keyed by the name passed to `TRECH_PUBCHEM` (first read wins), and
+`snapshot_sha256` is the SHA-256 of `records` written as compact JSON with sorted keys. That is
+the shape and digest of the validation suite's `pubchem_input_snapshot.json`, so a run's digest
+equals the suite snapshot's digest for the same records. Each record lists what the script had
+read by then: `run_start` holds the reads made while the config was evaluated, `run_end` adds
+the reads made in hooks, and `run_failed` holds the reads made before the failure. Check a run
+against a pinned snapshot with
+`python -m trech_validation.pubchem_inputs --snapshot pins.json --run <output dir>`. That command
+exits 3 if the run read a record the snapshot does not pin, or one whose bytes differ.
+`tests/test_pubchem_provenance.py` (CTest `trech_pubchem_provenance`) covers each case. As
+with the suite snapshot, the hashes prove which bytes were read, not that PubChem published them.
 
 ### Scenario model artifact manifest
 
@@ -443,6 +473,8 @@ Each run emits a single `run_end` record with run-level scoring summaries.
   recorded in provenance; omitted when neither registry nor separate loader is configured.
 - `lab_script` (object, optional): the [hook script identity](#lab-script-identity) of a
   scenario-backed `trech lab` batch; absent otherwise.
+- `pubchem_inputs` (object, optional): the [PubChem cache records](#pubchem-inputs) read so far;
+  absent when none.
 - `law_checks` (array[object], `run_end` only, optional): the [law checks](formal_laws.md#law-checks-in-run-outputs)
   performed since the previous run end, absent when there were none. They come from the engine
   (`origin: "engine"`, e.g. each built lattice's hypothesis checks, or `energy.step_balance` and

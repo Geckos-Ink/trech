@@ -914,6 +914,7 @@ void TrechRunAction::BeginOfRunAction(const G4Run* run) {
   record.modelsLoaded = options_.modelsLoaded;
   record.modelArtifactsJson = options_.modelArtifactsJson;
   record.labScriptJson = activeLabScriptJson_;
+  if (options_.hookRuntime) record.pubchemInputsJson = options_.hookRuntime->pubchemInputsJson();
   record.precisionProfile = cfg_.precision.profile;
   record.precisionAxisCount = static_cast<int>(cfg_.precision.axes.size());
   record.nuclearEnabled = cfg_.nuclear.enable;
@@ -2011,6 +2012,7 @@ void TrechRunAction::EndOfRunAction(const G4Run* run) {
   record.modelsLoaded = options_.modelsLoaded;
   record.modelArtifactsJson = options_.modelArtifactsJson;
   record.labScriptJson = activeLabScriptJson_;
+  if (options_.hookRuntime) record.pubchemInputsJson = options_.hookRuntime->pubchemInputsJson();
   record.precisionProfile = cfg_.precision.profile;
   record.precisionAxisCount = static_cast<int>(cfg_.precision.axes.size());
   record.nuclearEnabled = cfg_.nuclear.enable;

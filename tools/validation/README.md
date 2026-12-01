@@ -61,6 +61,17 @@ PUBCHEM_MODE=cache-only PUBCHEM_CACHE=build/rel/pubchem_cache \
 The checker accepts the same `--snapshot PATH` / `--write-snapshot PATH` options directly. A
 snapshot proves byte identity with the pinned records; it does not authenticate them.
 
+Each run also records the PubChem records it read in its own provenance (`pubchem_inputs`, same
+schema and digest; see [the output schema](../../docs/engine/output_schema.md#pubchem-inputs)).
+Check one or more run directories against a snapshot without touching the cache:
+
+```bash
+PYTHONPATH=tools/validation python3 -m trech_validation.pubchem_inputs \
+  --snapshot pins/pubchem_input_snapshot.json --run build/runs/elephants_toothpaste
+```
+
+It exits 3 when a run read a record the snapshot does not pin, or one whose bytes differ.
+
 Cases whose scenario companion declares `family_checks` take their verdict from those
 declarations (see [`docs/scenarios/scenario_bundles.md`](../../docs/scenarios/scenario_bundles.md)); the runner reads
 them through `RUNS_DIR/trech inspect` or `TRECH_BIN`. Aggregated list checks

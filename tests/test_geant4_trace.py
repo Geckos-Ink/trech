@@ -7,6 +7,15 @@ and checks that the trace is observation-only (identical scores and emits; with 
 emit order is compared as a set, see the runtime roadmap's strict-MT replay item) and complete:
 kernel/run/event records, one track record per tallied track, one step record per tallied step,
 per-process tallies that sum to the event step counts, and the `run_end` provenance reference.
+
+Since 2026-12-01 it also checks the trace's account of what sampled an interaction, on a serial
+20 MeV neutron run in water with one volume of an unknown material under an unknown parent:
+every hadronic step record names its model (or model candidates), target nucleus and
+cross-section data set, the `geant4.steps_by_model` / `geant4.steps_by_xs_dataset` tallies sum to
+the hadronic step counts, each geometry resolution issue in provenance has a matching
+"geometry substitution" record and `geant4.geometry_issues` tally, and the traced run's scores
+equal the untraced run's. A zero-energy proton is killed without a defining process, and its
+step says why (`no_process_reason`).
 """
 
 from __future__ import annotations
@@ -100,6 +109,63 @@ def check(trech: str, root: Path, threads: int) -> None:
     print(f"geant4 trace ({threads} thread(s)): {tracks:.0f} tracks, {steps:.0f} steps, ok")
 
 
+HADRONIC = """
+globalThis.TRECH_CONFIG = {
+  environment: { worldSizeMm: 400.0, worldMaterial: "G4_WATER" },
+  beam: { particle: "PARTICLE", energyMeV: ENERGY, direction: [0, 0, 1] },
+  run: { nEvents: EVENTS, seed: 3 },
+  determinism: { mode: "strict" },
+  geometry: { volumes: [{ name: "odd", material: "G4_UNOBTAINIUM",
+                          shape: { type: "box", sizeMm: [10, 10, 10] },
+                          placement: { parent: "nowhere", positionMm: [0, 150, 0] } }] },
+};
+"""
+
+
+def check_hadronic(trech: str, root: Path) -> None:
+    script = root / "hadronic.js"
+    script.write_text(HADRONIC.replace("PARTICLE", "neutron").replace("ENERGY", "20").replace("EVENTS", "20"))
+    off, on = root / "had_off", root / "had_on"
+    run(trech, script, off)
+    run(trech, script, on, "--trace", "trace")
+    assert (off / "trech_scores.jsonl").read_bytes() == (on / "trech_scores.jsonl").read_bytes(), \
+        "hadronic trace changed the scores"
+    records = lines(on / "trech_trace.jsonl")
+    tallies = records[-1]["data"]["tallies"]
+    hadronic = collections.Counter()
+    for r in records:
+        if r["cat"] != "geant4_step" or r["msg"] not in ("hadElastic", "neutronInelastic", "nCapture"):
+            continue
+        d = r["data"]
+        assert ("model" in d or "model_candidates" in d) and "xs_dataset" in d and d["target"]["z"] in (1, 8), d
+        hadronic[r["msg"]] += 1
+    steps = tallies["geant4.steps_by_process"]
+    assert hadronic and all(steps[p] == n for p, n in hadronic.items()), (hadronic, steps)
+    for name in ("geant4.steps_by_model", "geant4.steps_by_xs_dataset"):
+        per_process = collections.Counter()
+        for key, n in tallies[name].items():
+            per_process[key.split("/", 1)[0]] += n
+        assert {p: per_process[p] for p in hadronic} == dict(hadronic), (name, tallies[name], hadronic)
+    assert tallies["geant4.steps_by_model"].get("neutronInelastic/Binary Cascade", 0) > 0, tallies["geant4.steps_by_model"]
+    assert tallies["geant4.steps_by_model"].get("hadElastic/hElasticCHIPS", 0) > 0, tallies["geant4.steps_by_model"]
+
+    issues = lines(on / "trech_provenance.jsonl")[0]["geometry_resolution"]["issues"]
+    mirrored = [r["data"] for r in records if r["msg"] == "geometry substitution"]
+    assert {(i["kind"], i["reason"]) for i in issues} == {(m["kind"], m["reason"]) for m in mirrored} \
+        and len(issues) == len(mirrored) >= 2, (issues, mirrored)
+    assert tallies["geant4.geometry_issues"] == dict(collections.Counter(i["kind"] for i in issues)), tallies
+
+    stopped = root / "stopped.js"
+    stopped.write_text(HADRONIC.replace("PARTICLE", "proton").replace("ENERGY", "0").replace("EVENTS", "2"))
+    out = root / "stopped"
+    run(trech, stopped, out, "--trace", "trace")
+    records = lines(out / "trech_trace.jsonl")
+    reasons = [r["data"].get("no_process_reason") for r in records if r["cat"] == "geant4_step"]
+    assert reasons == ["stopped_without_at_rest_process"] * 2, reasons
+    assert records[-1]["data"]["tallies"]["geant4.no_process_steps_by_particle"] == {"proton": 2}
+    print(f"geant4 hadronic trace: {dict(hadronic)} hadronic steps, {len(issues)} geometry issues, ok")
+
+
 def main() -> int:
     if len(sys.argv) != 2:
         print(__doc__)
@@ -107,6 +173,7 @@ def main() -> int:
     with tempfile.TemporaryDirectory(prefix="trech_geant4_trace_") as tmp:
         for threads in (1, 2):
             check(sys.argv[1], Path(tmp), threads)
+        check_hadronic(sys.argv[1], Path(tmp))
     return 0
 
 

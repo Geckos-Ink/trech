@@ -18,7 +18,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools" / "validation"))
 
 from trech_validation.pubchem_inputs import (  # noqa: E402
-    COMPOUNDS, cache_errors, main, snapshot, snapshot_errors)
+    COMPOUNDS, cache_errors, main, run_errors, snapshot, snapshot_errors)
 from trech_validation.cases import CaseResult  # noqa: E402
 from trech_validation.report import portable_path, write_report  # noqa: E402
 
@@ -126,6 +126,47 @@ class SnapshotPinningTests(unittest.TestCase):
                 self.assertEqual(main(["--cache-dir", str(root), "--all", "--snapshot", str(manifest)]), 3)
             self.assertIn("oxygen.json", stderr.getvalue())
             self.assertIn("No network request was attempted", stderr.getvalue())
+
+
+class RunInputsTests(unittest.TestCase):
+    """A run's provenance `pubchem_inputs` (written by the engine) against a pinned snapshot."""
+
+    def write_run(self, run: Path, block) -> None:
+        run.mkdir(parents=True)
+        records = [{"phase": "run_start"}, {"phase": "run_end"}]
+        if block is not None:
+            records[-1]["pubchem_inputs"] = block
+        (run / "trech_provenance.jsonl").write_text("\n".join(json.dumps(r) for r in records) + "\n")
+
+    def test_run_reads_are_checked_against_the_snapshot(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            write_cache(root / "cache")
+            pinned = snapshot(root / "cache", COMPOUNDS)
+            read = snapshot(root / "cache", ["water", "benzene"])  # the engine's block has this shape
+            self.write_run(root / "ok", read)
+            self.assertEqual(run_errors(root / "ok", pinned), [])
+            self.write_run(root / "none", None)
+            self.assertEqual(run_errors(root / "none", pinned), [])
+            changed = json.loads(json.dumps(read))
+            changed["records"]["water"]["sha256"] = "1" * 64
+            changed["snapshot_sha256"] = snapshot.__globals__["_digest"](changed["records"])
+            self.write_run(root / "changed", changed)
+            errors = run_errors(root / "changed", pinned)
+            self.assertEqual(len(errors), 1)
+            self.assertIn("'water'", errors[0])
+            self.assertIn("not pin", run_errors(root / "ok", snapshot(root / "cache", ["water"]))[0])
+            forged = json.loads(json.dumps(read))
+            forged["records"]["water"]["bytes"] = 1
+            self.write_run(root / "forged", forged)
+            self.assertIn("does not match its records", run_errors(root / "forged", pinned)[0])
+            manifest = root / "pins.json"
+            manifest.write_text(json.dumps(pinned))
+            with contextlib.redirect_stdout(io.StringIO()) as out:
+                self.assertEqual(main(["--snapshot", str(manifest), "--run", str(root / "ok")]), 0)
+            self.assertIn("2 PubChem record(s) read, all pinned", out.getvalue())
+            with contextlib.redirect_stderr(io.StringIO()):
+                self.assertEqual(main(["--snapshot", str(manifest), "--run", str(root / "changed")]), 3)
 
 
 class ReportSnapshotTests(unittest.TestCase):

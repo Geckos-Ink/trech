@@ -269,20 +269,50 @@ what it did. Nothing here changes the simulation: the records only read Geant4's
 
 | Level | Category | Records |
 | --- | --- | --- |
-| info | `geant4` | **kernel initialized**: Geant4 version, physics list (with its TRECH extensions, for example `QBBC+Optical`), threads, number of placed volumes, the materials (density, elements, state). **run start (beamOn)**: run id, events, seed, determinism and every primary source (particle, energy, direction, origin, spot, divergence, spread). **run end**: events and the particles seen. |
+| info | `geant4` | **kernel initialized**: Geant4 version, physics list (with its TRECH extensions, for example `QBBC+Optical`), threads, number of placed volumes, the materials (density, elements, state). **run start (beamOn)**: run id, events, seed, determinism and every primary source (particle, energy, direction, origin, spot, divergence, spread). **run end**: events and the particles seen. One **geometry substitution** per [geometry resolution](output_schema.md) issue (kind, role, volume, requested, resolved, reason, and `depth_mm` for an overlap): the same issues the provenance `geometry_resolution` block lists, so the trace says what Geant4 built instead of what was declared. |
 | debug | `geant4` | Every placed volume (solid, material, mother, translation), the production-cut couples, the physics processes of the primaries and of common particles, and at run end of every particle seen. One **event simulated** record per event (deposit, steps, tracks, worker thread). |
 | trace | `geant4` | **event start** with the event's primaries (particle, energy, position). |
 | trace | `geant4_track` | **track start** (id, parent, particle, energy, creator process or `primary`, volume, position) and **track end** (process that ended it, steps, length, final energy). |
-| trace | `geant4_step` | One record per step; the message is the process that limited the step (`compt`, `eIoni`, `Transportation`...), with particle, volume, deposit, length and the energy before and after. |
+| trace | `geant4_step` | One record per step; the message is the process that limited the step (`compt`, `eIoni`, `Transportation`...), with particle, volume, deposit, length and the energy before and after. A hadronic step also says what sampled it (below); a step without an ordinary defining process says why. |
 
 At every level the summary has `tallies` counted from all threads: `geant4.events`,
 `geant4.steps_by_process`, `geant4.edep_mev_by_process`, `geant4.tracks_by_particle`,
-`geant4.tracks_by_creator` and `geant4.steps_by_volume`. The verdict ends with one sentence on
-the base, for example:
+`geant4.tracks_by_creator`, `geant4.steps_by_volume`, `geant4.steps_by_model`,
+`geant4.steps_by_xs_dataset`, `geant4.no_process_steps_by_particle` and
+`geant4.geometry_issues`. The verdict ends with one sentence on the base, for example:
 
 ```text
 Geant4 simulated 3 events: 10 tracks, 21 steps (most steps: NoProcess 7, eIoni 7, compt 4).
 ```
+
+**What sampled a hadronic interaction** (since 2026-12-01). For a step whose defining process is
+hadronic (`hadElastic`, `neutronInelastic`, `nCapture`, `hBertiniCaptureAtRest`...), the step
+record adds:
+
+- `model`: the model that produced the final state, as Geant4 names it (`Binary Cascade`,
+  `hElasticCHIPS`, `nRadCapture`...). Inelastic processes keep the last model they chose, and the
+  trace reads it. `hadElastic` keeps no model, so the trace lists the registered models whose
+  energy range covers the step (`model_candidates`), as Geant4's energy-range manager tests them
+  but without its random pick between overlapping ranges: the trace must not draw random numbers.
+  When exactly one model qualifies, it is reported as `model`.
+- `target`: the nucleus the process sampled, `{z, a}` (for example `{z: 8, a: 16}` for oxygen-16).
+- `xs_dataset`: the cross-section data set that applies to that target at the pre-step energy
+  (`G4NeutronInelasticXS`, `BarashenkovGlauberGribov`...), found the way Geant4's data store picks
+  it: from the last registered set backwards, the first one applicable to the isotope, else to
+  the element.
+
+The tallies count the same thing per run, keyed `process/model` and `process/data set`: a
+20 MeV neutron run in water gives
+`geant4.steps_by_model {"hadElastic/hElasticCHIPS": 415, "neutronInelastic/Binary Cascade": 15}`
+and `geant4.steps_by_xs_dataset {"hadElastic/G4NeutronElasticXS": 415, ...}`. Overlapping
+models are keyed with ` | ` between their names.
+
+**Steps without a defining process.** A track that stops while alive runs its at-rest processes.
+A particle with none is killed without a defining process: the step is named `none` and says
+`no_process_reason: "stopped_without_at_rest_process"` (a zero-energy primary proton, for
+example). A particle whose at-rest processes all report an infinite lifetime is killed under
+Geant4's placeholder `NoProcess` (`no_process_reason: "at_rest_without_finite_lifetime"`).
+`geant4.no_process_steps_by_particle` counts both by particle.
 
 Track and step records are capped at 20000 per category like any other, so filter them, for
 example `--trace trace:geant4_track`; the tallies are always complete. With QBBC, gamma's process

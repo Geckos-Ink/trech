@@ -29,6 +29,7 @@ public:
   virtual void loadDeclaredModels() = 0;
   virtual std::vector<std::string> loadedModelNames() const = 0;
   virtual std::string modelArtifactsJson() const = 0;
+  virtual std::string pubchemInputsJson() const = 0;
   virtual int totalPredictCount() const = 0;
   virtual int totalOutOfDomainCount() const = 0;
 };

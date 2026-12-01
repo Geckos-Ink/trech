@@ -83,6 +83,9 @@ struct ProvenanceRecord {
   // Scenario-backed lab: canonical JSON naming the hook script generation, its source hash
   // and TRECH_VALUE overrides for this batch (`lab_script`). Empty (and absent) otherwise.
   std::string labScriptJson;
+  // PubChem cache records the script read (`pubchem_inputs`, trech_pubchem_input_snapshot_v1).
+  // Empty (and absent) when it read none.
+  std::string pubchemInputsJson;
   // Precision profile the scenario resolved for this run ("" when it declares
   // none). `precisionAxisCount` is how many axes it mapped; the axes themselves
   // travel in config_json and in trech_scores.jsonl.

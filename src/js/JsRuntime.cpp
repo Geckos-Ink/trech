@@ -83,6 +83,7 @@ public:
   void loadDeclaredModels() override;
   std::vector<std::string> loadedModelNames() const override;
   std::string modelArtifactsJson() const override;
+  std::string pubchemInputsJson() const override;
   int totalPredictCount() const override;
   int totalOutOfDomainCount() const override;
 
@@ -106,6 +107,9 @@ struct JsRuntimeState {
   // evaluation read them (first read wins), so identities never re-read a later edit.
   std::map<std::string, std::string> sourceDigests;
   std::vector<std::string> dataFiles;
+  // PubChem cache records TRECH_PUBCHEM returned, by the name it was called with (first read
+  // wins): {file, bytes, sha256}, the record shape of trech_pubchem_input_snapshot_v1.
+  std::map<std::string, nlohmann::json> pubchemReads;
   std::string lastConfigJson;
   std::string activeHookName;
   HookRuntimeContext activeHookContext;
@@ -6342,6 +6346,12 @@ static JSValue jsTrechPubChem(JSContext* ctx, JSValueConst /*this_val*/, int arg
     return JS_ThrowSyntaxError(ctx, "TRECH_PUBCHEM cache JSON invalid: %s",
                                resolved.string().c_str());
   }
+  if (state) {
+    // The bytes this run read, for provenance (`pubchem_inputs`).
+    state->pubchemReads.emplace(name, nlohmann::json{{"file", resolved.filename().string()},
+                                                     {"bytes", json.size()},
+                                                     {"sha256", sha256Hex(json)}});
+  }
   return parsed;
 }
 
@@ -6805,6 +6815,7 @@ std::string JsRuntime::evalExperimentAndGetConfigJson(const std::string& path) {
   impl_->state.sourceFiles = {std::filesystem::absolute(path).lexically_normal().string()};
   impl_->state.sourceDigests.clear();
   impl_->state.dataFiles.clear();
+  impl_->state.pubchemReads.clear();
   impl_->state.emittedRecords.clear();
   impl_->state.callEmits.clear();
   impl_->state.callDroppedEmits = 0;
@@ -7094,6 +7105,18 @@ std::vector<std::string> JsRuntime::loadedModelNames() const {
     }
   }
   return names;
+}
+
+std::string JsRuntime::pubchemInputsJson() const {
+  std::lock_guard<std::mutex> lock(impl_->mutex);
+  if (impl_->state.pubchemReads.empty()) return {};
+  nlohmann::json records = nlohmann::json::object();
+  for (const auto& [name, record] : impl_->state.pubchemReads) records[name] = record;
+  // Same digest as tools/validation/trech_validation/pubchem_inputs.py (_digest): SHA-256 of the
+  // records as compact JSON with sorted keys, so a run can be compared with a suite snapshot.
+  return nlohmann::json({{"schema", "trech_pubchem_input_snapshot_v1"},
+                         {"records", records},
+                         {"snapshot_sha256", sha256Hex(records.dump())}}).dump();
 }
 
 std::string JsRuntime::modelArtifactsJson() const {

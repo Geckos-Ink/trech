@@ -23,7 +23,7 @@ dated record below, and queue its residuals in the same change.
 - **P2** · R5 · Bring single-family validators (molecular series, particle observer, spectrum prediction) into the full validation report with machine-readable sidecars. ([detail](#in-progress))
 - **P2** · R3 · Seven bundles graded B–D still run hand-authored response surfaces on the normal path; `spectrum_prediction` has no statically resolvable model (ledger owns the migrations). ([detail](#in-progress))
 - **P3** · R5 · Purity report: lexical evidence limits (feature scaling vs authored law, template literals, reachability) and runtime-built model paths are counted, not graded. ([detail](#in-progress))
-- **P3** · R5 · Pre-commit hook regenerates from the working tree, not the index; PubChem snapshot digests are not in run provenance or refresh mode. ([detail](#in-progress))
+- **P3** · R5 · Pre-commit hook regenerates from the working tree, not the index; refresh-mode suite runs write no PubChem snapshot, and `run_validation_suite.sh` does not yet check each run's provenance `pubchem_inputs` against the suite snapshot (`pubchem_inputs --run`) or list mismatches in the report. ([run provenance](#pubchem-inputs-in-run-provenance-2026-12-01))
 
 ## Completed fixture isolation
 
@@ -48,6 +48,21 @@ in the [statistical domain validation workflow](AGENTS.md#statistical-domain-val
   and the optional Torch backend (2 runs), using the same working directory for each pair.
 
 ## In progress
+
+<a name="pubchem-inputs-in-run-provenance-2026-12-01"></a>
+
+- [x] PubChem inputs in run provenance (2026-12-01). `TRECH_PUBCHEM` now records, per name, the
+  file, size and SHA-256 of the bytes it returned (`JsRuntimeState::pubchemReads`, first read
+  wins, reset with each evaluation), and every `run_start`, `run_end`, `run_failed` and
+  `geometry_refused` record of a script that read one carries them as `pubchem_inputs`
+  (`trech_pubchem_input_snapshot_v1`, the suite snapshot's shape and digest). `run_start` holds
+  the config-evaluation reads, `run_end` adds hook reads. `pubchem_inputs.run_errors` and
+  `--snapshot PATH --run DIR` check a run against a pinned snapshot (exit 3 on an unpinned or
+  changed record). Verification: new CTest `trech_pubchem_provenance` (6 checks: shape and
+  digest equal `snapshot()`, hook read in `run_end` only, `run_failed` read, absent key without a
+  read, changed record reported) on the Release and V8 builds; `RunInputsTests` in
+  `trech_validation_offline`; an `elephants_toothpaste` run's three reads matched a snapshot of
+  the ten-record cache with the same digest as Python's. Residuals queued above.
 
 - [x] Strict-config PubChem coverage (2026-11-22). With the local cache
   (`TRECH_PUBCHEM_CACHE_DIR=build/dev/pubchem_cache`, ten records), the three invocations the

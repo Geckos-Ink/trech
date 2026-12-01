@@ -1134,7 +1134,8 @@ scores, emits and queue; CTest `trech_inference_resim_backends` runs seven of it
   correctly rounded, so do not compare them bit for bit with another JavaScript engine.
 - Use `TRECH_PUBCHEM(name)` to load fetched PubChem JSON metadata from
   `TRECH_PUBCHEM_CACHE_DIR` (or the legacy `data/pubchem` fallback) without
-  binding PubChem/network access into Geant4.
+  binding PubChem/network access into Geant4. Provenance records the file, size and SHA-256 of
+  every record read ([`pubchem_inputs`](output_schema.md#pubchem-inputs)).
 - Return a patch object with allowed overrides:
   - `override.beam` (particle, energy, direction)
   - `override.run` (event count, seed)

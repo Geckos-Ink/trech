@@ -142,16 +142,89 @@ def snapshot_errors(cache_dir: Path, names: Iterable[str], pinned: object) -> li
     return errors
 
 
+def run_inputs(run_dir: Path) -> Optional[dict]:
+    """The ``pubchem_inputs`` block a run's provenance recorded, or None.
+
+    The engine writes it (same schema and digest as :func:`snapshot`) on every
+    run_start/run_end/run_failed/geometry_refused record of a script that called
+    ``TRECH_PUBCHEM``; the last record holds every read, hooks included.
+    """
+    provenance = Path(run_dir) / "trech_provenance.jsonl"
+    found = None
+    if provenance.exists():
+        for line in provenance.read_text(encoding="utf-8").splitlines():
+            if line.strip():
+                found = json.loads(line).get("pubchem_inputs", found)
+    return found
+
+
+def run_errors(run_dir: Path, pinned: object) -> list[str]:
+    """Differences between the PubChem records a run read and a pinned snapshot.
+
+    Every record the run read must be pinned with the same file, size and SHA-256;
+    the run may read fewer records than the snapshot pins. A run that read none
+    has nothing to compare and passes. The run's own digest must match its records.
+    """
+    recorded = run_inputs(run_dir)
+    if recorded is None:
+        return []
+    if recorded.get("schema") != SNAPSHOT_SCHEMA or not isinstance(recorded.get("records"), dict):
+        return [f"run {run_dir}: pubchem_inputs is not a {SNAPSHOT_SCHEMA} block"]
+    if recorded.get("snapshot_sha256") != _digest(recorded["records"]):
+        return [f"run {run_dir}: pubchem_inputs snapshot_sha256 does not match its records"]
+    if not isinstance(pinned, dict) or pinned.get("schema") != SNAPSHOT_SCHEMA:
+        return [f"snapshot: schema is not {SNAPSHOT_SCHEMA}"]
+    records = pinned.get("records")
+    if not isinstance(records, dict) or pinned.get("snapshot_sha256") != _digest(records):
+        return ["snapshot: snapshot_sha256 does not match its records (edited or truncated manifest)"]
+    errors = []
+    for name, read in sorted(recorded["records"].items()):
+        expected = records.get(name)
+        if not isinstance(expected, dict):
+            errors.append(f"{name!r}: the run read it, but the snapshot does not pin it")
+        elif read != expected:
+            errors.append(f"{name!r}: the run read {read.get('file')} sha256 {str(read.get('sha256'))[:12]}..., "
+                          f"pinned {expected.get('file')} sha256 {str(expected.get('sha256'))[:12]}...")
+    return errors
+
+
 def main(argv: Optional[list[str]] = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--cache-dir", type=Path, required=True)
+    parser.add_argument("--cache-dir", type=Path, help="The cache to check (required unless --run)")
     parser.add_argument("--all", action="store_true", help="Check all suite PubChem inputs")
     parser.add_argument("--snapshot", type=Path,
                         help="Fail unless each selected record matches this pinned snapshot")
     parser.add_argument("--write-snapshot", type=Path,
                         help="After a successful check, write the selected records' hashes here")
+    parser.add_argument("--run", type=Path, action="append", default=[],
+                        help="With --snapshot: check the records this run directory's provenance "
+                             "says it read (repeatable; no cache check)")
     parser.add_argument("names", nargs="*")
     args = parser.parse_args(argv)
+    if args.run:
+        if args.snapshot is None:
+            parser.error("--run needs --snapshot")
+        try:
+            pinned = json.loads(args.snapshot.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:
+            print(f"error: snapshot: {args.snapshot}: {exc}", file=sys.stderr)
+            return 3
+        failed = 0
+        for run_dir in args.run:
+            errors = run_errors(run_dir, pinned)
+            recorded = run_inputs(run_dir)
+            if errors:
+                failed += 1
+                print(f"error: run {run_dir} read PubChem records that do not match {args.snapshot}:",
+                      file=sys.stderr)
+                for error in errors:
+                    print(f"  - {error}", file=sys.stderr)
+            else:
+                count = len(recorded["records"]) if recorded else 0
+                print(f"run {run_dir}: {count} PubChem record(s) read, all pinned")
+        return 3 if failed else 0
+    if args.cache_dir is None:
+        parser.error("--cache-dir is required unless --run is given")
     if args.all and args.names:
         parser.error("use --all or compound names, not both")
     names = COMPOUNDS if args.all else args.names
