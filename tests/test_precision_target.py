@@ -20,7 +20,13 @@ Checks, on real serial Geant4 runs:
   deposit: it stops early, its achieved error equals the volume's own volume_event_edep
   stderr/mean, scores and provenance name tally "volume_event_edep_mev" and the volume, and
   `--precision-volume` gives the same run; a volume that is unknown or not scored, or a volume
-  with no target, is refused (exit 1).
+  with no target, is refused (exit 1);
+- a transmitted-fraction target (`precisionTarget.tally: "primaries_transmitted_fraction"`,
+  2026-12-02; one 50 keV gamma per event, about 44% of which leave the water world) watches the fraction of each event's primaries that
+  reach the world boundary: it stops early, its mean equals the run's
+  primaries_transmitted_fraction, its achieved error equals the binomial sqrt(p(1-p)/(n-1))/p of
+  that run, scores carry `mean` (not `mean_mev`) and provenance names the tally; the same tally
+  with a volume (in the config or as --precision-volume) is refused (exit 1).
 
 Usage: test_precision_target.py <path to trech>
 """
@@ -33,16 +39,19 @@ import tempfile
 from pathlib import Path
 
 
-def config(target=None, particle="gamma", events=4000, threads=None, volume=None, slab=None) -> dict:
+def config(target=None, particle="gamma", events=4000, threads=None, volume=None, slab=None,
+           tally=None, energy=1.0) -> dict:
     run = {"nEvents": events, "seed": 11}
     if target is not None:
         run["precisionTarget"] = {"relativeStderr": target, "minEvents": 30}
         if volume is not None:
             run["precisionTarget"]["volume"] = volume
+        if tally is not None:
+            run["precisionTarget"]["tally"] = tally
     if threads is not None:
         run["threads"] = threads
     cfg = {"environment": {"worldSizeMm": 200, "worldMaterial": "G4_WATER"},
-           "beam": {"particle": particle, "energyMeV": 1.0, "direction": [0, 0, 1]},
+           "beam": {"particle": particle, "energyMeV": energy, "direction": [0, 0, 1]},
            "run": run, "determinism": {"mode": "strict"}}
     if slab is not None:  # a scored (or unscored) water slab across the beam
         cfg["geometry"] = {"volumes": [{"name": "slab", "material": "G4_WATER", "scoreEdep": slab,
@@ -149,6 +158,29 @@ def main() -> int:
                 ("volume_unknown", config(0.05, volume="nowhere", slab=True), (), "is not a geometry volume with scoreEdep"),
                 ("volume_unscored", config(0.05, volume="slab", slab=False), (), "is not a geometry volume with scoreEdep"),
                 ("volume_no_target", config(None, slab=True), ("--precision-volume", "slab"), "needs a precision target")]:
+            proc, _, _ = run(trech, work, name, cfg, *flags)
+            expect(proc.returncode == 1 and message in proc.stderr, f"{name} is refused ({message})")
+        proc, fout, f = run(trech, work, "fraction", config(0.05, tally="primaries_transmitted_fraction", energy=0.05))
+        ft = f.get("precision_target") or {}
+        n, p = f.get("n_events") or 0, f.get("primaries_transmitted_fraction")
+        binomial = (p * (1 - p) / (n - 1)) ** 0.5 / p if n > 1 and p else None
+        expect(proc.returncode == 0 and f.get("stop_reason") == "precision_target" and ft.get("reached") is True
+               and ft.get("tally") == "primaries_transmitted_fraction" and "mean_mev" not in ft
+               and f.get("primaries_emitted") == n and abs(ft.get("mean", -1) - p) <= 1e-12
+               and binomial is not None and abs(ft.get("achieved_relative_stderr", -1) - binomial) <= 1e-9 * binomial
+               and 0 < p < 1 and ft.get("achieved_relative_stderr") <= 0.05,
+               f"a transmitted-fraction target stops on the per-event transmitted fraction ({n} events, "
+               f"p={p}, achieved {ft.get('achieved_relative_stderr')} vs binomial {binomial})")
+        fprov = [json.loads(l) for l in (fout / "trech_provenance.jsonl").read_text().splitlines()]
+        expect(fprov[0].get("precision_target") == {"relative_stderr": 0.05, "min_events": 30,
+                                                    "tally": "primaries_transmitted_fraction"},
+               "provenance names the transmitted-fraction tally")
+        for name, cfg, flags, message in [
+                ("fraction_volume", config(0.05, volume="slab", slab=True, tally="primaries_transmitted_fraction"),
+                 (), "applies to a deposit tally"),
+                ("fraction_volume_flag", config(0.05, slab=True, tally="primaries_transmitted_fraction"),
+                 ("--precision-volume", "slab"), "applies to a deposit tally"),
+                ("tally_unknown", config(0.05, tally="photons"), (), "run.precisionTarget.tally must be")]:
             proc, _, _ = run(trech, work, name, cfg, *flags)
             expect(proc.returncode == 1 and message in proc.stderr, f"{name} is refused ({message})")
     print(f"{len(checks) - len(problems)}/{len(checks)} precision-target checks passed")

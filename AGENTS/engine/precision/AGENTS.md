@@ -35,4 +35,11 @@ Read the root principles and the parent handbook first; then open only the subca
   `precisionTarget.volume` / `--precision-volume` (2026-12-01) swaps the tally for one `scoreEdep`
   volume's per-event deposit (`TrechRunAction::ClosedEventVolumeEdepMeV`, copied as
   `RecordEventSummary` closes the event); validated in `applyRunOverrides`; `tally`/`volume`
-  are written only for a volume target.
+  are written only for a volume target. `precisionTarget.tally: "primaries_transmitted_fraction"`
+  (2026-12-02, config only) watches each event's transmitted primaries over its primaries
+  (`TrechEventAction` differences `TrechRunAction::PrimariesTransmittedLocal` from the event's
+  start); `Config.cpp` normalises the deposit tally names to empty and refuses unknown names and
+  a volume with the fraction (`applyRunOverrides` also refuses `--precision-volume` with it);
+  records name `tally` whenever it is not the total deposit (`PrecisionTarget::namesTally`), and
+  scores write `mean` instead of `mean_mev` for the fraction. Tests: `test_adaptive_precision.cpp`,
+  `tests/test_precision_target.py` (binomial check on 50 keV photons in water).

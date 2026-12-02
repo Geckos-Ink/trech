@@ -81,6 +81,11 @@ struct RunConfig {
   // whose per-event deposit replaces the total per-event deposit. Empty = the total (the
   // default; not serialized).
   std::string precisionVolume;
+  // Optional other tally (`precisionTarget.tally`): "primaries_transmitted_fraction" watches the
+  // per-event fraction of primaries that reach the world boundary (a Bernoulli mean per primary,
+  // averaged per event). Empty = a deposit tally (the default; not serialized). The deposit
+  // names "event_edep_mev" and "volume_event_edep_mev" are accepted and normalised to empty.
+  std::string precisionTally;
   // Worker-thread count. 0 keeps Geant4's default (multithreaded with the
   // hardware count). Set to 1 to force serial event processing, which makes
   // hook-driven scenarios whose state accumulates across events (e.g. the MD

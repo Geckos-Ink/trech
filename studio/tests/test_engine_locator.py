@@ -232,3 +232,50 @@ def test_js_engine_probe_against_built_engines():
         engines = probe_js_engines(EngineLocation(path, "override"), timeout=30)
         assert "quickjs" in engines.available and engines.default in engines.available, engines
         assert engines.describe("quickjs").startswith("quickjs ")
+
+
+def _wait_for(probe, seen, seconds=10.0):
+    import time
+    from PySide6.QtCore import QCoreApplication
+    deadline = time.monotonic() + seconds
+    while not seen and time.monotonic() < deadline:
+        QCoreApplication.processEvents()
+        time.sleep(0.01)
+    return seen
+
+
+def test_async_js_engine_probe_reports_without_blocking(tmp_path):
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    from PySide6.QtWidgets import QApplication
+    from trech_studio.ui.js_engines import JsEngineProbe
+    QApplication.instance() or QApplication([])
+    report = {"schema": "trech_js_engines_v1", "available": ["quickjs", "v8"], "default": "v8",
+              "identity": {"v8": "v8 15.9.128.11"}}
+    good = _engines_binary(tmp_path / "good" / "trech", f"print(json.dumps({report!r}))\n")
+    probe = JsEngineProbe(timeout_ms=10000)
+    seen = []
+    probe.finished.connect(seen.append)
+    probe.start(good)
+    assert probe.is_running()  # start returns at once; the report arrives through the signal
+    engines = _wait_for(probe, seen)[0]
+    assert engines.available == ["quickjs", "v8"] and engines.default == "v8" and not probe.is_running()
+    # The last request wins: a probe replaced before it answers never reports.
+    slow = _engines_binary(tmp_path / "slow" / "trech", "import time; time.sleep(5)\n")
+    seen.clear()
+    probe.start(slow)
+    probe.start(good)
+    assert len(_wait_for(probe, seen)) == 1 and seen[0].available == ["quickjs", "v8"]
+    # A probe that outlives its timeout is killed and reported as timed out.
+    quick = JsEngineProbe(timeout_ms=200)
+    seen.clear()
+    quick.finished.connect(seen.append)
+    quick.start(slow)
+    assert "timed out" in _wait_for(quick, seen)[0].error
+    # A missing engine or a failing binary is an error report, never an exception.
+    seen.clear()
+    quick.start(EngineLocation(None, "missing"))
+    assert seen and seen[0].available == []
+    failing = _engines_binary(tmp_path / "old" / "trech", "sys.exit('unknown command engines')\n")
+    seen.clear()
+    probe.start(failing)
+    assert "no JavaScript engine report" in _wait_for(probe, seen)[0].error

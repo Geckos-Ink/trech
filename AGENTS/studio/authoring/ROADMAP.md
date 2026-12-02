@@ -20,8 +20,17 @@ dated record below, and queue its residuals in the same change.
 - **P2** · R6 · Code editor: inline error markers, dynamic aliases/computed properties, template interpolation and complete config-schema completion (from Milestone 0). ([detail](../ROADMAP.md#milestone-0--the-basis-this-scaffold-landed-2026-07-11))
 - **P3** · R6 · Dependency packaging refuses model files the recorded run never opened (strict mode or a disabled optics/stratifier loader records no SHA-256), so such transport runs cannot be exported with their declared model; files a model names internally are not followed. ([detail](#milestone-2--real-time-scenario-editing))
 - **P3** · R6 · Custom material residuals (2026-11-26): Studio cannot check a `G4_*` component or world/volume material name offline (the engine drops an unknown component with a warning and reports `material_fallback` only after the exported scenario runs); ship Geant4's NIST material list with Studio or ask `trech inspect` to resolve names. A material cannot be renamed in the Inspector (references would need rewriting). ([detail](#milestone-2--real-time-scenario-editing))
-- **P3** · R6 · JavaScript engine selector residuals: the `trech engines` probe runs synchronously once at Studio start (a rebuilt or swapped binary needs a restart to refresh the list), and the selected engine is not recorded in Studio's run history or the exported scene. ([detail](#js-process-editing-and-comparison-scenarios-2026-10-30))
+- **P3** · R6 · JavaScript engine selector residuals: the selected engine is not recorded in Studio's run history or the exported scene (the asynchronous probe and its Refresh button landed 2026-12-02). ([detail](#js-process-editing-and-comparison-scenarios-2026-10-30), [asynchronous probe](#asynchronous-javascript-engine-probe-2026-12-02))
 - **P3** · R6 · Live authoring extensions: asynchronous inspection, draft persistence, crash recovery, atomic multi-file saves, source-content provenance, widget layout, workflow jobs, validated model/kernel hot swap. ([detail](#js-process-editing-and-comparison-scenarios-2026-10-30))
+
+<a name="asynchronous-javascript-engine-probe-2026-12-02"></a>
+
+## Asynchronous JavaScript engine probe (2026-12-02)
+
+- [x] `ui/js_engines.py` `JsEngineProbe` runs `trech engines` through `QProcess` (3 s kill timer,
+  last request wins) and fills the selector when it answers, so Studio no longer blocks at start;
+  a **Refresh** button beside the selector asks again after a rebuild. `locator.parse_js_engines`
+  is the one report reader. Tests: `studio/tests/test_engine_locator.py`, `test_adaptive.py`.
 
 ## JS process editing and comparison scenarios (2026-10-30)
 

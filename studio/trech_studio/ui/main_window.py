@@ -32,7 +32,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from ..engine.locator import EngineLocation, locate_engine, probe_js_engines
+from ..engine.locator import EngineLocation, locate_engine
 from ..engine.outputs import RunResult, load_run_result
 from ..engine.parameters import inspect_scenario
 from ..engine.chemistry import read_scene, write_scene, stage_scene_parameters
@@ -59,6 +59,7 @@ from .cascade import ScaleLadderPanel
 from .console import Console
 from .trace_log import TraceLogPanel
 from .emits import EmitInspector
+from .js_engines import JsEngineProbe
 from .inspector import Inspector
 from .outliner import Outliner
 from .run_summary import RunSummaryPanel
@@ -117,8 +118,12 @@ class StudioWindow(QMainWindow):
         self.inspector = Inspector(self)
         self.scenario_options = ScenarioOptions(self)
         self.adaptive_controls = AdaptiveControls(settings.target_fps, self)
+        # The engines probe runs asynchronously so Studio opens at once; Refresh asks again.
+        self._js_engine_probe = JsEngineProbe(self)
+        self._js_engine_probe.finished.connect(self.adaptive_controls.set_js_engines)
+        self.adaptive_controls.js_engines_refresh_requested.connect(self._probe_js_engines)
         if self._engine.available:
-            self.adaptive_controls.set_js_engines(probe_js_engines(self._engine))
+            self._probe_js_engines()
         self.chemistry = ChemistryPanel(self)
         self._quantum_job = QuantumReferenceJob(settings.repo_root, self)
         self.spectra = SpectraPanel(self)
@@ -464,6 +469,10 @@ class StudioWindow(QMainWindow):
         self.viewport.set_playback(None)
         self.timeline.set_playback(None)
         self.emit_inspector.set_playback(None)
+
+    def _probe_js_engines(self) -> None:
+        self.adaptive_controls.set_js_engines_probing()
+        self._js_engine_probe.start(self._engine)
 
     def _show_trace_emits(self, hook: str, event: int) -> None:
         """Open the Emits tab at what the selected trace record's hook invocation emitted."""
@@ -1042,6 +1051,7 @@ class StudioWindow(QMainWindow):
             event.ignore()
             return
         self._preview_export.stop()
+        self._js_engine_probe.stop()
         self._quantum_job.stop()
         self._spectrum_job.stop()
         self.models.shutdown()

@@ -866,8 +866,8 @@ void TrechRunAction::BeginOfRunAction(const G4Run* run) {
     nlohmann::json precision{
         {"relative_stderr", options_.precisionTarget->target()},
         {"min_events", options_.precisionTarget->minEvents()}};
+    if (options_.precisionTarget->namesTally()) precision["tally"] = options_.precisionTarget->tally();
     if (!options_.precisionTarget->volume().empty()) {
-      precision["tally"] = options_.precisionTarget->tally();
       precision["volume"] = options_.precisionTarget->volume();
     }
     record.precisionTargetJson = precision.dump();
@@ -1615,7 +1615,7 @@ void TrechRunAction::EndOfRunAction(const G4Run* run) {
         {"min_events", target.minEvents()},
         {"reached", target.reached()},
         {"events", target.events()},
-        {"mean_mev", target.mean()},
+        {target.transmittedFraction() ? "mean" : "mean_mev", target.mean()},
         // null before two events or with a zero mean (never a fake 0).
         {"achieved_relative_stderr", std::isfinite(achieved) ? nlohmann::json(achieved) : nlohmann::json()}};
     if (!target.volume().empty()) scores["precision_target"]["volume"] = target.volume();
@@ -2021,11 +2021,9 @@ void TrechRunAction::EndOfRunAction(const G4Run* run) {
         {"events", target.events()},
         {"achieved_relative_stderr",
          std::isfinite(achieved) ? nlohmann::json(achieved) : nlohmann::json()}};
-    // Named only for a volume tally, so total-deposit records keep their bytes.
-    if (!target.volume().empty()) {
-      precision["tally"] = target.tally();
-      precision["volume"] = target.volume();
-    }
+    // Named only for a tally other than the total, so total-deposit records keep their bytes.
+    if (target.namesTally()) precision["tally"] = target.tally();
+    if (!target.volume().empty()) precision["volume"] = target.volume();
     record.precisionTargetJson = precision.dump();
   }
   if (options_.simulationBudget) {
@@ -2211,6 +2209,10 @@ void TrechRunAction::AddOpticalPhotonTrack() {
 
 void TrechRunAction::AddPrimaryEmitted() {
   primariesEmittedCount_ += 1;
+}
+
+long long TrechRunAction::PrimariesTransmittedLocal() const {
+  return primariesTransmittedCount_.GetValue();
 }
 
 void TrechRunAction::AddPrimaryTransmitted() {

@@ -2,13 +2,15 @@
 from __future__ import annotations
 
 from PySide6.QtCore import Signal
-from PySide6.QtWidgets import QCheckBox, QComboBox, QDoubleSpinBox, QFormLayout, QLabel, QSpinBox, QWidget
+from PySide6.QtWidgets import (QCheckBox, QComboBox, QDoubleSpinBox, QFormLayout, QHBoxLayout, QLabel, QSpinBox,
+                               QToolButton, QWidget)
 
 from ..render.adaptive import RenderBudget, suggested_memory_mib
 
 
 class AdaptiveControls(QWidget):
     render_changed = Signal()
+    js_engines_refresh_requested = Signal()
 
     def __init__(self, target_fps: int = 60, parent=None):
         super().__init__(parent)
@@ -45,11 +47,17 @@ class AdaptiveControls(QWidget):
         # the engine's own `trech engines` report; the first entry passes nothing, so the run uses
         # the engine's default ($TRECH_JS_ENGINE, else the build default).
         self.js_engine = QComboBox(self)
-        self.js_engine.setToolTip(
+        self._js_engine_tooltip = (
             "JavaScript engine for the scenario's script and hooks (runs and the live lab). V8 is "
             "listed only when the engine binary was built with it. Physics and strict-mode bytes "
             "do not depend on the choice; heavy hooks finish sooner on V8.")
+        self.js_engine.setToolTip(self._js_engine_tooltip)
         self.set_js_engines(None)
+        # Asks the engine binary again (a rebuilt or swapped binary shows its engines at once).
+        self.js_engine_refresh = QToolButton(self)
+        self.js_engine_refresh.setText("Refresh")
+        self.js_engine_refresh.setToolTip("Ask the engine binary again which JavaScript engines it has.")
+        self.js_engine_refresh.clicked.connect(self.js_engines_refresh_requested.emit)
         self.auto = QCheckBox("Adapt rendering to frame cost", self)
         self.auto.setChecked(True)
         self.detail = QDoubleSpinBox(self)
@@ -82,7 +90,11 @@ class AdaptiveControls(QWidget):
         form.addRow("Refinement factor", self.refinement)
         form.addRow("Simulation time", self.seconds)
         form.addRow("Statistical precision", self.target)
-        form.addRow("JavaScript engine", self.js_engine)
+        js_row = QHBoxLayout()
+        js_row.setContentsMargins(0, 0, 0, 0)
+        js_row.addWidget(self.js_engine, 1)
+        js_row.addWidget(self.js_engine_refresh)
+        form.addRow("JavaScript engine", js_row)
         form.addRow("Preview", self.auto)
         form.addRow("Surface / mesh detail", self.detail)
         form.addRow("Parcel merge radius", self.merge_radius)
@@ -139,8 +151,18 @@ class AdaptiveControls(QWidget):
         index = self.js_engine.findData(previous) if previous else 0
         self.js_engine.setCurrentIndex(max(index, 0))
         self.js_engine.setEnabled(len(available) > 1)
-        if engines is not None and getattr(engines, "error", ""):
-            self.js_engine.setStatusTip(engines.error)
+        error = getattr(engines, "error", "") if engines is not None else ""
+        self.js_engine.setStatusTip(error)
+        self.js_engine.setToolTip(self._js_engine_tooltip + (f"\n\nLast probe: {error}" if error else ""))
+        refresh = getattr(self, "js_engine_refresh", None)
+        if refresh is not None:
+            refresh.setEnabled(True)
+            refresh.setText("Refresh")
+
+    def set_js_engines_probing(self) -> None:
+        """Show that a ``trech engines`` probe is running; the current choice is kept meanwhile."""
+        self.js_engine_refresh.setEnabled(False)
+        self.js_engine_refresh.setText("Probing…")
 
     def js_engine_args(self) -> list[str]:
         """``--js-engine`` arguments for a run or live lab (none for the engine default)."""

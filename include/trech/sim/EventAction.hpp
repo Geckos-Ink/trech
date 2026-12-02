@@ -51,6 +51,7 @@ private:
   // Primaries injected at BeginOfEventAction (set before ResetEvent; not
   // reset there) so EndOfEventAction can separate secondaries.
   int eventPrimaryCount_;
+  long long transmittedAtEventStart_ = 0;  // primaries transmitted before this event
   std::array<int, sim::secondary_species::kCount> secondarySpeciesCounts_{};
   // This event's deposit (Geant4 energy units) and step length (Geant4 length
   // units) by stepping-particle class; they sum to eventEdep_ / totalTrackLength_.

@@ -26,7 +26,12 @@ Relative paths are normalized at `EngineLocation` construction before subprocess
 Missing/nonexecutable explicit choices report their path without fallback.
 `probe_js_engines` runs `trech engines` (3 s timeout) and returns a `JsEngines` report
 (`available`, `default`, `identity`, `error`); an engine without the command yields an empty
-list and the Precision and resources selector stays disabled. Tests: `test_engine_locator.py`.
+list and the Precision and resources selector stays disabled. `parse_js_engines` reads the
+report for both it and Studio's asynchronous `ui/js_engines.py` `JsEngineProbe` (2026-12-02: a
+`QProcess` with a 3 s kill timer; `finished(JsEngines)`; a new `start` abandons the running
+probe so the last request wins). The main window starts it at launch and on the selector's
+**Refresh** (`AdaptiveControls.js_engines_refresh_requested`, `set_js_engines_probing`). Tests:
+`test_engine_locator.py`, `test_adaptive.py`.
 `runner.py` (`EngineRunner`, `RunResult`) runs `trech run` and returns the output dir.
 `LabSession.start(..., extra_args)` / `LiveScenarioLab.start(..., extra_args)` append arguments as
 given (the Engine trace panel's `--trace`). `trace_feed.py` (Qt-free) builds `--trace` arguments

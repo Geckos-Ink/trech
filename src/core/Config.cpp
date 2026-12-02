@@ -449,6 +449,7 @@ RunConfig runFromJson(const nlohmann::json& j, const RunConfig& defaults) {
       cfg.precisionRelativeStderr = fieldOr(target, "relativeStderr", 0.0);
       cfg.precisionMinEvents = fieldOr(target, "minEvents", cfg.precisionMinEvents);
       cfg.precisionVolume = fieldOr(target, "volume", std::string());
+      cfg.precisionTally = fieldOr(target, "tally", std::string());
     });
     if (!std::isfinite(cfg.precisionRelativeStderr) || cfg.precisionRelativeStderr <= 0.0 ||
         cfg.precisionRelativeStderr >= 1.0) {
@@ -459,6 +460,28 @@ RunConfig runFromJson(const nlohmann::json& j, const RunConfig& defaults) {
     }
     if (has(target, "volume") && cfg.precisionVolume.empty()) {
       throw std::runtime_error("run.precisionTarget.volume must name a scored volume");
+    }
+    // The deposit tallies follow from `volume`; only another tally is kept by name.
+    if (cfg.precisionTally == "event_edep_mev") {
+      if (!cfg.precisionVolume.empty()) {
+        throw std::runtime_error("run.precisionTarget.tally 'event_edep_mev' is the total deposit; "
+                                 "remove volume or use 'volume_event_edep_mev'");
+      }
+      cfg.precisionTally.clear();
+    } else if (cfg.precisionTally == "volume_event_edep_mev") {
+      if (cfg.precisionVolume.empty()) {
+        throw std::runtime_error("run.precisionTarget.tally 'volume_event_edep_mev' needs volume");
+      }
+      cfg.precisionTally.clear();
+    } else if (cfg.precisionTally == "primaries_transmitted_fraction") {
+      if (!cfg.precisionVolume.empty()) {
+        throw std::runtime_error("run.precisionTarget.volume applies to a deposit tally, not "
+                                 "'primaries_transmitted_fraction'");
+      }
+    } else if (!cfg.precisionTally.empty()) {
+      throw std::runtime_error("run.precisionTarget.tally must be 'event_edep_mev', "
+                               "'volume_event_edep_mev' or 'primaries_transmitted_fraction' (got '" +
+                               cfg.precisionTally + "')");
     }
   }
   return cfg;
@@ -1621,6 +1644,9 @@ std::string configToJsonString(const TrechConfig& cfg) {
                                       {"minEvents", cfg.run.precisionMinEvents}};
     if (!cfg.run.precisionVolume.empty()) {
       root["run"]["precisionTarget"]["volume"] = cfg.run.precisionVolume;
+    }
+    if (!cfg.run.precisionTally.empty()) {
+      root["run"]["precisionTarget"]["tally"] = cfg.run.precisionTally;
     }
   }
   // Only a scenario that selects non-default physics carries a `physics` block.

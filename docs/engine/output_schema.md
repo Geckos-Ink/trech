@@ -1569,13 +1569,16 @@ requested count and budget. The visualization scene's `n_events` is updated to c
 Config JSON/hash retains the requested workload. The time bound is soft and excludes Geant4
 initialization/model loading; full events/hooks and output work can exceed it.
 
-`run.precisionTarget` (`{relativeStderr, minEvents, volume?}`) is conditionally serialized too. With a
+`run.precisionTarget` (`{relativeStderr, minEvents, volume?, tally?}`) is conditionally serialized too
+(`tally` only for `primaries_transmitted_fraction`). With a
 target, scores add `precision_target` (schema `trech_precision_target_v1`: `tally`
-`event_edep_mev`, or `volume_event_edep_mev` plus `volume` for a scored-volume target, `relative_stderr`, `min_events`, `reached`, `events`, `mean_mev`,
+`event_edep_mev`, `volume_event_edep_mev` plus `volume` for a scored-volume target, or
+`primaries_transmitted_fraction`, `relative_stderr`, `min_events`, `reached`, `events`, `mean_mev`
+(`mean`, a fraction, for the transmitted-fraction tally),
 `achieved_relative_stderr`, null before two events or with a zero mean), `requested_events` and
 `stop_reason` (`precision_target`, `time_budget` or `event_limit`; `precision_target` only when the
 target ended the run before its event limit). `run_start` provenance adds `requested_events` and
-`precision_target` (`relative_stderr`, `min_events`, and `tally`/`volume` for a volume target); `run_end` adds `stop_reason` and the outcome
+`precision_target` (`relative_stderr`, `min_events`, and `tally` for a tally other than the total deposit, plus `volume` for a volume target); `run_end` adds `stop_reason` and the outcome
 fields (`reached`, `events`, `achieved_relative_stderr`). See
 [adaptive precision](adaptive_precision.md#statistical-precision-target).
 

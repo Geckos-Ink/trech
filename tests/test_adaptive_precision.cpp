@@ -13,6 +13,7 @@
 #include <iostream>
 #include <limits>
 #include <stdexcept>
+#include <string>
 #include <nlohmann/json.hpp>
 
 void require(bool value, const char* message) {
@@ -109,6 +110,33 @@ int main() {
         trech::configFromJsonString(R"({"run":{"precisionTarget":{"relativeStderr":0.1,"volume":""}}})");
       } catch (const std::exception&) { refusedEmpty = true; }
       require(refusedEmpty, "an empty volume name is refused");
+      // A transmitted-fraction tally (2026-12-02) round trips by name; the deposit names normalise
+      // away so a config that spells out the default keeps the default's bytes.
+      auto fraction = trech::configFromJsonString(
+          R"({"run":{"precisionTarget":{"relativeStderr":0.1,"tally":"primaries_transmitted_fraction"}}})");
+      require(fraction.run.precisionTally == "primaries_transmitted_fraction" && fraction.unknownKeys.empty(),
+              "a transmitted-fraction tally parses");
+      require(trech::configFromJsonString(trech::configToJsonString(fraction)).run.precisionTally ==
+                  "primaries_transmitted_fraction",
+              "a transmitted-fraction tally round trips");
+      auto spelled = trech::configFromJsonString(
+          R"({"run":{"precisionTarget":{"relativeStderr":0.05,"tally":"event_edep_mev"}}})");
+      require(spelled.run.precisionTally.empty() &&
+                  !nlohmann::json::parse(trech::configToJsonString(spelled))["run"]["precisionTarget"].contains("tally"),
+              "an explicit total-deposit tally serializes like the default");
+      for (const char* bad : {R"({"run":{"precisionTarget":{"relativeStderr":0.1,"tally":"photons"}}})",
+                              R"({"run":{"precisionTarget":{"relativeStderr":0.1,"tally":"volume_event_edep_mev"}}})",
+                              R"({"run":{"precisionTarget":{"relativeStderr":0.1,"volume":"slab","tally":"event_edep_mev"}}})",
+                              R"({"run":{"precisionTarget":{"relativeStderr":0.1,"volume":"slab","tally":"primaries_transmitted_fraction"}}})"}) {
+        bool refusedTally = false;
+        try { trech::configFromJsonString(bad); } catch (const std::exception&) { refusedTally = true; }
+        require(refusedTally, (std::string("an inconsistent tally is refused: ") + bad).c_str());
+      }
+      trech::RunOptions volumeFlag;
+      volumeFlag.precisionVolume = "slab";
+      bool refusedFlag = false;
+      try { trech::applyRunOverrides(fraction, volumeFlag); } catch (const std::exception&) { refusedFlag = true; }
+      require(refusedFlag, "--precision-volume on a transmitted-fraction tally is refused");
     }
     auto original = nlohmann::json::parse(trech::configToJsonString(trech::TrechConfig{}));
     require(!original["run"].contains("timeBudgetSeconds"), "default config hash changed");

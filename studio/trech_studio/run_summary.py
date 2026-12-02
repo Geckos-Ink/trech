@@ -827,6 +827,9 @@ def build_run_summary(result: Any, registry: Any = None) -> RunSummary:
     target = scores.get("precision_target")
     if isinstance(target, dict):
         achieved = target.get("achieved_relative_stderr")
+        fraction = target.get("tally") == "primaries_transmitted_fraction"
+        quantity = ("per-event fraction of primaries reaching the world boundary" if fraction
+                    else "per-event deposited energy")
         out.sections.append(SummarySection(
             "Statistical precision target",
             rows=[SummaryRow("events completed / limit", f"{scores.get('n_events')} / {scores.get('requested_events')}"),
@@ -835,8 +838,12 @@ def build_run_summary(result: Any, registry: Any = None) -> RunSummary:
                   SummaryRow("achieved", "no estimate (fewer than two events or a zero mean)" if achieved is None
                              else f"{100 * float(achieved):.4g} %"),
                   SummaryRow("reached", "yes" if target.get("reached") else "no"),
-                  SummaryRow("mean deposit per event (MeV)", _fmt(target.get("mean_mev")))],
-            note=("Engine stop on the Monte Carlo standard error of the mean per-event deposited energy "
+                  SummaryRow("tally", str(target.get("tally") or "event_edep_mev")
+                             + (f" ({target.get('volume')})" if target.get("volume") else "")),
+                  (SummaryRow("mean transmitted fraction per event", _fmt(target.get("mean")))
+                   if fraction else
+                   SummaryRow("mean deposit per event (MeV)", _fmt(target.get("mean_mev"))))],
+            note=(f"Engine stop on the Monte Carlo standard error of the mean {quantity} "
                   f"(at least {target.get('min_events')} events, serial run). It measures the Geant4 tally's "
                   "sampling precision, not the accuracy of any physics model."),
         ))

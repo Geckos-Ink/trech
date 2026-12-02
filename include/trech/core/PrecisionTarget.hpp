@@ -8,7 +8,8 @@ namespace trech {
 
 // Statistical stopping rule for a Monte Carlo run (`run.precisionTarget`): after each event the
 // engine adds that event's total deposited energy (or, with `volume`, the event's deposit in that
-// scored volume) and stops the run once the standard error of
+// scored volume; with `tally: "primaries_transmitted_fraction"`, the fraction of the event's
+// primaries that reached the world boundary) and stops the run once the standard error of
 // the mean, relative to the mean, is at most `relativeStderr` (and at least `minEvents` events
 // ran). This is the engine's own sampling-error estimate of the run's main tally, the same
 // estimator as `system_event_edep_stderr_mev`; it says nothing about the physics model's
@@ -19,9 +20,12 @@ namespace trech {
 class PrecisionTarget {
  public:
   // `volume` names the scored volume whose per-event deposit is the tally; empty = the event's
-  // total deposit.
-  PrecisionTarget(double relativeStderr, int minEvents, std::string volume = {})
-      : target_(relativeStderr), minEvents_(minEvents), volume_(std::move(volume)) {}
+  // total deposit. `tally` = "primaries_transmitted_fraction" watches the per-event fraction of
+  // primaries that reach the world boundary instead (then `volume` is empty).
+  PrecisionTarget(double relativeStderr, int minEvents, std::string volume = {},
+                  std::string tally = {})
+      : target_(relativeStderr), minEvents_(minEvents), volume_(std::move(volume)),
+        named_(std::move(tally)) {}
   void begin();
   // Adds one event's tally; returns true once the target is reached (and stays true).
   bool observe(double value);
@@ -33,13 +37,22 @@ class PrecisionTarget {
   double target() const { return target_; }
   int minEvents() const { return minEvents_; }
   const std::string& volume() const { return volume_; }
-  // The tally's name in scores: "event_edep_mev", or "volume_event_edep_mev" for a volume.
-  const char* tally() const { return volume_.empty() ? "event_edep_mev" : "volume_event_edep_mev"; }
+  // The tally's name in scores: "event_edep_mev", "volume_event_edep_mev" for a volume, or the
+  // named other tally ("primaries_transmitted_fraction").
+  const char* tally() const {
+    if (!named_.empty()) return named_.c_str();
+    return volume_.empty() ? "event_edep_mev" : "volume_event_edep_mev";
+  }
+  // True when the tally is a per-event fraction rather than a deposit in MeV.
+  bool transmittedFraction() const { return named_ == "primaries_transmitted_fraction"; }
+  // True when the tally is not the total deposit (records then name it).
+  bool namesTally() const { return !volume_.empty() || !named_.empty(); }
 
  private:
   double target_;
   int minEvents_;
   std::string volume_;
+  std::string named_;
   std::int64_t n_ = 0;
   double mean_ = 0.0;
   double m2_ = 0.0;  // Welford sum of squared deviations

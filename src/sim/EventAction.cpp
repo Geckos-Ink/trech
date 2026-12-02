@@ -79,6 +79,7 @@ void TrechEventAction::BeginOfEventAction(const G4Event* event) {
         primaryCount = 1;  // particle gun fallback
       }
       eventPrimaryCount_ = primaryCount;
+      transmittedAtEventStart_ = runAction->PrimariesTransmittedLocal();
       for (int i = 0; i < primaryCount; ++i) {
         runAction->AddPrimaryEmitted();
       }
@@ -144,7 +145,13 @@ void TrechEventAction::EndOfEventAction(const G4Event* event) {
   if (event && options_.precisionTarget) {
     auto& target = *options_.precisionTarget;
     double tally = totalEdepMeV;
-    if (!target.volume().empty()) {
+    if (target.transmittedFraction()) {
+      auto* runAction = currentRunAction();
+      tally = runAction && eventPrimaryCount_ > 0
+                  ? static_cast<double>(runAction->PrimariesTransmittedLocal() - transmittedAtEventStart_) /
+                        static_cast<double>(eventPrimaryCount_)
+                  : std::numeric_limits<double>::quiet_NaN();
+    } else if (!target.volume().empty()) {
       auto* runAction = currentRunAction();
       tally = runAction ? runAction->ClosedEventVolumeEdepMeV(target.volume())
                         : std::numeric_limits<double>::quiet_NaN();

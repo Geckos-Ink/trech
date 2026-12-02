@@ -537,6 +537,10 @@ void applyRunOverrides(TrechConfig& cfg, const RunOptions& options) {
   if (!options.precisionVolume.empty()) {
     cfg.run.precisionVolume = options.precisionVolume;
   }
+  if (!cfg.run.precisionVolume.empty() && !cfg.run.precisionTally.empty()) {
+    throw std::runtime_error("run.precisionTarget.volume (or --precision-volume) applies to a deposit "
+                             "tally, not run.precisionTarget.tally '" + cfg.run.precisionTally + "'.");
+  }
   if (!cfg.run.precisionVolume.empty()) {
     if (cfg.run.precisionRelativeStderr <= 0.0) {
       throw std::runtime_error("run.precisionTarget.volume needs a precision target "

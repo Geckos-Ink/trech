@@ -245,7 +245,8 @@ int runGeant4Impl(const TrechConfig& cfg, RunOptions options, int argc, char** a
     }
     options.precisionTarget = std::make_shared<PrecisionTarget>(cfg.run.precisionRelativeStderr,
                                                                 cfg.run.precisionMinEvents,
-                                                                cfg.run.precisionVolume);
+                                                                cfg.run.precisionVolume,
+                                                                cfg.run.precisionTally);
   }
   if (!options.outputDir.empty()) {
     std::filesystem::create_directories(options.outputDir);

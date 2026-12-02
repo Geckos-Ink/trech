@@ -126,6 +126,28 @@ its records keep their bytes. Measured: a 30 mm water slab across a 1 MeV photon
 10 % after 1036 events, while the whole-event deposit reached it after 137. The slab sees fewer
 and sparser interactions, so its estimate needs more events.
 
+### Watching the transmitted fraction
+
+For a shielding or attenuation question, the quantity that matters is how many primaries get
+through, not how much energy stays behind. Name that tally instead (2026-12-02):
+
+```js
+run: { nEvents: 100000, precisionTarget: { relativeStderr: 0.05, tally: "primaries_transmitted_fraction" } }
+```
+
+After each event the engine adds the fraction of that event's primaries that reached the world
+boundary (0 or 1 for a single-particle gun) and stops once that mean is known to ±5 %. The
+mean is the run's `primaries_transmitted_fraction`, and for one primary per event the achieved
+error is the binomial `sqrt(p(1-p)/(n-1))/p`. Measured: 50 keV photons in a 200 mm water world
+(about 43 % leave it) reached 5 % after 531 events. A low transmission needs many more events,
+since the relative error grows as `p` shrinks; a beam that is never transmitted (mean 0) never
+reaches the target. The tally is config-only (no command-line flag). It cannot be combined with
+`volume` or `--precision-volume`, which choose a deposit tally, and an unknown tally name is
+refused before Geant4 starts. Scores and provenance name the tally, and scores report the mean
+as `mean` (a fraction) instead of `mean_mev`. The deposit tallies may be spelled out
+(`"event_edep_mev"`, or `"volume_event_edep_mev"` with a `volume`); they are stored as the
+default, so such a config keeps the default's bytes.
+
 ## Studio and captures
 
 The **Precision and resources** dock exposes continuous scenario refinement, predictive time

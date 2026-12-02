@@ -211,17 +211,26 @@ def probe_js_engines(engine: EngineLocation, timeout: float = 3.0) -> JsEngines:
     try:
         result = subprocess.run([str(engine.path), "engines"], capture_output=True, text=True,
                                 timeout=timeout, check=False)
-        if result.returncode:
-            detail = (result.stderr.strip() or result.stdout.strip() or f"exit {result.returncode}").splitlines()[0]
+    except subprocess.TimeoutExpired:
+        return JsEngines([], error=f"engines probe timed out after {timeout:g} seconds")
+    except OSError as exc:
+        return JsEngines([], error=f"engines probe failed: {exc}")
+    return parse_js_engines(result.returncode, result.stdout, result.stderr)
+
+
+def parse_js_engines(returncode: int, stdout: str, stderr: str = "") -> JsEngines:
+    """A ``trech engines`` report from its exit code and output (shared by the blocking probe
+    and Studio's asynchronous one, so both read a report the same way)."""
+    try:
+        if returncode:
+            detail = (stderr.strip() or stdout.strip() or f"exit {returncode}").splitlines()[0]
             return JsEngines([], error=f"engine has no JavaScript engine report ({detail[:200]})")
-        raw = json.loads(result.stdout)
+        raw = json.loads(stdout)
         if raw.get("schema") != "trech_js_engines_v1":
             return JsEngines([], error=f"unknown engines report schema {raw.get('schema')!r}")
         available = [name for name in raw.get("available") or [] if name in ("quickjs", "v8")]
         identity = raw.get("identity") if isinstance(raw.get("identity"), dict) else {}
         default = raw.get("default") if raw.get("default") in available else None
         return JsEngines(available, default, identity, raw.get("default_error") or "")
-    except subprocess.TimeoutExpired:
-        return JsEngines([], error=f"engines probe timed out after {timeout:g} seconds")
-    except (OSError, ValueError, TypeError, AttributeError) as exc:
+    except (ValueError, TypeError, AttributeError) as exc:
         return JsEngines([], error=f"engines probe failed: {exc}")

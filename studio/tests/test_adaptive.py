@@ -103,6 +103,15 @@ def test_js_engine_selector_follows_the_engine_report():
     assert panel.js_engine_args() == ["--js-engine", "v8"] and "--js-engine" not in panel.command_args()
     panel.js_engine.setCurrentIndex(panel.js_engine.findData("quickjs"))
     assert panel.js_engine_args() == ["--js-engine", "quickjs"]
+    # Refresh asks again; while the probe runs the button says so, and a report re-enables it.
+    asked = []
+    panel.js_engines_refresh_requested.connect(lambda: asked.append(True))
+    panel.js_engine_refresh.click()
+    assert asked == [True]
+    panel.set_js_engines_probing()
+    assert not panel.js_engine_refresh.isEnabled()
+    panel.set_js_engines(JsEngines([], error="engines probe timed out after 3 seconds"))
+    assert panel.js_engine_refresh.isEnabled() and "timed out" in panel.js_engine.toolTip()
     panel.close()
 
 
@@ -207,6 +216,16 @@ def test_precision_target_output_is_summarised(tmp_path):
     assert rows["stop reason"] == "precision_target" and rows["reached"] == "yes"
     assert rows["achieved"] == "4.997 %" and rows["target (relative standard error)"] == "5 %"
     assert "not the accuracy of any physics model" in section.note
+    assert rows["tally"] == "event_edep_mev" and rows["mean deposit per event (MeV)"] == "0.298"
+    # A transmitted-fraction tally (2026-12-02) shows its mean as a fraction, not MeV.
+    fraction = dict(target, tally="primaries_transmitted_fraction", mean=0.431)
+    fraction.pop("mean_mev")
+    (tmp_path / "trech_scores.jsonl").write_text(json.dumps(dict(scores, precision_target=fraction)))
+    section = next(s for s in build_run_summary(load_run_result(tmp_path)).sections
+                   if s.title == "Statistical precision target")
+    rows = {r.label: r.value for r in section.rows}
+    assert rows["tally"] == "primaries_transmitted_fraction" and rows["mean transmitted fraction per event"] == "0.431"
+    assert "mean deposit per event (MeV)" not in rows and "reaching the world boundary" in section.note
 
 
 def test_gpu_time_bounds_the_scheduled_frame_cost():
