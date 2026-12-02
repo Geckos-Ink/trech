@@ -9,7 +9,8 @@ namespace trech {
 // Statistical stopping rule for a Monte Carlo run (`run.precisionTarget`): after each event the
 // engine adds that event's total deposited energy (or, with `volume`, the event's deposit in that
 // scored volume; with `tally: "primaries_transmitted_fraction"`, the fraction of the event's
-// primaries that reached the world boundary) and stops the run once the standard error of
+// primaries that reached the world boundary; with `tally: "volume_hit_fraction"` and `volume`,
+// 1 when the event deposited energy in that scored volume and 0 otherwise) and stops the run once the standard error of
 // the mean, relative to the mean, is at most `relativeStderr` (and at least `minEvents` events
 // ran). This is the engine's own sampling-error estimate of the run's main tally, the same
 // estimator as `system_event_edep_stderr_mev`; it says nothing about the physics model's
@@ -22,7 +23,8 @@ class PrecisionTarget {
   // `volume` names the scored volume whose per-event deposit is the tally; empty = the event's
   // total deposit. `tally` = "primaries_transmitted_fraction" watches the per-event fraction of
   // primaries that reach the world boundary instead, "primaries_uncollided_fraction" those that
-  // reach it without interacting (then `volume` is empty).
+  // reach it without interacting (then `volume` is empty). "volume_hit_fraction" watches whether
+  // each event deposited anything in `volume` (then `volume` is required).
   PrecisionTarget(double relativeStderr, int minEvents, std::string volume = {},
                   std::string tally = {})
       : target_(relativeStderr), minEvents_(minEvents), volume_(std::move(volume)),
@@ -47,6 +49,7 @@ class PrecisionTarget {
   // True when the tally is a per-event fraction rather than a deposit in MeV.
   bool fractionTally() const { return !named_.empty(); }
   bool uncollidedFraction() const { return named_ == "primaries_uncollided_fraction"; }
+  bool volumeHitFraction() const { return named_ == "volume_hit_fraction"; }
   // True when the tally is not the total deposit (records then name it).
   bool namesTally() const { return !volume_.empty() || !named_.empty(); }
 

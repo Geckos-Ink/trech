@@ -149,7 +149,17 @@ def test_controller_sends_only_changed_values_and_reports_batches(tmp_path):
     assert [b["emits"][0]["payload"]["above"] for b in batches] == [3, 5]
     assert all(len(b["emits"]) == 1 and b["generation"] == 1 for b in batches)
     line = describe_batch(batches[0])
-    assert "generation 1" in line and "20 events" in line and 'tally: {"above":3}' in line
+    assert "generation 1, QuickJS)" in line and "20 events" in line and 'tally: {"above":3}' in line
+    assert all(b["js_engine"] == "QuickJS" for b in batches)
+
+    # A V8 generation names its engine in the generation line and in later batches.
+    infos = _collect(lab.info)
+    fake.script = dict(fake.script, generation=2, js_engine="v8 15.9.128.11")
+    fake.script_status.emit(fake.script)
+    assert infos and infos[-1].endswith("on v8 15.9.128.11")
+    fake.round_plan.emit({"phase": "lab_round_plan", "planned_rounds": 20, "achieved_hz": 4.0})
+    assert batches[-1]["js_engine"] == "v8 15.9.128.11"
+    assert "(generation 2, v8 15.9.128.11)" in describe_batch(batches[-1])
 
     lab.stop()
     assert not lab.is_active()

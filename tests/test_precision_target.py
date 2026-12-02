@@ -31,7 +31,12 @@ Checks, on real serial Geant4 runs:
   `--precision-tally primaries_uncollided_fraction` (1 MeV photons, about half of which cross the
   water world without interacting) stops on the mean equal to the run's
   primaries_uncollided_fraction with the binomial achieved error; the flag without a target or
-  with an unknown name is refused (exit 1).
+  with an unknown name is refused (exit 1);
+- a volume-hit target (`tally: "volume_hit_fraction"` with `volume`, 2026-12-02; 1 MeV photons
+  through a 30 mm scored water slab) watches whether each event deposited anything in the slab:
+  it stops early, its mean equals 1 - the slab's own zero_fraction, its achieved error is the
+  binomial one, `--precision-tally volume_hit_fraction --precision-volume slab` gives the same run,
+  and the tally without a volume is refused (exit 1).
 
 Usage: test_precision_target.py <path to trech>
 """
@@ -194,7 +199,30 @@ def main() -> int:
                and abs(ut.get("achieved_relative_stderr", -1) - ubin) <= 1e-9 * ubin,
                f"an uncollided-fraction target stops on the per-event uncollided fraction ({un} events, "
                f"p={up}, achieved {ut.get('achieved_relative_stderr')} vs binomial {ubin})")
+        proc, hout, h = run(trech, work, "hit", config(0.05, volume="slab", slab=True, tally="volume_hit_fraction"))
+        ht = h.get("precision_target") or {}
+        hn = h.get("n_events") or 0
+        zero = ((h.get("volume_event_edep") or {}).get("slab") or {}).get("zero_fraction")
+        hp = 1 - zero if zero is not None else None
+        hbin = (hp * (1 - hp) / (hn - 1)) ** 0.5 / hp if hn > 1 and hp else None
+        expect(proc.returncode == 0 and h.get("stop_reason") == "precision_target" and ht.get("reached") is True
+               and ht.get("tally") == "volume_hit_fraction" and ht.get("volume") == "slab" and "mean_mev" not in ht
+               and hp is not None and 0 < hp < 1 and abs(ht.get("mean", -1) - hp) <= 1e-12
+               and hbin is not None and abs(ht.get("achieved_relative_stderr", -1) - hbin) <= 1e-9 * hbin,
+               f"a volume-hit target stops on the share of events with a slab deposit ({hn} events, "
+               f"p={hp}, achieved {ht.get('achieved_relative_stderr')} vs binomial {hbin})")
+        hprov = [json.loads(l) for l in (hout / "trech_provenance.jsonl").read_text().splitlines()]
+        expect(hprov[0].get("precision_target") == {"relative_stderr": 0.05, "min_events": 30,
+                                                    "tally": "volume_hit_fraction", "volume": "slab"},
+               "provenance names the volume-hit tally and its volume")
+        _, _, hflag = run(trech, work, "hit_flag", config(0.05, slab=True),
+                          "--precision-tally", "volume_hit_fraction", "--precision-volume", "slab")
+        expect(hflag.get("n_events") == hn and hflag.get("precision_target") == ht,
+               "--precision-tally volume_hit_fraction gives the same run as the config block")
         for name, cfg, flags, message in [
+                ("hit_no_volume", config(0.05, slab=True, tally="volume_hit_fraction"), (), "needs volume"),
+                ("hit_flag_no_volume", config(0.05, slab=True), ("--precision-tally", "volume_hit_fraction"),
+                 "'volume_hit_fraction' needs volume"),
                 ("tally_flag_no_target", config(None), ("--precision-tally", "primaries_uncollided_fraction"),
                  "needs a precision target"),
                 ("tally_flag_unknown", config(0.05), ("--precision-tally", "photons"), "run.precisionTarget.tally must be"),

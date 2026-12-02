@@ -152,6 +152,24 @@ as `mean` (a fraction) instead of `mean_mev`. The deposit tallies may be spelled
 (`"event_edep_mev"`, or `"volume_event_edep_mev"` with a `volume`); they are stored as the
 default, so such a config keeps the default's bytes.
 
+### Watching how often a volume is hit
+
+`tally: "volume_hit_fraction"` with a `volume` watches whether each event deposited any energy in
+that scored volume: the engine adds 1 for an event with a deposit there and 0 otherwise, and stops
+once the share of hit events is known to the target. It answers "how often does the beam reach
+this detector?" rather than "how much energy does it leave there?":
+
+```js
+run: { nEvents: 100000, precisionTarget: { relativeStderr: 0.05, volume: "slab", tally: "volume_hit_fraction" } }
+```
+
+The mean equals 1 minus the volume's own `volume_event_edep.<volume>.zero_fraction`, and the
+achieved error is the binomial `sqrt(p(1-p)/(n-1))/p`. Measured: 1 MeV photons through a 30 mm
+scored water slab (about 15 % of events deposit in it) reached 5 % after 2280 events. The
+command-line form is `--precision-tally volume_hit_fraction --precision-volume slab`. Without a
+volume it is refused before Geant4 starts; the volume must be a geometry volume with
+`scoreEdep: true`, as for the volume deposit tally.
+
 ## Studio and captures
 
 The **Precision and resources** dock exposes continuous scenario refinement, predictive time

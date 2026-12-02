@@ -72,7 +72,8 @@ std::string runUsage() {
       << "  --precision-volume <name> Watch that scoreEdep volume's per-event deposit instead of\n"
       << "                    the total (with a precision target; run mode)\n"
       << "  --precision-tally <name> Watch another per-event tally: primaries_transmitted_fraction\n"
-      << "                    or primaries_uncollided_fraction (with a precision target; run mode)\n"
+      << "                    primaries_uncollided_fraction, or volume_hit_fraction with\n"
+      << "                    --precision-volume (with a precision target; run mode)\n"
       << "  --param <n>=<json> Override a typed TRECH_VALUE (run/inspect/lab scenario; repeatable)\n"
       << "  --viz             Capture trajectories + scene manifest for 3D replay (run only)\n"
       << "  --viz-all         As --viz, also recording non-optical particles (run only)\n"
@@ -560,7 +561,8 @@ void applyRunOverrides(TrechConfig& cfg, const RunOptions& options) {
                                "(run.precisionTarget.relativeStderr or --precision-target).");
     }
   }
-  if (!cfg.run.precisionVolume.empty() && !cfg.run.precisionTally.empty()) {
+  if (!cfg.run.precisionVolume.empty() && !cfg.run.precisionTally.empty() &&
+      cfg.run.precisionTally != "volume_hit_fraction") {
     throw std::runtime_error("run.precisionTarget.volume (or --precision-volume) applies to a deposit "
                              "tally, not run.precisionTarget.tally '" + cfg.run.precisionTally + "'.");
   }

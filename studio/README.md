@@ -256,8 +256,9 @@ while it keeps running:
 - **Run ▸ Live lab: run batch** runs another batch on the current script; **Stop live lab**
   ends the session.
 
-The console shows each script generation and why it was made (`start`, `params`, `watch`), and
-one line per batch with its event count, rate and the `onRunEnd` emits it wrote. For example,
+The console shows each script generation, why it was made (`start`, `params`, `watch`) and the
+JavaScript engine it runs on (`on QuickJS`, or `on v8 15.9.128.11` with a V8 build), and one line
+per batch with its generation, engine, event count, rate and the `onRunEnd` emits it wrote. For example,
 with [`examples/lab/live_hook_tuning.js`](../examples/lab/live_hook_tuning.js), lowering
 **Deposit threshold** from 0.5 to 0.1 MeV logs generation 2 and a `deposit_tally` with
 `"threshold_mev":0.1`.

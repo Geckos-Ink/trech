@@ -1431,6 +1431,12 @@ std::string normalizePrecisionTally(const std::string& tally, bool hasVolume) {
     }
     return {};
   }
+  if (tally == "volume_hit_fraction") {
+    if (!hasVolume) {
+      throw std::runtime_error("run.precisionTarget.tally 'volume_hit_fraction' needs volume");
+    }
+    return tally;
+  }
   if (tally == "primaries_transmitted_fraction" || tally == "primaries_uncollided_fraction") {
     if (hasVolume) {
       throw std::runtime_error("run.precisionTarget.volume applies to a deposit tally, not '" + tally + "'");
@@ -1438,7 +1444,8 @@ std::string normalizePrecisionTally(const std::string& tally, bool hasVolume) {
     return tally;
   }
   throw std::runtime_error("run.precisionTarget.tally must be 'event_edep_mev', 'volume_event_edep_mev', "
-                           "'primaries_transmitted_fraction' or 'primaries_uncollided_fraction' (got '" +
+                           "'volume_hit_fraction', 'primaries_transmitted_fraction' or "
+                           "'primaries_uncollided_fraction' (got '" +
                            tally + "')");
 }
 

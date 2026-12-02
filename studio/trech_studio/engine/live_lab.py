@@ -151,13 +151,14 @@ class LiveScenarioLab(QObject):
         digest = str(status.get("sources_sha256", ""))[:12]
         self.info.emit(
             f"live lab: script generation {status.get('generation')} "
-            f"({status.get('trigger', 'start')}), sources {digest}")
+            f"({status.get('trigger', 'start')}), sources {digest}, on {script_engine(status)}")
         self.generation_changed.emit(status)
 
     def _on_round_plan(self, plan: dict) -> None:
         emits = self._new_run_end_emits()
         self.batch_finished.emit({"round_plan": plan, "emits": emits,
-                                  "generation": self.session.generation})
+                                  "generation": self.session.generation,
+                                  "js_engine": script_engine(self.session.script)})
 
     def _new_run_end_emits(self) -> List[dict]:
         """onRunEnd emits appended to trech_hook_emits.jsonl since the previous batch."""
@@ -188,10 +189,21 @@ class LiveScenarioLab(QObject):
         self.stopped.emit(code)
 
 
+def script_engine(status: Optional[dict]) -> str:
+    """The JavaScript engine a lab script generation ran on, from its ``lab_script`` status.
+
+    The engine names ``js_engine`` (e.g. ``"v8 15.9.128.11"``) only for a non-QuickJS engine, so a
+    status without it ran on QuickJS.
+    """
+    engine = (status or {}).get("js_engine")
+    return " ".join(engine.split()) if isinstance(engine, str) and engine.strip() else "QuickJS"
+
+
 def describe_batch(result: dict) -> str:
-    """One console line per batch: rate, generation and each onRunEnd emit's payload."""
+    """One console line per batch: rate, generation, engine and each onRunEnd emit's payload."""
     plan = result.get("round_plan", {})
-    parts = [f"live lab batch (generation {result.get('generation')}): "
+    engine = f", {result['js_engine']}" if result.get("js_engine") else ""
+    parts = [f"live lab batch (generation {result.get('generation')}{engine}): "
              f"{plan.get('planned_rounds', '?')} events, "
              f"{float(plan.get('achieved_hz') or 0.0):.2f} Hz"]
     for emit in result.get("emits", []):

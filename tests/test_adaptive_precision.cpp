@@ -159,6 +159,19 @@ int main() {
         try { trech::applyRunOverrides(flagged, badFlag); } catch (const std::exception&) { refusedBad = true; }
         require(refusedBad, (std::string("--precision-tally ") + bad + " is refused").c_str());
       }
+      // The volume-hit fraction (2026-12-02) needs a volume, keeps it, and round trips.
+      auto hit = trech::configFromJsonString(
+          R"({"run":{"precisionTarget":{"relativeStderr":0.1,"volume":"slab","tally":"volume_hit_fraction"}}})");
+      require(hit.run.precisionTally == "volume_hit_fraction" && hit.run.precisionVolume == "slab",
+              "a volume-hit tally parses with its volume");
+      auto hitJson = nlohmann::json::parse(trech::configToJsonString(hit))["run"]["precisionTarget"];
+      require(hitJson.value("tally", "") == "volume_hit_fraction" && hitJson.value("volume", "") == "slab",
+              "a volume-hit tally round trips");
+      bool refusedHit = false;
+      try {
+        trech::configFromJsonString(R"({"run":{"precisionTarget":{"relativeStderr":0.1,"tally":"volume_hit_fraction"}}})");
+      } catch (const std::exception&) { refusedHit = true; }
+      require(refusedHit, "a volume-hit tally without a volume is refused");
       bool refusedNoTarget = false;
       try {
         auto none2 = trech::configFromJsonString("{}");

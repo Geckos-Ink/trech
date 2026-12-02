@@ -20,7 +20,7 @@ dated record below, and queue its residuals in the same change.
 - **P2** · R6 · Code editor: inline error markers, dynamic aliases/computed properties, template interpolation and complete config-schema completion (from Milestone 0). ([detail](../ROADMAP.md#milestone-0--the-basis-this-scaffold-landed-2026-07-11))
 - **P3** · R6 · Dependency packaging refuses model files the recorded run never opened (strict mode or a disabled optics/stratifier loader records no SHA-256), so such transport runs cannot be exported with their declared model; files a model names internally are not followed. ([detail](#milestone-2--real-time-scenario-editing))
 - **P3** · R6 · Custom material residuals (2026-11-26): Studio cannot check a `G4_*` component or world/volume material name offline (the engine drops an unknown component with a warning and reports `material_fallback` only after the exported scenario runs); ship Geant4's NIST material list with Studio or ask `trech inspect` to resolve names. A material cannot be renamed in the Inspector (references would need rewriting). ([detail](#milestone-2--real-time-scenario-editing))
-- **P3** · R6 · JavaScript engine selector residuals: the engine is read back from provenance, which records only the hook engine, so a hook-free run that ran its scenario script on V8 shows no engine; the live lab's per-generation `js_engine` is not shown in Studio. ([detail](#js-process-editing-and-comparison-scenarios-2026-10-30), [recorded engine](#recorded-javascript-engine-2026-12-02))
+- **P3** · R6 · JavaScript engine selector residuals: the engine is read back from provenance, which records only the hook engine, so a hook-free run that ran its scenario script on V8 shows no engine (the live lab names each generation's engine in its console lines since 2026-12-02, but has no status widget for it). ([detail](#js-process-editing-and-comparison-scenarios-2026-10-30), [recorded engine](#recorded-javascript-engine-2026-12-02))
 - **P3** · R6 · Live authoring extensions: asynchronous inspection, draft persistence, crash recovery, atomic multi-file saves, source-content provenance, widget layout, workflow jobs, validated model/kernel hot swap. ([detail](#js-process-editing-and-comparison-scenarios-2026-10-30))
 
 <a name="recorded-javascript-engine-2026-12-02"></a>
@@ -35,6 +35,9 @@ dated record below, and queue its residuals in the same change.
   The config is unchanged and QuickJS exports stay byte-identical; an engine string with
   characters other than a name and version tokens is refused. Test:
   `studio/tests/test_scene_writer.py`.
+- [x] Live lab: `engine.live_lab.script_engine(status)` reads each `lab_script` status's
+  `js_engine` (absent = QuickJS); the generation line ends `on <engine>` and each batch result
+  carries `js_engine`, shown by `describe_batch`. Test: `studio/tests/test_live_lab.py`.
 
 <a name="asynchronous-javascript-engine-probe-2026-12-02"></a>
 

@@ -833,11 +833,15 @@ def build_run_summary(result: Any, registry: Any = None) -> RunSummary:
     if isinstance(target, dict):
         achieved = target.get("achieved_relative_stderr")
         tally = target.get("tally")
-        fraction = tally in ("primaries_transmitted_fraction", "primaries_uncollided_fraction")
+        hit = tally == "volume_hit_fraction"
+        fraction = hit or tally in ("primaries_transmitted_fraction", "primaries_uncollided_fraction")
         uncollided = tally == "primaries_uncollided_fraction"
-        quantity = ("per-event fraction of primaries reaching the world boundary"
+        quantity = ("fraction of events that deposit energy in the volume" if hit
+                    else "per-event fraction of primaries reaching the world boundary"
                     + (" without interacting" if uncollided else "") if fraction
                     else "per-event deposited energy")
+        fraction_label = ("fraction of events with a deposit" if hit
+                          else f"mean {'uncollided' if uncollided else 'transmitted'} fraction per event")
         out.sections.append(SummarySection(
             "Statistical precision target",
             rows=[SummaryRow("events completed / limit", f"{scores.get('n_events')} / {scores.get('requested_events')}"),
@@ -848,8 +852,7 @@ def build_run_summary(result: Any, registry: Any = None) -> RunSummary:
                   SummaryRow("reached", "yes" if target.get("reached") else "no"),
                   SummaryRow("tally", str(target.get("tally") or "event_edep_mev")
                              + (f" ({target.get('volume')})" if target.get("volume") else "")),
-                  (SummaryRow(f"mean {'uncollided' if uncollided else 'transmitted'} fraction per event",
-                              _fmt(target.get("mean")))
+                  (SummaryRow(fraction_label, _fmt(target.get("mean")))
                    if fraction else
                    SummaryRow("mean deposit per event (MeV)", _fmt(target.get("mean_mev"))))],
             note=(f"Engine stop on the Monte Carlo standard error of the mean {quantity} "

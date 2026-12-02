@@ -16,7 +16,7 @@ dated record below, and queue its residuals in the same change.
 
 - **P2** · R4 · Soft deadlines cannot interrupt a long event, hook or initialization; confidence/error-driven space/time refinement needs validated scenario error estimates first. ([detail](#adaptive-precision-inference-depth-and-resource-scheduling))
 - **P2** · R4 · Shared per-run inference budget: cascade caps are per call and batched `evolve`/`react`/`interact` calls are atomic. ([detail](#adaptive-precision-inference-depth-and-resource-scheduling))
-- **P3** · R4 · Precision-target residuals: the stop watches the total per-event deposit, one scored volume's (2026-12-01) or the per-event transmitted or uncollided primary fraction (2026-12-02, also `--precision-tally`); let a run name other tallies (a declared emit, a scored volume's own fraction) and grade several at once; a multi-threaded stop that stays reproducible (fixed event blocks merged in order); lab sessions and Studio's live lab. ([detail](#statistical-precision-target-2026-11-28))
+- **P3** · R4 · Precision-target residuals: the stop watches the total per-event deposit, one scored volume's (2026-12-01) or the per-event transmitted or uncollided primary fraction (2026-12-02, also `--precision-tally`) or the share of events that hit a scored volume (`volume_hit_fraction`, 2026-12-02); let a run name other tallies (a declared emit, a volume's deposit-weighted or particle-type fractions) and grade several at once; a multi-threaded stop that stays reproducible (fixed event blocks merged in order); lab sessions and Studio's live lab. ([detail](#statistical-precision-target-2026-11-28))
 
 ## Statistical precision target (2026-11-28)
 
@@ -48,6 +48,17 @@ dated record below, and queue its residuals in the same change.
   estimator, min events, zero mean, NaN, parse/round-trip and refusals. Studio: the Precision dock's
   **Statistical precision** control and a run-summary section
   ([workspace roadmap](../../studio/workspace/ROADMAP.md#adaptive-precision-and-resources)).
+
+<a name="volume-hit-precision-target-2026-12-02"></a>
+
+## Volume-hit precision target (2026-12-02)
+
+- [x] `precisionTarget.tally: "volume_hit_fraction"` with `volume` (or `--precision-tally
+  volume_hit_fraction --precision-volume NAME`) stops on the share of events that deposit in that
+  scored volume. Measured: 1 MeV photons through a 30 mm water slab, p = 0.150, 5 % after 2280
+  events; mean = 1 - the slab's `zero_fraction` and the achieved error is binomial to 1e-9.
+  Studio labels it "fraction of events with a deposit". Tests: `test_adaptive_precision.cpp`,
+  `tests/test_precision_target.py`, `studio/tests/test_adaptive.py`.
 
 <a name="transmitted-fraction-precision-target-2026-12-02"></a>
 

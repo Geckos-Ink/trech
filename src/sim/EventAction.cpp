@@ -5,6 +5,8 @@
 #include "trech/core/SimulationBudget.hpp"
 #include "trech/core/PrecisionTarget.hpp"
 
+#include <cmath>
+
 #include "G4Event.hh"
 #include "G4RunManager.hh"
 #if defined(G4MULTITHREADED)
@@ -146,7 +148,13 @@ void TrechEventAction::EndOfEventAction(const G4Event* event) {
   if (event && options_.precisionTarget) {
     auto& target = *options_.precisionTarget;
     double tally = totalEdepMeV;
-    if (target.fractionTally()) {
+    if (target.volumeHitFraction()) {
+      // A Bernoulli tally: did this event deposit anything in the scored volume?
+      auto* runAction = currentRunAction();
+      const double deposit = runAction ? runAction->ClosedEventVolumeEdepMeV(target.volume())
+                                       : std::numeric_limits<double>::quiet_NaN();
+      tally = std::isnan(deposit) ? deposit : (deposit > 0.0 ? 1.0 : 0.0);
+    } else if (target.fractionTally()) {
       auto* runAction = currentRunAction();
       const long long counted =
           !runAction ? 0

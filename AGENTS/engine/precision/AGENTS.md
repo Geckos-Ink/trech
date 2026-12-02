@@ -46,3 +46,6 @@ Read the root principles and the parent handbook first; then open only the subca
   `Config.cpp`, shared by the config parser and `applyRunOverrides`;
   `TrechRunAction::PrimariesUncollidedLocal`). Tests: `test_adaptive_precision.cpp`,
   `tests/test_precision_target.py` (binomial check on 50 keV photons in water).
+  `volume_hit_fraction` (2026-12-02) needs `volume` and keeps it: `TrechEventAction` turns
+  `ClosedEventVolumeEdepMeV(volume)` into 1/0 (`PrecisionTarget::volumeHitFraction`); its mean is
+  1 - that volume's `zero_fraction` (checked in `tests/test_precision_target.py`).
