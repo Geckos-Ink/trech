@@ -121,8 +121,10 @@ its own `*.build_record.json` written by `tools/torch/publish_domain_learner.py`
   The report checks every run in `RUNS_DIR` automatically (2026-12-01): with a recorded snapshot,
   `pubchem_inputs.runs_summary` compares each subdirectory whose provenance has `pubchem_inputs`
   and the report lists the result as `pubchem_runs` (`consistent`/`mismatch`/`no_snapshot`, the
-  checked run names and each mismatching run's errors, in Markdown and JSON). It reports and does
-  not change the suite's exit code. Tested in `tests/test_validation_offline.py`.
+  checked run names and each mismatching run's errors, in Markdown and JSON). Since 2026-12-02
+  `write_report` returns `report.integrity_failures` (an `invalid` snapshot or any mismatching run;
+  an absent snapshot is not one) and `__main__` exits 1 on any, after writing the report. Tested in
+  `tests/test_validation_offline.py`.
 - **Bundle-declared family gates:** [`declarative.py`](../../../tools/validation/trech_validation/declarative.py)
   evaluates `family_checks` from scenario validation companions; `_declared_family_verdict` in
   `cases.py` takes the verdict from them and adds a `verdict: N/N family_checks …` note. A missing

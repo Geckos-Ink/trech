@@ -21,6 +21,7 @@ from trech_validation.pubchem_inputs import (  # noqa: E402
     COMPOUNDS, cache_errors, main, run_errors, snapshot, snapshot_errors)
 from trech_validation.cases import CaseResult  # noqa: E402
 from trech_validation.report import portable_path, write_report  # noqa: E402
+from trech_validation.__main__ import main as validation_main  # noqa: E402
 
 
 def write_cache(root: Path) -> None:
@@ -228,10 +229,32 @@ class ReportSnapshotTests(unittest.TestCase):
             self.assertEqual(list(payload["pubchem_runs"]["mismatched"]), ["out_unpinned"])
             self.assertIn("MISMATCH in 1 of 2 run(s)", markdown)
             self.assertIn("`out_unpinned`: 'benzene'", markdown)
+            failures = write_report([CaseResult(name="c", description="d", category="x", status="pass")],
+                                    runs / "r.md", runs / "r.json", runs_dir=runs)
+            self.assertEqual(len(failures), 1)
+            self.assertTrue(failures[0].startswith("pubchem_runs: out_unpinned: 'benzene'"))
+            # The suite CLI fails on the mismatch even though every case passed.
+            with patch("trech_validation.__main__.run_all",
+                       return_value=[CaseResult(name="c", description="d", category="x", status="pass")]), \
+                    contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()) as err:
+                code = validation_main(["--runs-dir", str(runs), "--report", str(runs / "r.md"),
+                                        "--json", str(runs / "r.json")])
+            self.assertEqual(code, 1)
+            self.assertIn("input integrity failure: pubchem_runs: out_unpinned", err.getvalue())
             (runs / "out_unpinned" / "trech_provenance.jsonl").unlink()
             markdown, payload = self.report(runs)
             self.assertEqual(payload["pubchem_runs"]["status"], "consistent")
             self.assertIn("- pubchem_runs: 1 run(s) read PubChem records, every one pinned", markdown)
+            self.assertEqual(write_report([], runs / "r.md", None, runs_dir=runs), [])
+
+    def test_invalid_snapshot_is_an_integrity_failure_and_an_absent_one_is_not(self):
+        with tempfile.TemporaryDirectory() as directory:
+            runs = Path(directory)
+            self.assertEqual(write_report([], runs / "r.md", None, runs_dir=runs), [])
+            (runs / "pubchem_input_snapshot.json").write_text("{")
+            failures = write_report([], runs / "r.md", None, runs_dir=runs)
+            self.assertEqual(len(failures), 1)
+            self.assertTrue(failures[0].startswith("pubchem_inputs: invalid snapshot"))
 
 
 class OfflineOrchestratorTests(unittest.TestCase):

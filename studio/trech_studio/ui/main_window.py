@@ -51,7 +51,8 @@ from ..scene.dependencies import run_search_dirs
 from ..scene.writer import scene_to_bundle
 from ..precision import build_precision_report
 from ..settings import StudioSettings
-from ..run_summary import build_run_summary, engine_field_diagnostics, geometry_resolution_marks
+from ..run_summary import (build_run_summary, engine_field_diagnostics, geometry_resolution_marks,
+                           recorded_js_engine)
 from ..bundle_checks import bundle_check_section, grade_run
 from ..cascade import build_scale_ladder
 from ..spectra import is_spectrum_mode
@@ -84,7 +85,8 @@ def _scene_bundle(scene: SceneModel, result, config, dependency_dir: str = "scen
     search_dirs = run_search_dirs(result.run_start_provenance(),
                                   [Path.cwd(), Path(__file__).resolve().parents[3]])
     return scene_to_bundle(scene, config, artifacts=result.model_artifacts(),
-                           search_dirs=search_dirs, dependency_dir=dependency_dir)
+                           search_dirs=search_dirs, dependency_dir=dependency_dir,
+                           js_engine=recorded_js_engine(result))
 
 
 class StudioWindow(QMainWindow):

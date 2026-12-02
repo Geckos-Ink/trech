@@ -282,6 +282,14 @@ pass `--js-engine v8`. **Engine default** passes nothing: the run uses `TRECH_JS
 Studio's environment, else the build default. Hooks that compute a lot per batch finish sooner
 on V8 ([V8 guide](../docs/engine/v8.md)); physics and strict-mode output do not change.
 
+An opened run says which engine its hooks ran on: the **Run summary** row
+**Determinism & provenance ▸ JavaScript engine** shows the recorded engine (for example
+`v8 15.9.128.11`) or **QuickJS (default)**. A run without hooks has no row, because provenance
+records only the hook engine. When you export the scene of a V8 run, the exported `.js` names the
+engine in a header comment with the command that runs it there again
+(`trech run --js-engine v8 <this-file.js>`); the config itself is unchanged, and a QuickJS run's
+export has no such line.
+
 ## Stack
 
 - **PySide6 (Qt 6)** — dockable editor shell (viewport, outliner, inspector, console, code editor)

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from copy import deepcopy
 import json
+import re
 import math
 from pathlib import Path
 from typing import Dict, List, Optional, Sequence
@@ -350,14 +351,21 @@ def scene_to_config(scene: SceneModel, base_config: Optional[Dict] = None, *,
     return config
 
 
-def scene_to_js(scene: SceneModel, base_config: Optional[Dict] = None) -> str:
-    """Return deterministic, reviewable standalone JS for a transport scene draft."""
-    return _config_to_js(scene_to_config(scene, base_config))
+def scene_to_js(scene: SceneModel, base_config: Optional[Dict] = None, *,
+                js_engine: Optional[str] = None) -> str:
+    """Return deterministic, reviewable standalone JS for a transport scene draft.
+
+    ``js_engine`` is the recorded run's JavaScript engine (provenance ``js_engine``, e.g.
+    ``"v8 15.9.128.11"``); a non-QuickJS engine is named in a header comment with the
+    ``--js-engine`` flag that reproduces it. The config itself never changes.
+    """
+    return _config_to_js(scene_to_config(scene, base_config), js_engine)
 
 
 def scene_to_bundle(scene: SceneModel, base_config: Optional[Dict], *,
                     artifacts: Optional[Dict], search_dirs: Sequence[Path],
-                    dependency_dir: str = DEFAULT_DEPENDENCY_DIR) -> SceneBundle:
+                    dependency_dir: str = DEFAULT_DEPENDENCY_DIR,
+                    js_engine: Optional[str] = None) -> SceneBundle:
     """Return the scenario JS plus the model files it needs, for a multi-file export.
 
     ``artifacts`` is the run's ``model_artifacts`` manifest; each dependency is found under
@@ -367,10 +375,26 @@ def scene_to_bundle(scene: SceneModel, base_config: Optional[Dict], *,
     """
     config = scene_to_config(scene, base_config, allow_dependencies=True)
     packaged, files = package_dependencies(config, artifacts, search_dirs, dependency_dir)
-    return SceneBundle(source=_config_to_js(packaged), files=files)
+    return SceneBundle(source=_config_to_js(packaged, js_engine), files=files)
 
 
-def _config_to_js(config: Dict) -> str:
+def js_engine_header(js_engine: Optional[str]) -> str:
+    """The export header line naming a recorded non-QuickJS engine, or ``""``.
+
+    QuickJS is the engine default, so a QuickJS (or unrecorded) run adds nothing and its export
+    stays byte-identical to earlier exports.
+    """
+    text = " ".join(str(js_engine or "").split())
+    name = text.split(" ", 1)[0].lower() if text else ""
+    if not name or name == "quickjs":
+        return ""
+    if not re.fullmatch(r"[A-Za-z0-9_]+( [A-Za-z0-9._+-]+)*", text):
+        raise ValueError(f"Unrecognised recorded JavaScript engine: {text!r}")
+    return (f"// Recorded on the {text} JavaScript engine; to run on it again: "
+            f"trech run --js-engine {name} <this-file.js>\n")
+
+
+def _config_to_js(config: Dict, js_engine: Optional[str] = None) -> str:
 
     def check_js_value(value):
         if isinstance(value, dict):
@@ -387,4 +411,5 @@ def _config_to_js(config: Dict) -> str:
     check_js_value(config)
     return ("// TRECH Studio transport scene draft. Run with: trech run <this-file.js>\n"
             "// Geometry/config export; recorded results and derived appearance are not authored physics.\n"
+            + js_engine_header(js_engine) +
             "globalThis.TRECH_CONFIG = " + json.dumps(config, indent=2, ensure_ascii=True, allow_nan=False) + ";\n")

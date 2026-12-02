@@ -62,7 +62,7 @@ def main(argv: Optional[list[str]] = None) -> int:
                                 else Path("docs/validation/validation_report.json"))
 
     results = run_all(runs_dir, cases)
-    write_report(
+    integrity = write_report(
         results,
         markdown_path=Path(args.report).expanduser().resolve(),
         json_path=Path(args.json).expanduser().resolve(),
@@ -78,9 +78,13 @@ def main(argv: Optional[list[str]] = None) -> int:
     )
     print(f"report: {args.report}")
     print(f"sidecar: {args.json}")
+    # An invalid PubChem snapshot or a run whose recorded inputs it does not pin fails the suite:
+    # the report could not say which inputs its cases were graded on.
+    for failure in integrity:
+        print(f"validation: input integrity failure: {failure}", file=sys.stderr)
     # A skipped candidate gate is not evidence for promotion.
     candidate_incomplete = cases is not None and any(r.status != "pass" for r in results)
-    return 1 if fail_count > 0 or candidate_incomplete else 0
+    return 1 if fail_count > 0 or candidate_incomplete or integrity else 0
 
 
 if __name__ == "__main__":

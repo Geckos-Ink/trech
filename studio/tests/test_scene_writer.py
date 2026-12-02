@@ -352,3 +352,31 @@ def test_file_export_writes_draft_without_touching_editor_or_loading_it(tmp_path
             patch.object(module.QMessageBox, "warning", lambda *args: warnings.append(args)):
         module.StudioWindow._export_scene_scenario(window)
         dialog.assert_not_called()
+
+
+def test_export_names_a_recorded_non_quickjs_engine_without_changing_the_config():
+    from trech_studio.run_summary import build_run_summary, recorded_js_engine
+    from trech_studio.scene.writer import js_engine_header
+
+    scene, config = recorded_scene()
+    plain = scene_to_js(scene, config)
+    # QuickJS is the default: its export is byte-identical to one with no engine recorded.
+    assert scene_to_js(scene, config, js_engine="quickjs") == plain
+    v8 = scene_to_js(scene, config, js_engine="v8  15.9.128.11")
+    assert ("// Recorded on the v8 15.9.128.11 JavaScript engine; to run on it again: "
+            "trech run --js-engine v8 <this-file.js>\n") in v8
+    assert v8.replace(js_engine_header("v8 15.9.128.11"), "") == plain
+    with pytest.raises(ValueError):
+        js_engine_header("v8\n// injected")
+
+    run = Path("/tmp/none")
+    assert recorded_js_engine(RunResult(run, provenance=[{"phase": "run_start", "hooks_enabled": False}])) is None
+    quick = RunResult(run, provenance=[{"phase": "run_start", "hooks_enabled": True}, {"phase": "run_end"}])
+    assert recorded_js_engine(quick) == "quickjs"
+    v8_run = RunResult(run, provenance=[{"phase": "run_start", "hooks_enabled": True},
+                                        {"phase": "run_end", "hooks_enabled": True, "js_engine": "v8 15.9.128.11"}])
+    assert recorded_js_engine(v8_run) == "v8 15.9.128.11"
+    rows = {row.label: row.value for row in build_run_summary(v8_run).section("Determinism & provenance").rows}
+    assert rows["JavaScript engine"] == "v8 15.9.128.11"
+    rows = {row.label: row.value for row in build_run_summary(quick).section("Determinism & provenance").rows}
+    assert rows["JavaScript engine"] == "QuickJS (default)"

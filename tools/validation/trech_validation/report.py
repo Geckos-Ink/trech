@@ -73,7 +73,12 @@ def write_report(
     json_path: Optional[Path] = None,
     *,
     runs_dir: Optional[Path] = None,
-) -> None:
+) -> List[str]:
+    """Write the Markdown (and JSON) report and return its input-integrity failures.
+
+    The returned list is empty unless the PubChem snapshot under ``runs_dir`` is invalid or a
+    run's provenance ``pubchem_inputs`` disagrees with it; the CLI fails the suite on any entry.
+    """
     timestamp = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     counts = _summary_counts(results)
     git_sha = _git_sha()
@@ -178,3 +183,20 @@ def write_report(
         json_path.parent.mkdir(parents=True, exist_ok=True)
         json_path.write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n",
                              encoding="utf-8")
+    return integrity_failures(pubchem, pubchem_runs)
+
+
+def integrity_failures(pubchem: Optional[dict], pubchem_runs: Optional[dict]) -> List[str]:
+    """Name each PubChem input problem that must fail the suite.
+
+    An absent snapshot (network/refresh mode, older run sets) is not a failure: the report says
+    so. An invalid snapshot, or a run that read a record the snapshot does not pin byte for byte,
+    means the report cannot say which inputs it was graded on.
+    """
+    failures: List[str] = []
+    if pubchem is not None and pubchem["status"] == "invalid":
+        failures.append(f"pubchem_inputs: invalid snapshot ({pubchem['reason']})")
+    if pubchem_runs is not None:
+        for run, errors in sorted(pubchem_runs["mismatched"].items()):
+            failures.extend(f"pubchem_runs: {run}: {error}" for error in errors)
+    return failures

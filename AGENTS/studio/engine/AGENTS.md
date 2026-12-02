@@ -31,7 +31,9 @@ report for both it and Studio's asynchronous `ui/js_engines.py` `JsEngineProbe` 
 `QProcess` with a 3 s kill timer; `finished(JsEngines)`; a new `start` abandons the running
 probe so the last request wins). The main window starts it at launch and on the selector's
 **Refresh** (`AdaptiveControls.js_engines_refresh_requested`, `set_js_engines_probing`). Tests:
-`test_engine_locator.py`, `test_adaptive.py`.
+`test_engine_locator.py`, `test_adaptive.py`. A finished run's engine is read back from
+provenance by `run_summary.recorded_js_engine` (Run summary row; scene-export header comment via
+`writer.js_engine_header`, 2026-12-02); provenance names only the hook engine.
 `runner.py` (`EngineRunner`, `RunResult`) runs `trech run` and returns the output dir.
 `LabSession.start(..., extra_args)` / `LiveScenarioLab.start(..., extra_args)` append arguments as
 given (the Engine trace panel's `--trace`). `trace_feed.py` (Qt-free) builds `--trace` arguments

@@ -90,8 +90,11 @@ lists the result as `pubchem_runs`: how many runs read PubChem records and, for 
 read a record the snapshot does not pin or read different bytes, the record and both SHA-256
 prefixes. For example, `- pubchem_runs: MISMATCH in 1 of 9 run(s) …` followed by
 `` `out_efflux`: 'benzene': the run read … `` means that run did not read the pinned inputs, so
-its grades were not computed on the snapshot the report names. The check reports only; the
-suite's exit code is unchanged.
+its grades were not computed on the snapshot the report names. Since 2026-12-02 such a mismatch,
+or an `invalid` snapshot, also fails the suite: `python -m trech_validation` still writes the
+report, prints each problem as `validation: input integrity failure: …` on stderr and exits 1,
+even when every case passed. A run set without a snapshot (network/refresh mode, older runs) is
+not a failure; the report says no snapshot was recorded.
 
 ## Trace reference check
 

@@ -271,6 +271,11 @@ def build_run_summary(result: Any, registry: Any = None) -> RunSummary:
     registered = pick("hooks_registered")
     if registered:
         determinism.rows.append(SummaryRow("hooks registered", ", ".join(str(h) for h in registered)))
+    engine = recorded_js_engine(result)
+    if engine:
+        determinism.rows.append(SummaryRow(
+            "JavaScript engine", "QuickJS (default)" if engine == "quickjs" else engine,
+            "the engine the hooks ran on; hook results do not depend on it"))
     if determinism.rows:
         out.sections.append(determinism)
 
@@ -1163,6 +1168,22 @@ def engine_field_diagnostics(result: Any) -> Dict[Tuple[str, str], Dict[str, Lis
         elif path.startswith("environment."):
             out.setdefault(("world", ""), {}).setdefault("unknown:" + path[12:], []).append(note)
     return out
+
+
+def recorded_js_engine(result: Any) -> Optional[str]:
+    """The JavaScript engine a run's hooks ran on, from its provenance.
+
+    Returns the recorded ``js_engine`` (``"v8 15.9.128.11"``), ``"quickjs"`` for a run whose hooks
+    ran without one (QuickJS records omit the key), or ``None`` when no hooks ran: provenance
+    names only the hook engine, so a hook-free run says nothing about the engine.
+    """
+    hooks_enabled = False
+    for rec in reversed(result.provenance):
+        engine = rec.get("js_engine")
+        if isinstance(engine, str) and engine.strip():
+            return " ".join(engine.split())
+        hooks_enabled = hooks_enabled or rec.get("hooks_enabled") is True
+    return "quickjs" if hooks_enabled else None
 
 
 def _run_end_provenance(result: Any) -> Dict[str, Any]:
