@@ -248,13 +248,15 @@ class ModelBrowser(QDialog):
 
     def open_selected(self) -> bool:
         entry = self.selected_entry()
-        return bool(entry is not None and self._open_file(entry.readable_path))
+        return bool(entry is not None and entry.has_text and self._open_file(entry.readable_path))
 
     def _show_current(self, current: Optional[QTreeWidgetItem], _previous=None) -> None:
         path = current.data(0, ENTRY_ROLE) if current is not None else None
         entry = self.entry_for(path) if path else None
         self.reveal_button.setEnabled(entry is not None)
-        self.open_button.setEnabled(entry is not None)
+        self.open_button.setEnabled(entry is not None and entry.has_text)
+        self.open_button.setToolTip("" if entry is None or entry.has_text else
+                                    "A bare TorchScript module is binary; it has no sidecar or twin to open.")
         if entry is None:
             self.details.setHtml("<p><i>Select a model to see its architecture and context.</i></p>")
             return

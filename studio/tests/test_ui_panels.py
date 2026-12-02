@@ -1102,3 +1102,42 @@ def test_run_summary_shows_engine_geometry_refusal() -> None:
     with tempfile.TemporaryDirectory() as tmp:
         assert build_run_summary(load_run_result(_write_run(Path(tmp)))).section(
             "Geometry refusal") is None
+
+
+def test_run_summary_sections_collapse_and_filter() -> None:
+    from trech_studio.run_summary import RunSummary, SummaryRow, SummarySection
+    from trech_studio.ui import run_summary as panel_module
+
+    sections = [SummarySection("Determinism & provenance", [SummaryRow("seed", "11")])]
+    for volume in ("slab", "lens", "cup", "rim"):
+        sections.append(SummarySection(f"Per-volume deposit histogram · {volume}",
+                                       [SummaryRow("[0.1, 1) MeV", "3 ███")]))
+        sections.append(SummarySection(f"Per-volume track length histogram · {volume}",
+                                       [SummaryRow("[1, 10) mm", "2 ██")]))
+    summary = RunSummary(output_dir="/tmp/run", sections=sections)
+    panel = RunSummaryPanel()
+    panel.show_summary(summary)
+    assert panel_module.COLLAPSE_HISTOGRAMS_ABOVE < 8
+    # Eight histogram sections: they start collapsed; the tables stay open.
+    assert not panel.is_collapsed("Determinism & provenance")
+    assert all(panel.is_collapsed(t) for t in panel.section_titles() if "histogram" in t)
+    # The filter lists only matching titles, case-insensitively.
+    panel.set_filter("SLAB")
+    assert panel.visible_section_titles() == ["Per-volume deposit histogram · slab",
+                                              "Per-volume track length histogram · slab"]
+    # A user choice survives reopening a run, and so does the filter text.
+    panel.set_collapsed("Per-volume deposit histogram · slab", False)
+    panel.show_summary(summary)
+    assert not panel.is_collapsed("Per-volume deposit histogram · slab")
+    assert panel.is_collapsed("Per-volume track length histogram · slab")
+    assert len(panel.visible_section_titles()) == 2
+    panel.set_filter("")
+    assert len(panel.visible_section_titles()) == len(sections)
+    # Few histograms: nothing starts collapsed.
+    few = RunSummaryPanel()
+    few.show_summary(RunSummary(output_dir="/tmp/run", sections=sections[:3]))
+    assert not any(few.is_collapsed(t) for t in few.section_titles())
+    # Clicking a header toggles its section.
+    header = few._sections["Determinism & provenance"][1]
+    header.click()
+    assert few.is_collapsed("Determinism & provenance")

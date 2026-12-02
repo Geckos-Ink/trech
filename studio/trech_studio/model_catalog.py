@@ -100,6 +100,11 @@ class ModelEntry:
         return self.descriptor if self.descriptor is not None else self.path
 
     @property
+    def has_text(self) -> bool:
+        """False for a bare TorchScript module: there is no text file to open."""
+        return self.readable_path.suffix != ".pt"
+
+    @property
     def bands(self) -> List[str]:
         bands = list(self.trained_bands)
         if self.scale and self.scale not in bands:
@@ -397,7 +402,10 @@ def entry_html(entry: ModelEntry, root: Optional[Path] = None) -> str:
     if entry.parameters_source:
         params += f" <i>({esc(entry.parameters_source)})</i>"
     rows.append(_row("Parameters", params))
-    named = "" if entry.names_from == "file" else " <i>(names the engine loader assigns)</i>"
+    named = ("" if entry.names_from == "file"
+             else " <i>(positional: no <code>.pt.io.json</code> sidecar names them)</i>"
+             if entry.names_from == "positional"
+             else " <i>(names the engine loader assigns)</i>")
     rows.append(_row("Inputs", esc(", ".join(entry.inputs) or "none recorded") + named))
     rows.append(_row("Outputs", esc(", ".join(entry.outputs) or "none recorded") + named))
     rows.append(_row("Scale", esc(", ".join(entry.bands) or "none recorded")))

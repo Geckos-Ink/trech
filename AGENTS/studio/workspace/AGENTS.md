@@ -84,7 +84,10 @@ the Emits dock, then moves the timeline to `selected_timeline_time()` when it pl
 logs that none exists); Level/Categories persist in `QSettings("TRECH","Studio")` under
 `trace/*`; an opened output dir loads its trace; tests `studio/tests/test_trace_log.py` incl. a real
 engine run), [`run_summary.py`](../../../studio/trech_studio/ui/run_summary.py) (sectioned run header from
-`studio/trech_studio/run_summary.py`), [`emits.py`](../../../studio/trech_studio/ui/emits.py) (tag-filtered hook-emit browser;
+`studio/trech_studio/run_summary.py`; since 2026-12-02 each section is collapsible through its
+title button and `filter_edit` hides sections by title; more than `COLLAPSE_HISTOGRAMS_ABOVE` (6)
+histogram sections start collapsed, and user choices persist by title for the session; test
+`test_run_summary_sections_collapse_and_filter`), [`emits.py`](../../../studio/trech_studio/ui/emits.py) (tag-filtered hook-emit browser;
 payload arrays are truncated for **display** with a note, and "Show on timeline" maps the n-th emit
 of the played tag to the n-th emitted frame's own time — the timeline stays the only clock),
 [`scenario_options.py`](../../../studio/trech_studio/ui/scenario_options.py) (typed controls from `trech inspect`),
@@ -137,8 +140,11 @@ per-output error; `stage_summaries` is the flat form tests assert on),
   `logistic_stratifier_v1` files with the IO names `GenericSurrogate` assigns
   (`names_from = "engine loader"`). `ModelEntry.descriptor`/`readable_path` name the text file
   behind a binary module; **Reveal in folder** (`open -R`, `explorer /select,`, else the parent
-  folder) and **Open in editor** (`QDesktopServices`) are injectable for tests. Tests:
-  `studio/tests/test_model_catalog.py`.
+  folder) and **Open in editor** (`QDesktopServices`) are injectable for tests. Bare `.pt`
+  modules (no twin, no sidecar) whose zip member list holds compiled `code/` are listed with
+  `names_from = "positional"` and `POSITIONAL_NOTE`; `ModelEntry.has_text` disables **Open in
+  editor** for them; weights-only checkpoints and non-zip files are not listed (2026-12-02).
+  Tests: `studio/tests/test_model_catalog.py`.
 - **Models dock — Experimental (2026-11-10).** Pure `studio/trech_studio/models.py` parses
   `trech_model_registry_v1` / `trech_ml_inspection_v1`. Absent accuracy reads "no carried
   accuracy", absent use reads "never", and holdout sources are spelled out, with selection runs

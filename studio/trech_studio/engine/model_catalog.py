@@ -3,7 +3,8 @@
 Scans the repository's model folders, the ``trech-ml`` store and any folder the user added for
 ``generic_surrogate_v1/v2/v3`` JSON files, evolved TorchScript twins (``*.arch.json`` beside a
 ``.pt``), TorchScript modules described only by their ``.pt.io.json`` sidecar, and the
-``ridge_optics_n_v1`` / ``logistic_stratifier_v1`` loader formats, and reads ``trech_arch_outcome_v1`` records so each generated model shows what the
+``ridge_optics_n_v1`` / ``logistic_stratifier_v1`` loader formats, bare TorchScript ``.pt`` modules
+with neither (listed as positional-only), and reads ``trech_arch_outcome_v1`` records so each generated model shows what the
 engine decided about it. Each file is hashed (SHA-256) so a loaded run's recorded model snapshot
 can be matched by bytes, not by name. Nothing is executed or loaded as a model.
 """
@@ -13,6 +14,7 @@ from dataclasses import dataclass, field
 import hashlib
 import json
 import os
+import zipfile
 from pathlib import Path
 from typing import Dict, Iterable, List, Optional, Sequence
 
@@ -79,8 +81,32 @@ def _walk(root: Path) -> Iterable[Path]:
     for directory, subdirs, files in os.walk(root):
         subdirs[:] = sorted(d for d in subdirs if d not in SKIP_DIRS and not d.startswith("."))
         for name in sorted(files):
-            if name.endswith(".json"):
+            if name.endswith((".json", ".pt")):
                 yield Path(directory) / name
+
+
+POSITIONAL_NOTE = ("No .pt.io.json sidecar or .arch.json twin: the engine runs this module "
+                   "positional-only (inputs and outputs by position), so named ctx.predict calls, "
+                   "cascades and operators cannot use it. Write a trech_torchscript_io_v1 sidecar "
+                   "with its model_sha256 and feature names to name its IO.")
+
+
+def _is_torchscript(path: Path) -> bool:
+    """True for a TorchScript archive: a zip holding compiled ``code/``. A ``torch.save``
+    checkpoint (weights only) is a zip without it and is not a loadable module. The archive's
+    member list is read; nothing in it is unpickled or executed."""
+    try:
+        with zipfile.ZipFile(path) as archive:
+            return any("/code/" in name for name in archive.namelist())
+    except (OSError, zipfile.BadZipFile):
+        return False
+
+
+def _bare_module(path: Path) -> bool:
+    """A ``.pt`` that neither an evolved twin nor an IO sidecar describes."""
+    stem = path.name[: -len(".pt")]
+    return not (path.with_name(stem + ".arch.json").exists() or
+                path.with_name(path.name + ".io.json").exists())
 
 
 def scan_models(repo_root: Path, store: Optional[Path] = None,
@@ -104,6 +130,7 @@ def scan_models(repo_root: Path, store: Optional[Path] = None,
             break
 
     payloads: Dict[Path, dict] = {}
+    bare: List[Path] = []
     decisions: Dict[str, list] = {}
     visited: set = set()
     for path in candidates:
@@ -111,6 +138,10 @@ def scan_models(repo_root: Path, store: Optional[Path] = None,
         if key in visited:
             continue
         visited.add(key)
+        if path.suffix == ".pt":
+            if _bare_module(path) and _is_torchscript(path):
+                bare.append(path)
+            continue
         if path.name.endswith((".manifest.json", ".search.json", ".worker_request.json",
                                ".worker_result.json")):
             continue
@@ -169,6 +200,19 @@ def scan_models(repo_root: Path, store: Optional[Path] = None,
             entry.error = "the sidecar's model_sha256 does not match this module; the engine refuses to load it"
         try:
             entry.size_bytes = model_path.stat().st_size
+        except OSError:
+            entry.size_bytes = None
+        scan.entries.append(entry)
+    for path in bare:
+        resolved = str(path.resolve())
+        entry = ModelEntry(path=path, name=path.name,
+                           origin=_origin(path, repo_root, store, resolved in decisions),
+                           format="torchscript", schema="TorchScript module, positional IO",
+                           names_from="positional", note=POSITIONAL_NOTE)
+        entry.decisions = decisions.get(resolved, [])
+        entry.sha256 = _sha256(path)
+        try:
+            entry.size_bytes = path.stat().st_size
         except OSError:
             entry.size_bytes = None
         scan.entries.append(entry)

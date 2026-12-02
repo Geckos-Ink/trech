@@ -17,14 +17,26 @@ dated record below, and queue its residuals in the same change.
 - **P2** · R6 · Compute-shader `fluid_frame` overlay so a shaken glass renders in the viewport, not only in offline MP4s. ([detail](#milestone-3--the-cascade-made-legible))
 - **P2** · R6 · Bundle checks: read declarations from a run snapshot (with source/config-hash comparison), asynchronous inspection, jump to the emit/score row behind a check. ([detail](#bundle-declared-validation-in-run-summary-2026-11-09))
 - **P2** · R6 · 3D Scene layer: highlight overlaps and re-parented/skipped volumes; an Outliner node for the medium box; keep marks across applied drafts. ([detail](#geometry-resolution-in-run-summary-2026-11-09))
-- **P2** · R6 · Histograms as plotted charts with collapse/filter for many scored volumes. ([detail](#event-deposit-distribution-in-run-summary-2026-11-09))
+- **P2** · R6 · Histograms as plotted charts (collapsible, title-filtered sections landed 2026-12-02); a filter by row content or by volume across the tables, not only section titles. ([detail](#event-deposit-distribution-in-run-summary-2026-11-09))
 - **P2** · R6 · Detected-domains view, by current scenario: show each routed `ctx.evolve`/`ctx.react` call's rival sets (members, elements covered/uncovered/overlapping, measured vs default domain) and its unnamed groups (id, path, size) over time, link a group's path to the model browser, and colour the viewport's elements by group id. Needs the engine to record routing summaries in run outputs ([inference queue](../../engine/inference/ROADMAP.md#priority-queue)). ([detail](#model-browser-2026-11-18))
-- **P3** · R6 · Model browser residuals: show the `trech arch` job's search report (per-candidate rows) beside its outcome decision, list bare `.pt` modules with neither twin nor sidecar (positional-only), and open a file in Studio's own editor rather than the system default. ([detail](#model-browser-formats-and-actions-2026-12-02))
+- **P3** · R6 · Model browser residuals: show the `trech arch` job's search report (per-candidate rows) beside its outcome decision, and open a file in Studio's own editor rather than the system default. ([detail](#model-browser-formats-and-actions-2026-12-02))
 - **P2** · R6 · Models dock: per-candidate search report, two-checkpoint metric diff, runs that used a checkpoint, summary rebuild on store change, `models: [...]` cursor check for inserted snippets. ([detail](#models-dock-2026-11-10))
 - **P2** · R6 · Spectra: re-inspect target choices after **Use trained run** and compare two runs' leaderboards side by side. ([detail](#spectrum-prediction-extension-2026-11-07))
 - **P3** · R6 · Code editor ignored-key residuals: the line is matched by key name, so a key built at run time (computed name, spread, `Object.assign`) is listed without a line, and two equally near same-named keys under one parent take the first; an engine-reported source position would make it exact. ([detail](#ignored-config-keys-in-the-code-editor-2026-12-02))
 - **P3** · R4 · Measured VRAM (GPU pass timestamps landed 2026-11-30); out-of-core playback frames for runs below the 64 MB streaming threshold and for probability/trajectory playbacks (streamed fluid and material frames landed 2026-11-30), background prefetch of the next frames, and worker-thread surface extraction; convergence control beyond the event-deposit precision target (other tallies and model-error targets, which need engine error estimates for them). ([detail](#adaptive-precision-and-resources))
 - **gated** · R6 · Native screenshots of the Models and Spectra docks (media gates). ([detail](#models-dock-2026-11-10))
+
+<a name="run-summary-sections-and-bare-modules-2026-12-02"></a>
+
+## Run summary sections and bare TorchScript modules (2026-12-02)
+
+- [x] `ui/run_summary.RunSummaryPanel`: every section collapses through its title button; the
+  filter box hides sections whose title lacks its text; more than six histogram sections start
+  collapsed; collapse choices and the filter text survive loading another run. Test:
+  `test_run_summary_sections_collapse_and_filter` in `studio/tests/test_ui_panels.py`.
+- [x] Model browser lists bare TorchScript modules (a zip with compiled `code/`, no twin or
+  sidecar) as positional-only, with a note on writing a sidecar; **Open in editor** is disabled
+  for them. Test: `test_bare_torchscript_modules_are_listed_as_positional_only`.
 
 <a name="ignored-config-keys-in-the-code-editor-2026-12-02"></a>
 

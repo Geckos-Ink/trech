@@ -265,3 +265,40 @@ def test_browser_reveal_and_open_actions(tmp_path):
     browser.reveal_button.click()
     assert opened == [repo / "data" / "net.pt.io.json"]  # the binary module's readable descriptor
     assert revealed == [module]
+
+
+def test_bare_torchscript_modules_are_listed_as_positional_only(tmp_path):
+    """2026-12-02: a `.pt` with neither sidecar nor twin is listed, positional-only."""
+    import zipfile
+
+    repo = tmp_path / "repo"
+    data = repo / "data"
+    data.mkdir(parents=True)
+    with zipfile.ZipFile(data / "bare.pt", "w") as archive:   # TorchScript: compiled code inside
+        archive.writestr("bare/code/__torch__.py", "def forward(self, x): return x\n")
+        archive.writestr("bare/data.pkl", b"\x80\x02.")
+    with zipfile.ZipFile(data / "weights.pt", "w") as archive:  # torch.save checkpoint: no code
+        archive.writestr("weights/data.pkl", b"\x80\x02.")
+    (data / "junk.pt").write_bytes(b"not a zip")
+    scan = scan_models(repo, None)
+    by_name = {e.name: e for e in scan.entries}
+    assert set(by_name) == {"bare.pt"}
+    bare = by_name["bare.pt"]
+    assert bare.format == "torchscript" and bare.names_from == "positional" and not bare.error
+    assert bare.sha256 == hashlib.sha256((data / "bare.pt").read_bytes()).hexdigest()
+    assert not bare.has_text
+    html_text = entry_html(bare, repo)
+    assert "positional" in html_text and "sidecar" in html_text
+    # A bare module cannot be opened as text; it can still be revealed.
+    opened, revealed = [], []
+    browser = ModelBrowser(repo, None, settings=QSettings(str(tmp_path / "s.ini"), QSettings.IniFormat),
+                           pick_folder=lambda: None, open_file=lambda p: opened.append(p) or True,
+                           reveal_file=lambda p: revealed.append(p) or True)
+    assert browser.select(data / "bare.pt")
+    assert not browser.open_button.isEnabled() and not browser.open_selected()
+    assert browser.reveal_selected() and revealed == [data / "bare.pt"] and opened == []
+    # Adding a sidecar makes the sidecar entry describe it instead.
+    write(data / "bare.pt.io.json", {"schema": "trech_torchscript_io_v1", "input_features": ["t"],
+                                     "output_features": ["y"]})
+    named = {e.name: e for e in scan_models(repo, None).entries}["bare.pt"]
+    assert named.names_from == "file" and named.descriptor == data / "bare.pt.io.json"

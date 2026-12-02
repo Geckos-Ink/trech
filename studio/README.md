@@ -416,6 +416,13 @@ every analytic cross-check as *classical prediction vs this run's measurement pl
 the learned-inference counters including how many predictions ran outside their model's trained
 domain. Studio computes nothing physical there.
 
+Each section's title is a button that collapses or expands it, and the filter box under the run
+header lists only the sections whose title contains its text. A run with many scored volumes
+writes three histograms per volume, so when a run has more than six histogram sections they start
+collapsed and the tables above stay in view; type a volume name, such as `slab`, to see only that
+volume's sections. A section you open or close keeps that state, and the filter keeps its text,
+when you open another run in the same Studio session.
+
 The **Model artifacts** section displays the engine's scenario-model registry and separate
 optics/stratifier snapshots: loaded and missing models, declared paths/roles/scales, exact
 loaded-byte SHA-256 and byte sizes, failures and intentional strict/disabled statuses.
@@ -433,6 +440,12 @@ two fixed formats the inputs and outputs shown are the names the engine's loader
 its module, or whose module is missing, is listed with the problem: the engine would refuse to
 load it. **Reveal in folder** shows the selected file in Finder or Explorer; **Open in editor**
 opens its readable file (the JSON, or a module's twin or sidecar) in your default application.
+A bare TorchScript `.pt` module, with neither a twin nor a sidecar, is listed too (since
+2026-12-02) with its inputs and outputs marked *positional*: the engine runs it by position only,
+so named `ctx.predict` calls, cascades and operators cannot use it until you write a
+`trech_torchscript_io_v1` sidecar for it. **Open in editor** is disabled for it because the
+module is binary. A `.pt` that is a weights-only `torch.save` checkpoint (no compiled code) is
+not a loadable module and is not listed.
 
 The **Models** dock (**Models** menu) lists the `ml/` definition files (`*.model.js`,
 `*.search.js`) in a JS editor. Each edit is re-inspected from the unsaved draft by
