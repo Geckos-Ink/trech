@@ -429,3 +429,19 @@ def test_scene_undo_shortcut_leaves_focused_text_fields_their_own_undo(window):
     _APP.processEvents()
     assert window._scene.world_size_mm == 100 and not window._scene_dirty
     window.hide()
+
+
+def test_a_trace_emit_link_also_moves_the_timeline_to_a_playing_frame(window):
+    jumps, logs = [], []
+    window._jump_to_emit_time = jumps.append
+    window.console.log_info = logs.append
+    with patch.object(window.emit_inspector, "select_emit", return_value=True), \
+            patch.object(window.emit_inspector, "selected_timeline_time", return_value=1.5):
+        window._show_trace_emits("onEventEnd", 2)
+    with patch.object(window.emit_inspector, "select_emit", return_value=True), \
+            patch.object(window.emit_inspector, "selected_timeline_time", return_value=None):
+        window._show_trace_emits("onRunEnd", -1)
+    assert jumps == [1.5]
+    with patch.object(window.emit_inspector, "select_emit", return_value=False):
+        window._show_trace_emits("onRunEnd", -1)
+    assert logs[-1] == "trace: onRunEnd wrote no emit outside events of the loaded run"

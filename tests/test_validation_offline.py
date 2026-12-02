@@ -18,7 +18,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools" / "validation"))
 
 from trech_validation.pubchem_inputs import (  # noqa: E402
-    COMPOUNDS, cache_errors, main, run_errors, snapshot, snapshot_errors)
+    COMPOUNDS, cache_errors, main, run_errors, runs_summary, snapshot, snapshot_errors)
 from trech_validation.cases import CaseResult  # noqa: E402
 from trech_validation.report import portable_path, write_report  # noqa: E402
 from trech_validation.__main__ import main as validation_main  # noqa: E402
@@ -168,6 +168,38 @@ class RunInputsTests(unittest.TestCase):
             self.assertIn("2 PubChem record(s) read, all pinned", out.getvalue())
             with contextlib.redirect_stderr(io.StringIO()):
                 self.assertEqual(main(["--snapshot", str(manifest), "--run", str(root / "changed")]), 3)
+
+    def test_refresh_snapshot_pins_what_the_runs_read(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            cache, runs = root / "cache", root / "runs"
+            write_cache(cache)
+            runs.mkdir()
+            self.write_run(runs / "out_a", snapshot(cache, ["water"]))
+            self.write_run(runs / "out_b", snapshot(cache, ["water", "benzene"]))
+            self.write_run(runs / "out_none", None)
+            target = runs / "pubchem_input_snapshot.json"
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(main(["--cache-dir", str(cache), "--from-runs", str(runs),
+                                       "--write-snapshot", str(target)]), 0)
+            written = json.loads(target.read_text())
+            self.assertEqual(written, snapshot(cache, ["benzene", "water"]))
+            self.assertEqual(runs_summary(runs, target)["status"], "consistent")
+            # A record refetched after a run read it shows up as that run's mismatch.
+            (cache / "water.json").write_text((cache / "water.json").read_text() + " ")
+            with contextlib.redirect_stdout(io.StringIO()):
+                main(["--cache-dir", str(cache), "--from-runs", str(runs), "--write-snapshot", str(target)])
+            self.assertEqual(sorted(runs_summary(runs, target)["mismatched"]), ["out_a", "out_b"])
+            # No run read PubChem: a stale snapshot is removed, not rewritten empty.
+            for run in ("out_a", "out_b"):
+                (runs / run / "trech_provenance.jsonl").unlink()
+            with contextlib.redirect_stdout(io.StringIO()) as out:
+                self.assertEqual(main(["--cache-dir", str(cache), "--from-runs", str(runs),
+                                       "--write-snapshot", str(target)]), 0)
+            self.assertFalse(target.exists())
+            self.assertIn("no snapshot written", out.getvalue())
+            with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+                main(["--cache-dir", str(cache), "--from-runs", str(runs), "--all"])
 
 
 class ReportSnapshotTests(unittest.TestCase):
@@ -323,6 +355,21 @@ if sys.argv[1:3] == ['-m', 'trech_pubchem'] and os.environ.get('PUBCHEM_MODE') =
             self.assertTrue(any(call[0] == "trech" and any(scenario in arg for arg in call[1:])
                                 for call in calls), scenario)
         self.assertEqual(before, {p.name: p.read_bytes() for p in self.cache.iterdir()})
+
+    def test_refresh_suite_pins_the_inputs_its_runs_read_before_grading(self):
+        stale = self.runs / "pubchem_input_snapshot.json"
+        stale.write_text("{}")
+        result = self.run_script(PUBCHEM_MODE="refresh")
+        self.assertEqual(result.returncode, 0, result.stdout)
+        calls = self.calls()
+        pins = [i for i, call in enumerate(calls) if "--from-runs" in call]
+        grade = [i for i, call in enumerate(calls) if call[1:3] == ["-m", "trech_validation"]]
+        self.assertEqual(len(pins), 1)
+        self.assertTrue(grade and pins[0] < grade[0])
+        self.assertIn(str(self.runs), calls[pins[0]])
+        # The recording engine wrote no provenance, so no run read PubChem: the stale pin is gone.
+        self.assertFalse(stale.exists())
+        self.assertNotIn("--from-runs", " ".join(" ".join(c) for c in calls if "trech_pubchem" in c))
 
     def test_incomplete_cache_fails_before_build_or_scenario_output_removal(self):
         (self.cache / "water.json").unlink()

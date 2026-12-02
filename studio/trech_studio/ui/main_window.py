@@ -477,11 +477,16 @@ class StudioWindow(QMainWindow):
         self._js_engine_probe.start(self._engine)
 
     def _show_trace_emits(self, hook: str, event: int) -> None:
-        """Open the Emits tab at what the selected trace record's hook invocation emitted."""
+        """Open the Emits tab at what the selected trace record's hook invocation emitted, and move
+        the timeline to that emit's frame when the timeline is playing its tag."""
         if self.emit_inspector.select_emit(hook, event):
             self._script_docks["emits"].raise_()
+            frame_time = self.emit_inspector.selected_timeline_time()
+            if frame_time is not None:
+                self._jump_to_emit_time(frame_time)
         else:
-            self.console.log_info(f"trace: {hook} wrote no emit in event {event} of the loaded run")
+            where = f"in event {event}" if event >= 0 else "outside events"
+            self.console.log_info(f"trace: {hook} wrote no emit {where} of the loaded run")
 
     def _jump_to_emit_time(self, t: float) -> None:
         if not self.timeline.set_cursor(t):

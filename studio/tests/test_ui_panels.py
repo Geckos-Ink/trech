@@ -970,6 +970,16 @@ def test_emit_inspector_selects_what_a_trace_record_hook_emitted() -> None:
         # No such emit: the selection stays where it was.
         assert not panel.select_emit("onEventEnd", 7) and not panel.select_emit("onStep", 0)
         assert panel.selected_emit() is emit
+        # A run-level record (onRunEnd, no event) selects the emit written outside any event.
+        assert panel.select_emit("onRunEnd", -1)
+        assert panel.selected_emit().tag == "lava_lamp_summary"
+        assert panel.selected_timeline_time() is None  # nothing plays that tag
+        # With the timeline playing material_frame, the selected emit's frame time is known.
+        pb = _fake_particle_playback(2)
+        pb.source_tag = "material_frame"
+        panel.set_playback(pb)
+        assert panel.select_emit("onEventEnd", 1)
+        assert panel.selected_timeline_time() == pb.frames[1].time
 
 
 def test_timeline_set_cursor_rejects_times_outside_the_run() -> None:

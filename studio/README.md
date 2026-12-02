@@ -394,8 +394,11 @@ lab is running. For what the engine records, see the [engine trace guide](../doc
 - A record written inside a hook invocation names that hook and its event. Select it and press
   **Show its emits** (or double-click the row) to open the **Emits** tab at the first emit that
   hook wrote in that event. If the loaded run has no such emit, for example because the hook only
-  logged, the console says so and the Emits tab is left as it was. Run-level records (no hook, or
-  no event) have nothing to link to, so the button stays disabled.
+  logged, the console says so and the Emits tab is left as it was. A record that names a hook but
+  no event, such as one written in `onRunEnd`, opens the first emit that hook wrote outside any
+  event (for example the lamp's `lava_lamp_summary`). When the timeline is playing that emit's tag,
+  the timeline cursor also moves to the emit's frame, as **Show on timeline** would. Records with
+  no hook have nothing to link to, so the button stays disabled.
 - Opening a finished output directory loads its `trech_trace.jsonl`. If Studio was started with
   `TRECH_TRACE` set, a run's trace is shown even when the panel is set to *Off*.
 

@@ -188,14 +188,15 @@ def test_panel_shows_roles_only_when_the_summary_has_them(tmp_path):
 
 def test_a_hook_record_links_to_its_emits(tmp_path):
     assert emit_link(_record(1, hook="onEventEnd", event=3)) == ("onEventEnd", 3)
-    assert emit_link(_record(1, hook="onRunEnd")) is None          # run-level: no event
+    assert emit_link(_record(1, hook="onRunEnd")) == ("onRunEnd", -1)  # run-level: event_id -1
     assert emit_link(_record(1, event=2)) is None                  # no hook
     assert emit_link(_record(1, hook="onEventEnd", event=-1)) is None
     assert emit_link(None) is None
     panel = TraceLogPanel(settings=_settings(tmp_path))
     path = tmp_path / "trech_trace.jsonl"
     path.write_text("\n".join(json.dumps(r) for r in (
-        _record(1, msg="run"), _record(2, hook="onEventEnd", event=4, msg="emit"))) + "\n")
+        _record(1, msg="run"), _record(2, hook="onEventEnd", event=4, msg="emit"),
+        _record(3, hook="onRunEnd", msg="summary"))) + "\n")
     panel.load_file(path)
     seen = []
     panel.emit_requested.connect(lambda hook, event: seen.append((hook, event)))
@@ -204,7 +205,10 @@ def test_a_hook_record_links_to_its_emits(tmp_path):
     panel.table.selectRow(1)
     assert panel.show_emits.isEnabled()
     panel.show_emits.click()
-    assert seen == [("onEventEnd", 4)]
+    panel.table.selectRow(2)
+    assert panel.show_emits.isEnabled()
+    panel.show_emits.click()
+    assert seen == [("onEventEnd", 4), ("onRunEnd", -1)]
 
 
 def test_panel_off_adds_no_arguments_but_still_shows_an_inherited_trace(tmp_path):

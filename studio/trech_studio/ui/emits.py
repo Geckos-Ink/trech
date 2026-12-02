@@ -131,9 +131,16 @@ class EmitInspector(QWidget):
     def select_row(self, row: int) -> None:
         self._list.setCurrentRow(row)
 
+    def selected_timeline_time(self) -> Optional[float]:
+        """The timeline cursor of the selected emit's frame, or ``None`` when the timeline is not
+        playing that emit's tag (the same rule as **Show on timeline**)."""
+        emit = self.selected_emit()
+        return self._timeline_time(emit) if emit is not None else None
+
     def select_emit(self, hook: str, event: int) -> bool:
         """Select the first emit that ``hook`` wrote during ``event`` (an engine-trace record's
-        ``hook``/``event``), clearing the tag and text filters so it is listed. Returns ``False``
+        ``hook``/``event``; -1 for one written outside any event, such as ``onRunEnd``),
+        clearing the tag and text filters so it is listed. Returns ``False``
         and leaves the selection alone when the run has no such emit: the hook may have logged
         without emitting, or the trace belongs to another run."""
         match = next((e for e in self._emits if e.hook == hook and e.event_id == event), None)

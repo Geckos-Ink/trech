@@ -62,7 +62,8 @@
 #                   missing/invalid inputs fail before builds or scenario output removal
 #   PUBCHEM_SNAPSHOT (cache-only only) pinned trech_pubchem_input_snapshot_v1 manifest; any
 #                   selected record whose bytes differ fails before builds. Cache-only runs
-#                   record the inputs they read in ${RUNS_DIR}/pubchem_input_snapshot.json
+#                   record the inputs they read in ${RUNS_DIR}/pubchem_input_snapshot.json;
+#                   refresh runs pin the records their runs read there just before grading
 
 set -euo pipefail
 
@@ -623,6 +624,17 @@ if [[ "${SKIP_SCENARIOS}" != "1" ]]; then
       --events 1 --param "ridge_model=$("${PY}" -c 'import json, sys; print(json.dumps(sys.argv[1]))' "${RIDGE_MODEL}")" \
       --output "${RUNS_DIR}/out_optics_surrogate" >/dev/null 2>&1
   fi
+fi
+
+# A refresh-mode suite fetched its PubChem records as it went, so it pins them only now: the
+# snapshot holds the records its runs recorded reading, as the cache has them after every run.
+# The report then checks each run against it (pubchem_runs), and a run that read bytes a later
+# fetch replaced fails the suite. No PubChem-reading run removes a stale snapshot instead.
+if [[ "${PUBCHEM_MODE}" == "refresh" ]]; then
+  echo "==> Pinning the PubChem inputs the runs read"
+  PYTHONPATH="${ROOT}/tools/validation:${PYTHONPATH:-}" "${PY}" -m trech_validation.pubchem_inputs \
+    --cache-dir "${PUBCHEM_CACHE}" --from-runs "${RUNS_DIR}" \
+    --write-snapshot "${RUNS_DIR}/pubchem_input_snapshot.json"
 fi
 
 echo "==> Running validation"

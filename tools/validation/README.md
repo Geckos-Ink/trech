@@ -40,7 +40,12 @@ PUBCHEM_MODE=cache-only PUBCHEM_CACHE=build/rel/pubchem_cache \
 building or deleting run outputs. Missing or malformed records fail together with their paths;
 the mode never falls back to another cache or fetches replacements. `SKIP_FLUID=1` or
 `SKIP_SCENARIOS=1` avoids preflighting unused inputs. Default `PUBCHEM_MODE=refresh` retains
-online fetching. `SKIP_BUILD=1` with an existing binary also avoids build-system dependency
+online fetching. Since 2026-12-02 a refresh run also writes `${RUNS_DIR}/pubchem_input_snapshot.json`,
+just before grading: it pins the records the suite's runs recorded reading, as the cache holds
+them after the last fetch (`pubchem_inputs --from-runs RUNS_DIR --write-snapshot …`). The report
+then checks every run against it, so a run that read a record a later fetch replaced fails the
+suite instead of being graded on inputs the report cannot name. If no run read PubChem, a
+snapshot left from an earlier run is removed. `SKIP_BUILD=1` with an existing binary also avoids build-system dependency
 fetches; cache-only controls PubChem access, not CMake networking. The checker can be run alone:
 
 ```bash

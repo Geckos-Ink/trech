@@ -380,7 +380,8 @@ you choose, and shows records as they are written. Records written with the func
 appear there under their categories. When the run ends, the panel shows the attribution
 verdict, its per-hook breakdown, and the validation/reference work listed per role. A record
 written inside a hook names its `hook` and `event`; *Show its emits* opens the Emits tab at what
-that invocation emitted. See [the Studio guide](../../studio/README.md#engine-trace-panel). The engine flushes
+that invocation emitted (a record with a hook but no event, such as `onRunEnd`, opens what the hook
+emitted outside events) and moves the timeline to that emit's frame when the timeline plays its tag. See [the Studio guide](../../studio/README.md#engine-trace-panel). The engine flushes
 every record so that a live reader sees it right away.
 
 ## Batches and provenance

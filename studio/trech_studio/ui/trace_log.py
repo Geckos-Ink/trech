@@ -462,10 +462,15 @@ class TraceLogPanel(QWidget):
 
 def emit_link(record: Optional[Dict[str, Any]]) -> Optional[tuple]:
     """The ``(hook, event)`` an engine-trace record was written under, which locates the emits
-    that hook invocation wrote; ``None`` for run-level records (no hook, or no event)."""
+    that hook invocation wrote; ``None`` for a record that names no hook.
+
+    A record that names a hook but no event (``onRunEnd``, ``onInit``) links to the emits that
+    hook wrote outside any event, which the engine records with ``event_id`` -1."""
     if not record or not record.get("hook"):
         return None
     event = record.get("event")
+    if event is None:
+        return str(record["hook"]), -1
     if isinstance(event, bool) or not isinstance(event, int) or event < 0:
         return None
     return str(record["hook"]), event

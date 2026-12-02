@@ -188,6 +188,24 @@ def run_errors(run_dir: Path, pinned: object) -> list[str]:
     return errors
 
 
+def runs_read_names(runs_dir: Path) -> list[str]:
+    """Every PubChem record name a run under ``runs_dir`` recorded reading, sorted.
+
+    A run whose provenance cannot be read contributes nothing here; :func:`runs_summary`
+    reports it as a mismatch when the report is written.
+    """
+    names: set[str] = set()
+    for run_dir in sorted(p for p in Path(runs_dir).iterdir() if p.is_dir()):
+        try:
+            recorded = run_inputs(run_dir)
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+            continue
+        records = recorded.get("records") if isinstance(recorded, dict) else None
+        if isinstance(records, dict):
+            names.update(str(name) for name in records)
+    return sorted(names)
+
+
 def runs_summary(runs_dir: Path, snapshot_path: Path) -> dict:
     """Check every run under ``runs_dir`` that recorded ``pubchem_inputs`` against the snapshot.
 
@@ -229,6 +247,10 @@ def main(argv: Optional[list[str]] = None) -> int:
     parser.add_argument("--run", type=Path, action="append", default=[],
                         help="With --snapshot: check the records this run directory's provenance "
                              "says it read (repeatable; no cache check)")
+    parser.add_argument("--from-runs", type=Path,
+                        help="Select the records the runs under this directory recorded reading "
+                             "(refresh-mode suites); with --write-snapshot and none read, remove "
+                             "a stale snapshot instead of writing an empty one")
     parser.add_argument("names", nargs="*")
     args = parser.parse_args(argv)
     if args.run:
@@ -255,11 +277,19 @@ def main(argv: Optional[list[str]] = None) -> int:
         return 3 if failed else 0
     if args.cache_dir is None:
         parser.error("--cache-dir is required unless --run is given")
-    if args.all and args.names:
-        parser.error("use --all or compound names, not both")
-    names = COMPOUNDS if args.all else args.names
+    if sum(bool(x) for x in (args.all, args.names, args.from_runs)) > 1:
+        parser.error("use one of --all, --from-runs or compound names")
+    if args.from_runs is not None:
+        names = runs_read_names(args.from_runs)
+        if not names:
+            if args.write_snapshot is not None and args.write_snapshot.exists():
+                args.write_snapshot.unlink()
+            print(f"no run under {args.from_runs} recorded PubChem inputs; no snapshot written")
+            return 0
+    else:
+        names = COMPOUNDS if args.all else args.names
     if not names:
-        parser.error("provide compound names or --all")
+        parser.error("provide compound names, --all or --from-runs")
     # Match TRECH_PUBCHEM_CACHE_DIR exactly: the C++ cache reader does not
     # expand a literal '~' embedded in an environment-variable value.
     root = args.cache_dir.resolve()

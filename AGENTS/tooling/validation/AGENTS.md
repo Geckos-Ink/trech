@@ -113,6 +113,9 @@ its own `*.build_record.json` written by `tools/torch/publish_domain_learner.py`
   read in `${RUNS_DIR}/pubchem_input_snapshot.json`; `PUBCHEM_SNAPSHOT=<manifest>` (cache-only
   only) fails with exit 3 before builds when any selected record's bytes differ, is unpinned, or
   the manifest's own digest does not match. Pinning proves byte identity, not PubChem provenance.
+  Refresh-mode suites (2026-12-02) pin after their runs instead: `--from-runs RUNS_DIR`
+  (`runs_read_names`) selects the records the runs' provenance names, checks and writes them to
+  the same file just before grading, and removes a stale file when no run read PubChem.
   `report.py` copies the self-verified snapshot digest/record count into the report metadata
   (`pubchem_inputs`: `recorded`/`invalid`/`absent`) via `pubchem_inputs.snapshot_summary`.
   Each run's own provenance also carries `pubchem_inputs` (2026-12-01; the engine hashes what
