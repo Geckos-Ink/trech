@@ -17,6 +17,7 @@ from PySide6.QtGui import (
     QSyntaxHighlighter,
     QTextCharFormat,
     QTextCursor,
+    QTextFormat,
 )
 from PySide6.QtWidgets import (
     QHBoxLayout,
@@ -24,6 +25,7 @@ from PySide6.QtWidgets import (
     QCompleter,
     QLabel,
     QPlainTextEdit,
+    QTextEdit,
     QPushButton,
     QVBoxLayout,
     QWidget,
@@ -125,6 +127,46 @@ def _code_mask(text: str) -> tuple[str, bool]:
                 in_code = len(token) > 1 and token.endswith(token[0]) and slashes % 2 == 0
     parts.append(text[end:])
     return "".join(parts), in_code
+
+
+_INDEX = re.compile(r"\[\d+\]")
+
+
+def find_config_key(text: str, key: str) -> Optional[int]:
+    """1-based line of the object member most likely behind an engine config path, or ``None``.
+
+    The engine reports an ignored key as a config path (``beam.positionMm``,
+    ``geometry.volumes[2].colour``), not a source position, so this is a lexical match: the
+    path's last name written as an object key (``positionMm:``, ``"positionMm":``) outside
+    comments. With several matches, the one with the nearest preceding parent name
+    (``beam``) wins, then the first. A key built at run time (computed names, spreads,
+    ``Object.assign``) is not found; the caller says so rather than guessing a line.
+    """
+    names = [n for n in _INDEX.sub("", key).split(".") if n]
+    if not names:
+        return None
+    name, parent = names[-1], (names[-2] if len(names) > 1 else None)
+    code, _ = _code_mask(text)
+    starts: list[int] = []
+    bare = re.compile(r"(?<![\w$.])" + re.escape(name) + r"\s*:")
+    starts += [m.start() for m in bare.finditer(code)]
+    # A quoted key is blanked in the mask; keep a source match only where a string literal
+    # starts (a quoted name inside a comment is not a key).
+    strings = {m.start() for m in _JS_NON_CODE.finditer(text) if m.group()[:1] in ("'", '"')}
+    quoted = re.compile(r"([\"'])" + re.escape(name) + r"\1\s*:")
+    starts += [m.start() for m in quoted.finditer(text) if m.start() in strings]
+    if not starts:
+        return None
+    starts.sort()
+    best = starts[0]
+    if parent is not None:
+        parent_key = re.compile(r"(?<![\w$.])[\"']?" + re.escape(parent) + r"[\"']?\s*[:=]")
+        parents = [m.start() for m in parent_key.finditer(text)]
+        scored = [(min((s - p for p in parents if p < s), default=None), s) for s in starts]
+        near = [(d, s) for d, s in scored if d is not None]
+        if near:
+            best = min(near)[1]
+    return text.count("\n", 0, best) + 1
 
 
 def _config_key_members(code: str) -> tuple[str, ...]:
@@ -342,7 +384,17 @@ class CodeEditor(QWidget):
         self.editor.setLineWrapMode(QPlainTextEdit.NoWrap)
         self._highlighter = _JsHighlighter(self.editor.document())
         self.editor.textChanged.connect(self._update_dirty_indicator)
+        self.editor.textChanged.connect(self._mark_unknown_keys)
         layout.addWidget(self.editor, 1)
+        # Config keys the engine reported it never reads, located in the sources by name.
+        self._unknown_keys: tuple[str, ...] = ()
+        self.unknown_keys_label = QLabel(self)
+        self.unknown_keys_label.setWordWrap(True)
+        self.unknown_keys_label.setProperty("role", "warn")
+        self.unknown_keys_label.setTextFormat(Qt.RichText)
+        self.unknown_keys_label.linkActivated.connect(self._jump_to_key)
+        self.unknown_keys_label.setVisible(False)
+        layout.addWidget(self.unknown_keys_label)
 
     # --- document API -------------------------------------------------------------------
 
@@ -358,6 +410,7 @@ class CodeEditor(QWidget):
     def _show_source(self, path: Path, content: str) -> None:
         self._path = path
         self.editor.setPlainText(content)
+        self._mark_unknown_keys()
         self._update_dirty_indicator()
         self._path_label.setToolTip(str(path))
         self._path_label.setProperty("role", "run")
@@ -458,6 +511,87 @@ class CodeEditor(QWidget):
         cursor.setPosition(end)
         self.editor.setTextCursor(cursor)
         return True
+
+    # --- ignored config keys ------------------------------------------------------------
+
+    def set_unknown_keys(self, keys) -> None:
+        """Mark where the config keys the engine ignored (``trech inspect`` ``config_unknown_keys``)
+        are written: the line is highlighted in the visible source, and a list under the editor
+        links each key to its file and line (or says it was not found by name)."""
+        self._unknown_keys = tuple(str(k) for k in keys or ())
+        self._mark_unknown_keys()
+
+    def unknown_key_locations(self) -> list[tuple[str, Optional[Path], Optional[int]]]:
+        """``(key, path, line)`` per ignored key: the visible source first, then the other
+        sources (drafts included); ``(key, None, None)`` when no source writes it by name."""
+        order = [p for p in (self._path, *self.source_paths()) if p is not None]
+        out = []
+        for key in self._unknown_keys:
+            found: tuple[Optional[Path], Optional[int]] = (None, None)
+            for path in dict.fromkeys(order):
+                line = find_config_key(self._source_text(path), key)
+                if line is not None:
+                    found = (path, line)
+                    break
+            out.append((key, *found))
+        return out
+
+    def _source_text(self, path: Path) -> str:
+        if path == self._path:
+            return self.text()
+        if path in self._drafts:
+            return self._drafts[path]
+        try:
+            return path.read_text(encoding="utf-8")
+        except (OSError, UnicodeError):
+            return ""
+
+    def _mark_unknown_keys(self) -> None:
+        if not hasattr(self, "unknown_keys_label"):
+            return
+        locations = self.unknown_key_locations()
+        selections = []
+        for _key, path, line in locations:
+            if path != self._path or line is None:
+                continue
+            block = self.editor.document().findBlockByNumber(line - 1)
+            selection = QTextEdit.ExtraSelection()
+            selection.format.setBackground(QColor(224, 180, 90, 60))
+            selection.format.setProperty(QTextFormat.FullWidthSelection, True)
+            selection.cursor = QTextCursor(block)
+            selections.append(selection)
+        self.editor.setExtraSelections(selections)
+        if not locations:
+            self.unknown_keys_label.setVisible(False)
+            return
+        parts = []
+        for index, (key, path, line) in enumerate(locations):
+            if line is None:
+                parts.append(f"<code>{key}</code> (not written by name in these sources)")
+            else:
+                parts.append(f'<a href="{index}"><code>{key}</code></a> ({path.name}:{line})')
+        self.unknown_keys_label.setText("Ignored by the engine: " + ", ".join(parts))
+        self.unknown_keys_label.setToolTip("The engine never reads these config keys (a misspelling or a "
+                                           "removed option). Lines are matched by key name.")
+        self.unknown_keys_label.setVisible(True)
+
+    def _jump_to_key(self, href: str) -> None:
+        locations = self.unknown_key_locations()
+        try:
+            _key, path, line = locations[int(href)]
+        except (ValueError, IndexError):
+            return
+        if path is None or line is None:
+            return
+        if path != self._path:
+            index = self.sources.findData(str(path))
+            if index < 0:
+                return
+            self.sources.setCurrentIndex(index)
+        block = self.editor.document().findBlockByNumber(line - 1)
+        self.editor.setTextCursor(QTextCursor(block))
+        self.editor.centerCursor()
+        self.editor.setFocus()
 
     def scenario_path(self) -> Optional[Path]:
         return self._scenario

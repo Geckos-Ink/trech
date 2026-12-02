@@ -41,6 +41,13 @@ Changed source names show `*`. Opening another scenario or closing offers Save, 
 Cancel for all changed root/include files. Cancel or a failed Save keeps the current source
 workspace and running jobs. These controls protect JS drafts; session recovery and persistence
 of unsaved Chemistry/typed-option edits remain roadmap work.
+When the engine reports config keys it never reads (usually a misspelling such as `nEvent` for
+`nEvents`), the editor highlights the line that writes each one and lists them under the text,
+for example *Ignored by the engine: `run.nEvent` (scenario.js:5)*. Click a key to open its file
+at that line. The engine reports a config path, not a line, so Studio finds the key by name as
+an object member, skipping comments and string values; with several matches it takes the one
+nearest after the parent name (`run`). A key built at run time (a computed name or a spread) is
+listed as *not written by name*, and no line is guessed.
 Processes also selects any recorded material stream and, for solution recipes, lists each
 planned stage's recorded execution (calls, committed/blocked/rejected, engine error code,
 inference accounting; unreported stages read "not reached"). [Authoring contract](../docs/studio/studio_authoring.md).

@@ -461,28 +461,7 @@ RunConfig runFromJson(const nlohmann::json& j, const RunConfig& defaults) {
     if (has(target, "volume") && cfg.precisionVolume.empty()) {
       throw std::runtime_error("run.precisionTarget.volume must name a scored volume");
     }
-    // The deposit tallies follow from `volume`; only another tally is kept by name.
-    if (cfg.precisionTally == "event_edep_mev") {
-      if (!cfg.precisionVolume.empty()) {
-        throw std::runtime_error("run.precisionTarget.tally 'event_edep_mev' is the total deposit; "
-                                 "remove volume or use 'volume_event_edep_mev'");
-      }
-      cfg.precisionTally.clear();
-    } else if (cfg.precisionTally == "volume_event_edep_mev") {
-      if (cfg.precisionVolume.empty()) {
-        throw std::runtime_error("run.precisionTarget.tally 'volume_event_edep_mev' needs volume");
-      }
-      cfg.precisionTally.clear();
-    } else if (cfg.precisionTally == "primaries_transmitted_fraction") {
-      if (!cfg.precisionVolume.empty()) {
-        throw std::runtime_error("run.precisionTarget.volume applies to a deposit tally, not "
-                                 "'primaries_transmitted_fraction'");
-      }
-    } else if (!cfg.precisionTally.empty()) {
-      throw std::runtime_error("run.precisionTarget.tally must be 'event_edep_mev', "
-                               "'volume_event_edep_mev' or 'primaries_transmitted_fraction' (got '" +
-                               cfg.precisionTally + "')");
-    }
+    cfg.precisionTally = normalizePrecisionTally(cfg.precisionTally, !cfg.precisionVolume.empty());
   }
   return cfg;
 }
@@ -1435,6 +1414,33 @@ LabConfig labFromJson(const nlohmann::json& j, const LabConfig& defaults) {
 }
 
 } // namespace
+
+std::string normalizePrecisionTally(const std::string& tally, bool hasVolume) {
+  // The deposit tallies follow from `volume`; only a fraction tally is kept by name.
+  if (tally.empty()) return tally;
+  if (tally == "event_edep_mev") {
+    if (hasVolume) {
+      throw std::runtime_error("run.precisionTarget.tally 'event_edep_mev' is the total deposit; "
+                               "remove volume or use 'volume_event_edep_mev'");
+    }
+    return {};
+  }
+  if (tally == "volume_event_edep_mev") {
+    if (!hasVolume) {
+      throw std::runtime_error("run.precisionTarget.tally 'volume_event_edep_mev' needs volume");
+    }
+    return {};
+  }
+  if (tally == "primaries_transmitted_fraction" || tally == "primaries_uncollided_fraction") {
+    if (hasVolume) {
+      throw std::runtime_error("run.precisionTarget.volume applies to a deposit tally, not '" + tally + "'");
+    }
+    return tally;
+  }
+  throw std::runtime_error("run.precisionTarget.tally must be 'event_edep_mev', 'volume_event_edep_mev', "
+                           "'primaries_transmitted_fraction' or 'primaries_uncollided_fraction' (got '" +
+                           tally + "')");
+}
 
 TrechConfig configFromJsonString(const std::string& json) {
   TrechConfig cfg;

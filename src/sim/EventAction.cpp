@@ -80,6 +80,7 @@ void TrechEventAction::BeginOfEventAction(const G4Event* event) {
       }
       eventPrimaryCount_ = primaryCount;
       transmittedAtEventStart_ = runAction->PrimariesTransmittedLocal();
+      uncollidedAtEventStart_ = runAction->PrimariesUncollidedLocal();
       for (int i = 0; i < primaryCount; ++i) {
         runAction->AddPrimaryEmitted();
       }
@@ -145,11 +146,14 @@ void TrechEventAction::EndOfEventAction(const G4Event* event) {
   if (event && options_.precisionTarget) {
     auto& target = *options_.precisionTarget;
     double tally = totalEdepMeV;
-    if (target.transmittedFraction()) {
+    if (target.fractionTally()) {
       auto* runAction = currentRunAction();
+      const long long counted =
+          !runAction ? 0
+          : target.uncollidedFraction() ? runAction->PrimariesUncollidedLocal() - uncollidedAtEventStart_
+                                        : runAction->PrimariesTransmittedLocal() - transmittedAtEventStart_;
       tally = runAction && eventPrimaryCount_ > 0
-                  ? static_cast<double>(runAction->PrimariesTransmittedLocal() - transmittedAtEventStart_) /
-                        static_cast<double>(eventPrimaryCount_)
+                  ? static_cast<double>(counted) / static_cast<double>(eventPrimaryCount_)
                   : std::numeric_limits<double>::quiet_NaN();
     } else if (!target.volume().empty()) {
       auto* runAction = currentRunAction();

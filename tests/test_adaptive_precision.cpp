@@ -137,6 +137,34 @@ int main() {
       bool refusedFlag = false;
       try { trech::applyRunOverrides(fraction, volumeFlag); } catch (const std::exception&) { refusedFlag = true; }
       require(refusedFlag, "--precision-volume on a transmitted-fraction tally is refused");
+      // The uncollided fraction (2026-12-02) is kept by name too, and --precision-tally overrides
+      // the config's tally through the same normaliser.
+      require(trech::configFromJsonString(
+                  R"({"run":{"precisionTarget":{"relativeStderr":0.1,"tally":"primaries_uncollided_fraction"}}})")
+                      .run.precisionTally == "primaries_uncollided_fraction",
+              "an uncollided-fraction tally parses");
+      trech::RunOptions tallyFlag;
+      tallyFlag.precisionTally = "primaries_uncollided_fraction";
+      auto flagged = trech::configFromJsonString(R"({"run":{"precisionTarget":{"relativeStderr":0.1}}})");
+      trech::applyRunOverrides(flagged, tallyFlag);
+      require(flagged.run.precisionTally == "primaries_uncollided_fraction", "--precision-tally sets the tally");
+      trech::RunOptions depositFlag;
+      depositFlag.precisionTally = "event_edep_mev";
+      trech::applyRunOverrides(flagged, depositFlag);
+      require(flagged.run.precisionTally.empty(), "--precision-tally event_edep_mev restores the default");
+      for (const char* bad : {"photons", "volume_event_edep_mev"}) {
+        trech::RunOptions badFlag;
+        badFlag.precisionTally = bad;
+        bool refusedBad = false;
+        try { trech::applyRunOverrides(flagged, badFlag); } catch (const std::exception&) { refusedBad = true; }
+        require(refusedBad, (std::string("--precision-tally ") + bad + " is refused").c_str());
+      }
+      bool refusedNoTarget = false;
+      try {
+        auto none2 = trech::configFromJsonString("{}");
+        trech::applyRunOverrides(none2, tallyFlag);
+      } catch (const std::exception&) { refusedNoTarget = true; }
+      require(refusedNoTarget, "--precision-tally without a target is refused");
     }
     auto original = nlohmann::json::parse(trech::configToJsonString(trech::TrechConfig{}));
     require(!original["run"].contains("timeBudgetSeconds"), "default config hash changed");

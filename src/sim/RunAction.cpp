@@ -1615,7 +1615,7 @@ void TrechRunAction::EndOfRunAction(const G4Run* run) {
         {"min_events", target.minEvents()},
         {"reached", target.reached()},
         {"events", target.events()},
-        {target.transmittedFraction() ? "mean" : "mean_mev", target.mean()},
+        {target.fractionTally() ? "mean" : "mean_mev", target.mean()},
         // null before two events or with a zero mean (never a fake 0).
         {"achieved_relative_stderr", std::isfinite(achieved) ? nlohmann::json(achieved) : nlohmann::json()}};
     if (!target.volume().empty()) scores["precision_target"]["volume"] = target.volume();
@@ -2213,6 +2213,10 @@ void TrechRunAction::AddPrimaryEmitted() {
 
 long long TrechRunAction::PrimariesTransmittedLocal() const {
   return primariesTransmittedCount_.GetValue();
+}
+
+long long TrechRunAction::PrimariesUncollidedLocal() const {
+  return primariesUncollidedCount_.GetValue();
 }
 
 void TrechRunAction::AddPrimaryTransmitted() {

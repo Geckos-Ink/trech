@@ -150,3 +150,55 @@ def test_completion_keeps_dormant_source_drafts_and_root_run_target(tmp_path):
         assert module.read_text() == "// module\nctx.cascade"
     finally:
         widget.close()
+
+
+_IGNORED_SOURCE = """// "positionMm": 1
+/* run: { nEvent: 2 } */
+const beam = { energyMeV: 1, "positionMm": [0, 0, 0] };
+globalThis.TRECH_CONFIG = {
+  run: { nEvent: 5 },
+  geometry: { volumes: [ { name: "a", "colour": "red" } ] },
+  detector: { positionMm: 3 },
+  note: "positionMm: x",
+};
+"""
+
+
+@pytest.mark.parametrize(("key", "line"), [
+    ("beam.positionMm", 3),               # quoted key; the commented one is skipped
+    ("run.nEvent", 5),                    # the one in a block comment is skipped
+    ("geometry.volumes[0].colour", 6),    # array indices are ignored
+    ("detector.positionMm", 7),           # nearest preceding parent wins
+    ("optics.missing", None),             # never written by name
+])
+def test_find_config_key_matches_object_members_only(key, line):
+    from trech_studio.ui.code_editor import find_config_key
+    assert find_config_key(_IGNORED_SOURCE, key) == line
+
+
+def test_editor_marks_and_jumps_to_ignored_config_keys(tmp_path):
+    scenario = tmp_path / "scenario.js"
+    scenario.write_text(_IGNORED_SOURCE, encoding="utf-8")
+    module = tmp_path / "module.js"
+    module.write_text("export const physics = {\n  emModel: 'livermore',\n};\n", encoding="utf-8")
+    editor = CodeEditor()
+    editor.load_file(scenario)
+    editor.set_sources((scenario, module))
+    editor.set_unknown_keys(["run.nEvent", "physics.emModel", "optics.missing"])
+    locations = editor.unknown_key_locations()
+    assert locations == [("run.nEvent", scenario.resolve(), 5), ("physics.emModel", module.resolve(), 2),
+                         ("optics.missing", None, None)]
+    assert len(editor.editor.extraSelections()) == 1      # only the visible source is highlighted
+    text = editor.unknown_keys_label.text()
+    assert "scenario.js:5" in text and "module.js:2" in text and "not written by name" in text
+    assert not editor.unknown_keys_label.isHidden()
+    editor._jump_to_key("1")                              # opens the module at its line
+    assert editor.current_path() == module.resolve()
+    assert editor.editor.textCursor().blockNumber() == 1
+    assert len(editor.editor.extraSelections()) == 1
+    # An edit that moves the line moves the mark; clearing the keys hides the list.
+    editor.editor.moveCursor(QTextCursor.Start)
+    editor.editor.insertPlainText("\n")
+    assert editor.unknown_key_locations()[1] == ("physics.emModel", module.resolve(), 3)
+    editor.set_unknown_keys([])
+    assert editor.unknown_keys_label.isHidden() and editor.editor.extraSelections() == []

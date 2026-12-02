@@ -41,5 +41,8 @@ Read the root principles and the parent handbook first; then open only the subca
   start); `Config.cpp` normalises the deposit tally names to empty and refuses unknown names and
   a volume with the fraction (`applyRunOverrides` also refuses `--precision-volume` with it);
   records name `tally` whenever it is not the total deposit (`PrecisionTarget::namesTally`), and
-  scores write `mean` instead of `mean_mev` for the fraction. Tests: `test_adaptive_precision.cpp`,
+  scores write `mean` instead of `mean_mev` for the fraction. `primaries_uncollided_fraction` and
+  `--precision-tally` (2026-12-02) follow the same path (`normalizePrecisionTally` in
+  `Config.cpp`, shared by the config parser and `applyRunOverrides`;
+  `TrechRunAction::PrimariesUncollidedLocal`). Tests: `test_adaptive_precision.cpp`,
   `tests/test_precision_target.py` (binomial check on 50 keV photons in water).

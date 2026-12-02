@@ -937,6 +937,7 @@ class StudioWindow(QMainWindow):
             self.console.log_stderr(f"config key ignored by the engine: {key}")
         self.adaptive_controls.set_config(inspection.config)
         self.code_editor.set_sources(inspection.sources)
+        self.code_editor.set_unknown_keys(inspection.unknown_keys)
         self.processes.set_description(inspection.studio, inspection.config.get("models", []))
         self.setWindowTitle(inspection.studio.get("title") or "TRECH Studio")
         # Reset script-owned visibility before applying the new description.

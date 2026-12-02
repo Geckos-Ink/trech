@@ -96,6 +96,8 @@ public:
   // This thread's primaries-transmitted count so far (the precision target differences it per
   // event; the target runs serially, so the local value is the run's).
   long long PrimariesTransmittedLocal() const;
+  // Likewise for primaries that reached the world boundary without interacting.
+  long long PrimariesUncollidedLocal() const;
   void AddPrimaryAbsorbed();
   // A primary that exits the world having undergone no discrete interaction
   // (the uncollided beam). This is the Monte-Carlo statistical counterpart of

@@ -26,7 +26,12 @@ Checks, on real serial Geant4 runs:
   reach the world boundary: it stops early, its mean equals the run's
   primaries_transmitted_fraction, its achieved error equals the binomial sqrt(p(1-p)/(n-1))/p of
   that run, scores carry `mean` (not `mean_mev`) and provenance names the tally; the same tally
-  with a volume (in the config or as --precision-volume) is refused (exit 1).
+  with a volume (in the config or as --precision-volume) is refused (exit 1);
+- `--precision-tally primaries_transmitted_fraction` gives the same run as the config block, and
+  `--precision-tally primaries_uncollided_fraction` (1 MeV photons, about half of which cross the
+  water world without interacting) stops on the mean equal to the run's
+  primaries_uncollided_fraction with the binomial achieved error; the flag without a target or
+  with an unknown name is refused (exit 1).
 
 Usage: test_precision_target.py <path to trech>
 """
@@ -175,7 +180,24 @@ def main() -> int:
         expect(fprov[0].get("precision_target") == {"relative_stderr": 0.05, "min_events": 30,
                                                     "tally": "primaries_transmitted_fraction"},
                "provenance names the transmitted-fraction tally")
+        _, _, fflag = run(trech, work, "fraction_flag", config(0.05, energy=0.05),
+                          "--precision-tally", "primaries_transmitted_fraction")
+        expect(fflag.get("n_events") == n and fflag.get("precision_target") == ft,
+               "--precision-tally gives the same run as the config block")
+        proc, _, u = run(trech, work, "uncollided", config(0.05), "--precision-tally", "primaries_uncollided_fraction")
+        ut = u.get("precision_target") or {}
+        un, up = u.get("n_events") or 0, u.get("primaries_uncollided_fraction")
+        ubin = (up * (1 - up) / (un - 1)) ** 0.5 / up if un > 1 and up else None
+        expect(proc.returncode == 0 and u.get("stop_reason") == "precision_target"
+               and ut.get("tally") == "primaries_uncollided_fraction" and 0 < up < 1
+               and abs(ut.get("mean", -1) - up) <= 1e-12 and ubin is not None
+               and abs(ut.get("achieved_relative_stderr", -1) - ubin) <= 1e-9 * ubin,
+               f"an uncollided-fraction target stops on the per-event uncollided fraction ({un} events, "
+               f"p={up}, achieved {ut.get('achieved_relative_stderr')} vs binomial {ubin})")
         for name, cfg, flags, message in [
+                ("tally_flag_no_target", config(None), ("--precision-tally", "primaries_uncollided_fraction"),
+                 "needs a precision target"),
+                ("tally_flag_unknown", config(0.05), ("--precision-tally", "photons"), "run.precisionTarget.tally must be"),
                 ("fraction_volume", config(0.05, volume="slab", slab=True, tally="primaries_transmitted_fraction"),
                  (), "applies to a deposit tally"),
                 ("fraction_volume_flag", config(0.05, slab=True, tally="primaries_transmitted_fraction"),

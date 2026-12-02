@@ -827,8 +827,11 @@ def build_run_summary(result: Any, registry: Any = None) -> RunSummary:
     target = scores.get("precision_target")
     if isinstance(target, dict):
         achieved = target.get("achieved_relative_stderr")
-        fraction = target.get("tally") == "primaries_transmitted_fraction"
-        quantity = ("per-event fraction of primaries reaching the world boundary" if fraction
+        tally = target.get("tally")
+        fraction = tally in ("primaries_transmitted_fraction", "primaries_uncollided_fraction")
+        uncollided = tally == "primaries_uncollided_fraction"
+        quantity = ("per-event fraction of primaries reaching the world boundary"
+                    + (" without interacting" if uncollided else "") if fraction
                     else "per-event deposited energy")
         out.sections.append(SummarySection(
             "Statistical precision target",
@@ -840,7 +843,8 @@ def build_run_summary(result: Any, registry: Any = None) -> RunSummary:
                   SummaryRow("reached", "yes" if target.get("reached") else "no"),
                   SummaryRow("tally", str(target.get("tally") or "event_edep_mev")
                              + (f" ({target.get('volume')})" if target.get("volume") else "")),
-                  (SummaryRow("mean transmitted fraction per event", _fmt(target.get("mean")))
+                  (SummaryRow(f"mean {'uncollided' if uncollided else 'transmitted'} fraction per event",
+                              _fmt(target.get("mean")))
                    if fraction else
                    SummaryRow("mean deposit per event (MeV)", _fmt(target.get("mean_mev"))))],
             note=(f"Engine stop on the Monte Carlo standard error of the mean {quantity} "

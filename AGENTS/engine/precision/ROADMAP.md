@@ -16,7 +16,7 @@ dated record below, and queue its residuals in the same change.
 
 - **P2** · R4 · Soft deadlines cannot interrupt a long event, hook or initialization; confidence/error-driven space/time refinement needs validated scenario error estimates first. ([detail](#adaptive-precision-inference-depth-and-resource-scheduling))
 - **P2** · R4 · Shared per-run inference budget: cascade caps are per call and batched `evolve`/`react`/`interact` calls are atomic. ([detail](#adaptive-precision-inference-depth-and-resource-scheduling))
-- **P3** · R4 · Precision-target residuals: the stop watches the total per-event deposit, one scored volume's (2026-12-01) or the per-event transmitted-primary fraction (2026-12-02, config only, no CLI flag); let a run name other tallies (a declared emit, the uncollided fraction) and grade several at once; a multi-threaded stop that stays reproducible (fixed event blocks merged in order); lab sessions and Studio's live lab. ([detail](#statistical-precision-target-2026-11-28))
+- **P3** · R4 · Precision-target residuals: the stop watches the total per-event deposit, one scored volume's (2026-12-01) or the per-event transmitted or uncollided primary fraction (2026-12-02, also `--precision-tally`); let a run name other tallies (a declared emit, a scored volume's own fraction) and grade several at once; a multi-threaded stop that stays reproducible (fixed event blocks merged in order); lab sessions and Studio's live lab. ([detail](#statistical-precision-target-2026-11-28))
 
 ## Statistical precision target (2026-11-28)
 
@@ -56,8 +56,9 @@ dated record below, and queue its residuals in the same change.
   its primaries. Measured: 50 keV photons in a 200 mm water world, 5 % target, stopped at 531 of
   4000 events with p = 0.431 and achieved 4.988 % = the binomial `sqrt(p(1-p)/(n-1))/p` of the
   run (to 1e-9). Inconsistent tally/volume combinations and unknown names are refused; spelled-out
-  deposit tallies keep the default's config bytes. CTest `trech_precision_target` 21/21,
-  `trech_adaptive_precision`.
+  deposit tallies keep the default's config bytes. Same day: `primaries_uncollided_fraction`
+  (1 MeV photons, p = 0.463, 467 events, binomial match) and `--precision-tally`, which matches
+  the config block. CTest `trech_precision_target` 25/25, `trech_adaptive_precision`.
 
 ## Adaptive precision, inference depth and resource scheduling
 

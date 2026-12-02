@@ -226,6 +226,12 @@ def test_precision_target_output_is_summarised(tmp_path):
     rows = {r.label: r.value for r in section.rows}
     assert rows["tally"] == "primaries_transmitted_fraction" and rows["mean transmitted fraction per event"] == "0.431"
     assert "mean deposit per event (MeV)" not in rows and "reaching the world boundary" in section.note
+    uncollided = dict(fraction, tally="primaries_uncollided_fraction", mean=0.46)
+    (tmp_path / "trech_scores.jsonl").write_text(json.dumps(dict(scores, precision_target=uncollided)))
+    section = next(s for s in build_run_summary(load_run_result(tmp_path)).sections
+                   if s.title == "Statistical precision target")
+    rows = {r.label: r.value for r in section.rows}
+    assert rows["mean uncollided fraction per event"] == "0.46" and "without interacting" in section.note
 
 
 def test_gpu_time_bounds_the_scheduled_frame_cost():

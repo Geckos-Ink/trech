@@ -71,6 +71,8 @@ std::string runUsage() {
       << "                    error <= r (0 < r < 1; run mode; serial; nEvents stays the limit)\n"
       << "  --precision-volume <name> Watch that scoreEdep volume's per-event deposit instead of\n"
       << "                    the total (with a precision target; run mode)\n"
+      << "  --precision-tally <name> Watch another per-event tally: primaries_transmitted_fraction\n"
+      << "                    or primaries_uncollided_fraction (with a precision target; run mode)\n"
       << "  --param <n>=<json> Override a typed TRECH_VALUE (run/inspect/lab scenario; repeatable)\n"
       << "  --viz             Capture trajectories + scene manifest for 3D replay (run only)\n"
       << "  --viz-all         As --viz, also recording non-optical particles (run only)\n"
@@ -349,6 +351,20 @@ RunOptions parseRunOptions(int argc, char** argv) {
       options.scriptParameterOverrides.push_back(value);
       continue;
     }
+    if (arg == "--precision-tally") {
+      if (options.command != CliCommand::Run) {
+        options.valid = false;
+        options.error = "--precision-tally is only supported in run mode.";
+        return options;
+      }
+      if (i + 1 >= argc || std::string(argv[i + 1]).empty()) {
+        options.valid = false;
+        options.error = "Missing value for --precision-tally.";
+        return options;
+      }
+      options.precisionTally = argv[++i];
+      continue;
+    }
     if (arg == "--precision-volume") {
       if (options.command != CliCommand::Run) {
         options.valid = false;
@@ -536,6 +552,13 @@ void applyRunOverrides(TrechConfig& cfg, const RunOptions& options) {
   }
   if (!options.precisionVolume.empty()) {
     cfg.run.precisionVolume = options.precisionVolume;
+  }
+  if (!options.precisionTally.empty()) {
+    cfg.run.precisionTally = normalizePrecisionTally(options.precisionTally, !cfg.run.precisionVolume.empty());
+    if (cfg.run.precisionRelativeStderr <= 0.0) {
+      throw std::runtime_error("--precision-tally needs a precision target "
+                               "(run.precisionTarget.relativeStderr or --precision-target).");
+    }
   }
   if (!cfg.run.precisionVolume.empty() && !cfg.run.precisionTally.empty()) {
     throw std::runtime_error("run.precisionTarget.volume (or --precision-volume) applies to a deposit "

@@ -83,7 +83,7 @@ struct RunConfig {
   std::string precisionVolume;
   // Optional other tally (`precisionTarget.tally`): "primaries_transmitted_fraction" watches the
   // per-event fraction of primaries that reach the world boundary (a Bernoulli mean per primary,
-  // averaged per event). Empty = a deposit tally (the default; not serialized). The deposit
+  // averaged per event); "primaries_uncollided_fraction" those that reach it without interacting. Empty = a deposit tally (the default; not serialized). The deposit
   // names "event_edep_mev" and "volume_event_edep_mev" are accepted and normalised to empty.
   std::string precisionTally;
   // Worker-thread count. 0 keeps Geant4's default (multithreaded with the
@@ -531,6 +531,11 @@ struct TrechConfig {
 };
 
 TrechConfig configFromJsonString(const std::string& json);
+// `run.precisionTarget.tally` as stored: the deposit names ("event_edep_mev", and
+// "volume_event_edep_mev" with a volume) become empty, the fraction tallies
+// ("primaries_transmitted_fraction", "primaries_uncollided_fraction") are kept; an unknown name
+// or a tally inconsistent with `hasVolume` throws std::runtime_error.
+std::string normalizePrecisionTally(const std::string& tally, bool hasVolume);
 // --strict-config: throws std::invalid_argument naming every unknown key
 // ("config has 2 key(s) the engine never reads: beam.positionMm, run.nEvent")
 // when cfg.unknownKeys is non-empty; does nothing otherwise.

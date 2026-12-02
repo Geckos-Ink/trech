@@ -141,7 +141,11 @@ mean is the run's `primaries_transmitted_fraction`, and for one primary per even
 error is the binomial `sqrt(p(1-p)/(n-1))/p`. Measured: 50 keV photons in a 200 mm water world
 (about 43 % leave it) reached 5 % after 531 events. A low transmission needs many more events,
 since the relative error grows as `p` shrinks; a beam that is never transmitted (mean 0) never
-reaches the target. The tally is config-only (no command-line flag). It cannot be combined with
+reaches the target. `--precision-tally primaries_transmitted_fraction` sets it from the command
+line. `primaries_uncollided_fraction` instead watches the primaries that reach the boundary
+without interacting, the narrow-beam attenuation quantity (measured: 1 MeV photons in the same
+world, about 46 % uncollided, reached 5 % after 467 events). `--precision-tally event_edep_mev`
+returns a run to the total deposit. Either fraction cannot be combined with
 `volume` or `--precision-volume`, which choose a deposit tally, and an unknown tally name is
 refused before Geant4 starts. Scores and provenance name the tally, and scores report the mean
 as `mean` (a fraction) instead of `mean_mev`. The deposit tallies may be spelled out

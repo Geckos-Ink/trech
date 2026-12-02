@@ -21,7 +21,8 @@ class PrecisionTarget {
  public:
   // `volume` names the scored volume whose per-event deposit is the tally; empty = the event's
   // total deposit. `tally` = "primaries_transmitted_fraction" watches the per-event fraction of
-  // primaries that reach the world boundary instead (then `volume` is empty).
+  // primaries that reach the world boundary instead, "primaries_uncollided_fraction" those that
+  // reach it without interacting (then `volume` is empty).
   PrecisionTarget(double relativeStderr, int minEvents, std::string volume = {},
                   std::string tally = {})
       : target_(relativeStderr), minEvents_(minEvents), volume_(std::move(volume)),
@@ -44,7 +45,8 @@ class PrecisionTarget {
     return volume_.empty() ? "event_edep_mev" : "volume_event_edep_mev";
   }
   // True when the tally is a per-event fraction rather than a deposit in MeV.
-  bool transmittedFraction() const { return named_ == "primaries_transmitted_fraction"; }
+  bool fractionTally() const { return !named_.empty(); }
+  bool uncollidedFraction() const { return named_ == "primaries_uncollided_fraction"; }
   // True when the tally is not the total deposit (records then name it).
   bool namesTally() const { return !volume_.empty() || !named_.empty(); }
 

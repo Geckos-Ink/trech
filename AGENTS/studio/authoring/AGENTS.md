@@ -17,7 +17,12 @@ its generator/audit functions, and `environment`/`medium` share the `detector` m
 (`studio/tests/test_code_completion.py`).
 
 **JS process authoring:** `studio/trech_studio/ui/code_editor.py` switches between engine-inventoried included
-sources, retains drafts and keeps Run bound to the root scenario. Save rejects external edits
+sources, retains drafts and keeps Run bound to the root scenario. Ignored config keys
+(2026-12-02): the main window passes `inspection.unknown_keys` to `CodeEditor.set_unknown_keys`;
+`find_config_key` (lexical: last path name as an object key outside comments, nearest preceding
+parent name wins, indices dropped) locates each in the visible source then the other sources;
+the visible line gets an `ExtraSelection`, and `unknown_keys_label` links each key to its
+file:line (`_jump_to_key`) or says it is not written by name. Tests: `test_code_completion.py`. Save rejects external edits
 and re-inspects typed declarations plus `TRECH_STUDIO` without restarting; already-running
 workers are unchanged. `CodeEditor.dirty_paths()` includes visible and dormant root/include drafts;
 source names show `*`. Scenario replacement and close offer Save/Discard/Cancel with Cancel as

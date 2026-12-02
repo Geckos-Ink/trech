@@ -22,9 +22,18 @@ dated record below, and queue its residuals in the same change.
 - **P3** · R6 · Model browser residuals: show the `trech arch` job's search report (per-candidate rows) beside its outcome decision, list bare `.pt` modules with neither twin nor sidecar (positional-only), and open a file in Studio's own editor rather than the system default. ([detail](#model-browser-formats-and-actions-2026-12-02))
 - **P2** · R6 · Models dock: per-candidate search report, two-checkpoint metric diff, runs that used a checkpoint, summary rebuild on store change, `models: [...]` cursor check for inserted snippets. ([detail](#models-dock-2026-11-10))
 - **P2** · R6 · Spectra: re-inspect target choices after **Use trained run** and compare two runs' leaderboards side by side. ([detail](#spectrum-prediction-extension-2026-11-07))
-- **P3** · R6 · Code editor: mark the source line behind an unknown config key (engine reports config paths only). ([detail](#event-multiplicity-in-run-summary-2026-11-10))
+- **P3** · R6 · Code editor ignored-key residuals: the line is matched by key name, so a key built at run time (computed name, spread, `Object.assign`) is listed without a line, and two equally near same-named keys under one parent take the first; an engine-reported source position would make it exact. ([detail](#ignored-config-keys-in-the-code-editor-2026-12-02))
 - **P3** · R4 · Measured VRAM (GPU pass timestamps landed 2026-11-30); out-of-core playback frames for runs below the 64 MB streaming threshold and for probability/trajectory playbacks (streamed fluid and material frames landed 2026-11-30), background prefetch of the next frames, and worker-thread surface extraction; convergence control beyond the event-deposit precision target (other tallies and model-error targets, which need engine error estimates for them). ([detail](#adaptive-precision-and-resources))
 - **gated** · R6 · Native screenshots of the Models and Spectra docks (media gates). ([detail](#models-dock-2026-11-10))
+
+<a name="ignored-config-keys-in-the-code-editor-2026-12-02"></a>
+
+## Ignored config keys in the code editor (2026-12-02)
+
+- [x] The engine's `config_unknown_keys` reach `CodeEditor.set_unknown_keys`; `find_config_key`
+  locates each by name (comments and string values skipped, nearest preceding parent wins), the
+  visible line is highlighted and a list under the editor links each key to its file and line.
+  Tests: `studio/tests/test_code_completion.py`.
 
 ## Test isolation fixed (2026-11-26)
 
