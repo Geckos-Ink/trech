@@ -157,7 +157,7 @@ the six previews and the media script; the validators already loop over presets.
 | --- | --- | --- | --- | --- | --- |
 | 1 | [`glass_from_sand`](../../examples/scenarios/glass_from_sand/glass_from_sand.js) | B | 4 suite cases; cascade-ladder and parity tests | Domain routing, learn–freeze–deploy at held-out temperatures, set conduction, and the field-evolution validation companion (teacher-graded, labelled `reference_kind: "teacher"` since 2026-12-03). The richest engine exercise in the corpus. | Core |
 | 2 | [`testscenario_h2o_electrolysis_combustion`](../../examples/scenarios/testscenario_h2o_electrolysis_combustion/testscenario_h2o_electrolysis_combustion.js) | B | 2 suite cases | The only teacher-graded `ctx.react` user: discrete inventories with atom-count protection. | Core |
-| 3 | [`water_salt_recipe`](../../examples/scenarios/water_salt_recipe/water_salt_recipe.js) | G | No case | The only bundle that drives the [solution-process library](solution_processes.md) (bucket slot 12). | Keep, and give it a case |
+| 3 | [`water_salt_recipe`](../../examples/scenarios/water_salt_recipe/water_salt_recipe.js) | G | No case | The only bundle that drives the [solution-process library](solution_processes.md) (bucket slot 12), whose operators audit their declared unit labels at compile since 2026-12-03. | Keep, and give it a case |
 
 ## 6. Authored-law chemistry demos
 

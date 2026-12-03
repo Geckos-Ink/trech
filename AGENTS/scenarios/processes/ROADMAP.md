@@ -16,12 +16,25 @@ dated record below, and queue its residuals in the same change.
 
 - **P2** · R3 · The glass furnace's charge temperature is declared to `ctx.evolveField` for validation by `glass_from_sand.validation.js` (2026-11-19; moved out of the physics script 2026-11-20). Its arbitration items (heating-phase selection, declared exchange coupling, the cascade conduction coefficient that the lattice verdict contradicts) are tracked in the [lattice roadmap](../../engine/lattice/ROADMAP.md#priority-queue). ([detail](../../engine/lattice/AGENTS.md#recorded-arbitration-on-the-glass-furnace-default-150-ticks-2026-11-19))
 - **P2** · R3 · Extend the refined furnace operator study to other grid/time profiles and migrate historical recheck recipes to the call-boundary harvest before promoting the refreshed checkpoints. ([detail](#deep-reusable-js-process-libraries))
-- **P2** · R3 · No scenario has adopted `dimensional_check`/`model_units`; spatial pair outputs and non-`d_/set_/hazard_` outputs are only parsed, and no value is ever converted. ([detail](#deep-reusable-js-process-libraries))
+- **P2** · R3 · No scenario declares `model_units`, so no recipe checks a loaded model's IO units: the solution library (the only process library a scenario drives) has run `dimensional_check` on its declared labels since 2026-12-03, but with no expected model IO declared its audit has no `d_/set_/hazard_` rule to apply. Declare `model_units` once a validated solution response model and its IO exist; spatial pair outputs and non-`d_/set_/hazard_` outputs are only parsed, and no value is ever converted. ([detail](#2026-12-03-the-solution-library-audits-its-units))
 - **P2** · R3 · Contract extensions: persistent-link/pair-state bindings, process pins for separate loaders, artifact signatures. ([detail](#deep-reusable-js-process-libraries))
 - **P2** · R3 · Spatial process completion: empty populations for per-kind/spatial bindings and per-domain evidence that "no neighbour" means "no change". ([detail](#deep-reusable-js-process-libraries))
 - **P2** · R2 · Train composition/concentration-conditioned dissolution, thermal and phase-change operators from particle-derived context with labelled independent anchors. ([detail](#deep-reusable-js-process-libraries))
 - **P3** · R3 · Coupled thermal/latent energy, mass transport and 3D solution state; the `energy_balance` contract (2026-11-28) refuses steps whose sensible and latent energy do not balance, but nothing transports energy or mass, no recipe or furnace binding declares it, and `react` bindings (reaction enthalpy per channel) are excluded; supersaturation, nucleation and reversible faceted growth; generalize the domain libraries across families. ([detail](#2026-11-28-coupled-energy-accounting))
 - **gated** · R5 · Calibrated microscope-scale interface data (no calibrated 3D sequence is bundled; external data needed). ([detail](#deep-reusable-js-process-libraries))
+
+## 2026-12-03 the solution library audits its units
+
+- [x] `TRECH_SOLUTION_PROCESSES` binds its four operators (mix, heat, evaporate, crystallize)
+  with `dimensional_check: true`, so every declared label parses at compile: inventories in
+  `parcel` (counted, dimensionless), `temperature_k` and `bath_temperature_k` in `K`,
+  `parcel_amount_mol` in `mol/parcel` (an amount). A label that does not parse now fails the
+  recipe when it is compiled rather than when a model is matched. The plan carries the reports as
+  `operator_dimensions` (`trech_process_dimensions_v1`), and each operator contract records
+  `dimensional_check: true`, so `water_salt_recipe`'s config (and hash) changes; its run and
+  emits are otherwise unchanged (still blocked: no solution response model is bundled).
+  `trech_process_references` checks the four reports and the declared dimensions.
+- Not covered: `model_units` (queued above), so the audit applies no output rule yet.
 
 ## 2026-11-28 coupled energy accounting
 
@@ -114,7 +127,8 @@ dated record below, and queue its residuals in the same change.
   (equivalent spellings match by dimension and scale since 2026-11-17, `trech_process_operators`
   covers `K s^-1`/`K/s` acceptance and `K/ms` / `K` refusals with named reasons); no
   value is converted automatically, affine temperatures are rejected, spatial pair outputs and
-  non-`d_/set_/hazard_` outputs are only parsed, and no scenario has adopted the flag yet.
+  non-`d_/set_/hazard_` outputs are only parsed, and only the solution library has adopted the
+  flag (2026-12-03), without `model_units`.
 - [ ] Contract extensions: persistent-link/pair-state bindings,
   process pins for separate loaders, artifact signatures and general measured
   response/error requirements remain open. The catalog describes artifacts; it does not certify

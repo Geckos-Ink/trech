@@ -175,7 +175,8 @@ methods are:
 
 - `lattice_convective`: lattice Boltzmann D3Q19 + D3Q7 with Boussinesq buoyancy. When walls are
   declared, its D3Q7 scalar and its twin's hold them by the same anti-bounce-back links as
-  `lattice_dirichlet`, so a heated floor under a cooled roof can drive convection; without walls
+  `lattice_dirichlet`, with the timestep bounded so the scalar relaxes at τ⁻ ≤ 1 and the walls
+  sit where `lattice_dirichlet` puts them, so a heated floor under a cooled roof can drive convection; without walls
   every face is zero-flux. Its summary then records `lattice.dirichlet_walls` and
   `twin.lattice.dirichlet_walls`;
 - `lattice_conductive`: D3Q7 without flow, every wall zero-flux;

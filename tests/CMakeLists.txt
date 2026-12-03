@@ -79,7 +79,10 @@ add_test(NAME trech_lattice_continuum COMMAND test_lattice_continuum)
 
 add_executable(test_field_evolution test_field_evolution.cpp)
 target_link_libraries(test_field_evolution PRIVATE trech_ml)
-add_test(NAME trech_field_evolution COMMAND test_field_evolution)
+# Split so the slow groups run in parallel: core cases 1-4, held walls (6), cross-run state (5).
+add_test(NAME trech_field_evolution COMMAND test_field_evolution core)
+add_test(NAME trech_field_evolution_walls COMMAND test_field_evolution walls)
+add_test(NAME trech_field_evolution_cross_run COMMAND test_field_evolution cross_run)
 
 add_executable(test_formal_laws test_formal_laws.cpp)
 target_link_libraries(test_formal_laws PRIVATE trech_js)

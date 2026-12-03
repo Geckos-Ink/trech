@@ -34,7 +34,13 @@ there are no implicit physical concentrations, heat capacities or rates.
 
 `trech_process_operators.js` supplies the common element and spatial-neighbour binding boundary for domain libraries. The
 solution library uses it for all four operations, recording `operator_contracts` in its recipe
-plan and thus config/hash/provenance. The bindings accept ordinary per-element JS arrays and
+plan and thus config/hash/provenance. Since 2026-12-03 it binds each one with
+`dimensional_check: true` ([below](#checking-model-unit-labels)), so a unit label that does not parse
+fails `compile()` instead of surfacing when a model is matched, and the plan also records each
+operator's audit as `operator_dimensions`. For example, the heat operator's report declares
+`temperature_k` as `K`, each inventory in `parcel` as `1` (a count) and `parcel_amount_mol`
+(`mol/parcel`) as `mol`. The library declares no `model_units` yet: no validated solution
+response model is bundled, so there is no model IO to check. The bindings accept ordinary per-element JS arrays and
 a scalar material kind or a declared per-element kind field; both continuous and integer
 operations can cover several elements.
 

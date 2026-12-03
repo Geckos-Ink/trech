@@ -23,8 +23,8 @@ statistics favour it.
 1. **Engine-owned methods in a registry.** Field methods implement `FieldMethod` in
    [`FieldMethods.hpp`](../../../include/trech/ml/FieldMethods.hpp) and are registered in
    `fieldMethodRegistry()`. Built-ins:
-   - `lattice_convective` (declared `boundary.walls` held in its scalar and its twin's,
-     2026-12-03; Rayleigh–Bénard onset checked in `trech_lattice_continuum` case 12),
+   - `lattice_convective` (declared `boundary.walls` held in its scalar and its twin's, with the
+     scalar bounded at τ⁻ ≤ 1 so the walls sit on the half-way plane, 2026-12-03; Rayleigh–Bénard onset checked in `trech_lattice_continuum` case 12),
      `lattice_conductive` and `lattice_dirichlet` (conduction with the
      declared `boundary.walls` held by anti-bounce-back links; excluded when none is declared,
      2026-11-28; the walls are its only exchange, `Trech.Methods.Wall`, 2026-11-30; the flow
@@ -224,7 +224,7 @@ prior, the same choice as before any evidence. Within the run that learns them, 
 extrapolating the system's own evidence, so non-restored arbitration is unchanged and the pinned
 lamp and furnace records stand. The summary reports `unseen_context_share` when it happened.
 
-Recorded in `trech_field_evolution` case 5 (8-cell slab, 61 frames, first/last window arbitrated
+Recorded in `trech_field_evolution` case 5 (CTest `trech_field_evolution_cross_run` since 2026-12-03) (8-cell slab, 61 frames, first/last window arbitrated
 RMSE):
 
 | Run | First window | Last window |

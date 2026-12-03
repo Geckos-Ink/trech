@@ -25,6 +25,12 @@ function check(ok, message) { if (!ok) throw new Error(message); }
 const recipe = TRECH_SOLUTION_PROCESSES.solution({water:{parcels:2},salt:{formula:'NaCl',parcels:2},
   parcelAmountMol:1e-6,temperatureK:293}).mix().heat({bathTemperatureK:373})
   .evaporate({remainingFraction:0}).crystallize({solidFraction:1}).compile();
+const dims = recipe.plan.operator_dimensions;
+check(dims.length === 4 && dims.every(d => d.schema === 'trech_process_dimensions_v1'),
+  'Recipe operators were not dimensionally audited');
+const heatDims = dims[recipe.plan.steps.findIndex(s => s.id === 'heat')].declared;
+check(heatDims.temperature_k === 'K' && heatDims.water_liquid === '1' && heatDims.parcel_amount_mol === 'mol' &&
+  heatDims.bath_temperature_k === 'K', 'Recipe unit labels audited to the wrong dimensions: ' + JSON.stringify(heatDims));
 recipe.plan.steps[0].role = 'tampered'; // returned metadata cannot change the executable plan
 const machine = recipe.create();
 let operatorCalls = 0;

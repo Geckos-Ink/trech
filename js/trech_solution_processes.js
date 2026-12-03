@@ -69,6 +69,10 @@ TRECH_INCLUDE("trech_process_operators.js");
         const operators = steps.map((s, index) => TRECH_PROCESS_OPERATORS.bind({
           id: s.id, operation: s.id === "heat" ? "evolve" : "react",
           operator_role: s.role, element_kind: "aqueous_nacl",
+          // Bind-time audit of the declared unit labels (parcels are counted, dimensionless;
+          // mol/parcel is an amount): a label that does not parse fails the recipe here, not
+          // at run time. It checks declarations only, never a model's training units.
+          dimensional_check: true,
           ...(s.id === "heat" ? {fields: thermal, aux: inventories} :
             {species: inventories, aux: thermal, channels: [{name: s.channel, delta: s.delta}], conservation}),
           context: [{name: "parcel_amount_mol", unit: "mol/parcel", min: 0},
@@ -79,6 +83,7 @@ TRECH_INCLUDE("trech_process_operators.js");
           initial: clone(initial), parcel_amount_mol: parcelMol, species: species.slice(),
           conservation: clone(conservation), steps: clone(steps),
           operator_contracts: operators.map(op => op.contract),
+          operator_dimensions: operators.map(op => op.dimensions),
           spatial_state_available: false,
           thermal_scope: "Sequential thermal preparation; coupled latent heat/energy transport unavailable",
           scope: "Engine operator orchestration; no fallback laws, particle paths or microscopy morphology"};

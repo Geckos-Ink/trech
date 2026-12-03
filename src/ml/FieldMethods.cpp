@@ -127,6 +127,11 @@ void buildLattice(const FieldSystem& sys, LatticeRun& m, double dxMm, bool flow,
     // (prandtl_kept). The 3 and 1/3 are D3Q19's 1/cs2 and cs2 (Trech.Methods.VelocitySets.d3q19).
     double dt = 0.5 * m.dxM * m.dxM / nu;  // tau <= 2
     if (m.freeFall > 0) dt = std::min(dt, opt.machTarget * std::sqrt(1.0 / 3.0) * m.dxM / m.freeFall);
+    // Held walls: keep the D3Q7 scalar at tau- <= 1 (kappa dt/dx^2 <= 1/8; 1/4 is D3Q7's cs2).
+    // The default scalar magic then gives Lambda = (tau- - 1/2)/2 <= 1/4, which keeps the
+    // anti-bounce-back wall on the half-way plane, as in lattice_dirichlet; at the viscous bound
+    // alone (tau- = 2.5 for Pr = 1) Lambda = 1 moves it. A smaller dt keeps every bound above.
+    if (dirichlet) dt = std::min(dt, 0.125 * m.dxM * m.dxM / kappa);
     s.tau = 0.5 + 3.0 * nu * dt / (m.dxM * m.dxM);
     if (!(s.tau - 0.5 > 1e-6)) { m.reason = "lattice cannot represent this viscosity at this cell"; return; }
     s.diffusivity = kappa * dt / (m.dxM * m.dxM);

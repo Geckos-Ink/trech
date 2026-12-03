@@ -266,15 +266,15 @@ void dirichletWalls() {
 
   // The convective lattice holds the declared walls too, in its main lattice and its twin. With
   // no body force it reduces to conduction and follows the held-wall solution; without walls it
-  // stays zero-flux and cannot. It is less exact than lattice_dirichlet here (0.0073 vs 0.0012):
-  // its viscous timestep puts the scalar at tau- = 2.5, where the default TRT magic (Lambda = 1)
-  // moves the anti-bounce-back wall off the half-way plane; lattice_dirichlet runs at Lambda = 1/4.
+  // stays zero-flux and cannot. Held walls bound its scalar at tau- <= 1 (Lambda <= 1/4), so it
+  // places the walls as lattice_dirichlet does; at its viscous timestep alone (tau- = 2.5,
+  // Lambda = 1) the RMSE was 0.0073 against 0.0012.
   const auto flowWalled = runWalls(true, true), flowOpen = runWalls(false, true);
   const double convective = rmse(flowWalled, "lattice_convective"), unwalled = rmse(flowOpen, "lattice_convective");
   std::printf("held walls, flow lattice: lattice_convective rmse %.5f (walls) %.5f (none), lattice_dirichlet %.5f\n",
               convective, unwalled, rmse(flowWalled, "lattice_dirichlet"));
-  check(convective < 0.35 * unwalled, "held walls: the convective lattice did not hold the declared walls");
-  check(convective < 10.0 * rmse(flowWalled, "lattice_dirichlet"), "held walls: the convective lattice drifted from the Dirichlet lattice");
+  check(convective < 0.25 * unwalled, "held walls: the convective lattice did not hold the declared walls");
+  check(convective < 2.0 * rmse(flowWalled, "lattice_dirichlet"), "held walls: the convective lattice drifted from the Dirichlet lattice");
   const auto& lc = flowWalled.at("methods").at("lattice_convective");
   check(lc.at("lattice").at("dirichlet_walls").at("z-") == 1.0 && lc.at("twin").at("lattice").at("dirichlet_walls").at("z-") == 1.0,
         "held walls: the convective lattice or its twin does not record the declared walls");
@@ -282,10 +282,75 @@ void dirichletWalls() {
         "open region: the convective lattice recorded walls nobody declared");
 }
 
-int main() {
+// 5. Across runs (its own CTest entry, trech_field_evolution_cross_run: five 61-frame runs).
+void crossRun() {
+  // 5. Across runs: learn on one exchange regime and export. Deployed frozen on the SAME
+  // regime, the carried choice beats learning from scratch. Deployed frozen on a held-out
+  // regime (another target and rate), it is the held-out test of the choice.
+  {
+    nlohmann::json trained, afterSame, atSame, afterHeld, atHeld, continued;
+    const auto learning = runRegime(0.2, 10.0, nullptr, false, &trained);
+    const auto same = runRegime(0.2, 10.0, &trained, true, &afterSame, &atSame);
+    const auto fresh = runRegime(0.5, 4.0, nullptr, false, nullptr);
+    const auto held = runRegime(0.5, 4.0, &trained, true, &afterHeld, &atHeld);
+    const auto more = runRegime(0.5, 4.0, &trained, false, &continued);
+    auto window = [](const nlohmann::json& s, int w) { return s.at("phases").at(w).at("arbitrated_rmse").get<double>(); };
+    std::printf("across runs, first/last window arbitrated rmse: learning %.4f/%.4f; same regime frozen %.4f/%.4f; "
+                "held-out regime untrained %.4f/%.4f, frozen %.4f/%.4f (oracle %.4f), continued %.4f/%.4f\n",
+                window(learning, 0), window(learning, 2), window(same, 0), window(same, 2), window(fresh, 0),
+                window(fresh, 2), window(held, 0), window(held, 2),
+                held.at("phases").at(0).at("oracle_rmse").get<double>(), window(more, 0), window(more, 2));
+    std::printf("unseen-context share: same regime frozen %.4f, held-out frozen %.4f, continued %.4f\n",
+                same.value("unseen_context_share", 0.0), held.value("unseen_context_share", 0.0),
+                more.value("unseen_context_share", 0.0));
+    print("same regime, restored frozen", same);
+    print("held-out regime, restored frozen", held);
+    check(same.at("restored") == "frozen" && same.value("frozen", false),
+          "a frozen restore was not reported in the summary");
+    check(window(same, 0) < window(learning, 0) &&
+              same.at("arbitrated_rmse").get<double>() < learning.at("arbitrated_rmse").get<double>(),
+          "a restored frozen arbiter did not beat learning from scratch on its own regime");
+    // Held out: where the restored error laws are all remote (the opening step of a stronger
+    // exchange), the median prior is used, so the frozen arbiter stays near the oracle.
+    const double heldOracle = held.at("phases").at(0).at("oracle_rmse").get<double>();
+    check(window(held, 0) < 1.15 * heldOracle && held.value("unseen_context_share", 0.0) > 0.0,
+          "a restored frozen arbiter did not fall back to the prior in contexts its evidence never covered");
+    check(held.at("arbitrated_rmse").get<double>() < 0.5 * held.at("methods").at("persistence").at("rmse").get<double>(),
+          "a restored frozen arbiter did not beat persistence on a held-out regime");
+    check(afterSame.at("arbiter") == atSame.at("arbiter") && afterSame.at("method_states") == atSame.at("method_states") &&
+              afterHeld.at("arbiter") == atHeld.at("arbiter") && afterHeld.at("method_states") == atHeld.at("method_states"),
+          "a frozen field arbiter or learned method changed while deployed");
+    check(atSame.at("arbiter").at("policy_score") == trained.at("arbiter").at("policy_score") &&
+              atSame.at("arbiter").at("ew_log") == trained.at("arbiter").at("ew_log"),
+          "the restored state was not applied at build");
+    check(more.at("restored") == "continued" && !more.contains("frozen") && continued.at("arbiter") != trained.at("arbiter"),
+          "a continued restore did not keep learning");
+
+    // A state that does not fit the declared system fails the first step and builds nothing.
+    nlohmann::json wrong = trained;
+    wrong["cells"] = 9;
+    bool threw = false;
+    try { runRegime(0.5, 4.0, &wrong, true, nullptr); } catch (const std::invalid_argument&) { threw = true; }
+    check(threw, "a field state for another system was accepted");
+    bool badFormat = false;
+    try { runRegime(0.5, 4.0, &trained.at("arbiter"), true, nullptr); } catch (const std::invalid_argument&) { badFormat = true; }
+    check(badFormat, "a field state of another format was accepted");
+  }
+}
+
+// Cases run in separate CTest entries so the slow ones run in parallel:
+//   (no argument) every case; "core" cases 1-4; "walls" case 6; "cross_run" case 5.
+int main(int argc, char** argv) {
+  const std::string only = argc > 1 ? argv[1] : "";
+  if (!only.empty() && only != "core" && only != "walls" && only != "cross_run") {
+    std::fprintf(stderr, "unknown case group '%s' (core, walls, cross_run)\n", only.c_str());
+    return 2;
+  }
   try {
+    if (only.empty() || only == "walls") dirichletWalls();
+    if (only.empty() || only == "cross_run") crossRun();
+    if (!only.empty() && only != "core") return failures ? 1 : 0;
     arbiterDomains();
-    dirichletWalls();
 
     // 2. Evidence decides among the built-in methods. Whole-run figures include the first
     //    informative call, which no method can be chosen for by evidence; the later windows
@@ -343,59 +408,6 @@ int main() {
     check(still.at("phases").at(2).at("arbitrated_rmse").get<double>() <
               0.5 * still.at("phases").at(2).at("methods").at("persistence").at("rmse").get<double>(),
           "arbitration without the convective lattice did not beat persistence");
-
-    // 5. Across runs: learn on one exchange regime and export. Deployed frozen on the SAME
-    // regime, the carried choice beats learning from scratch. Deployed frozen on a held-out
-    // regime (another target and rate), it is the held-out test of the choice.
-    {
-      nlohmann::json trained, afterSame, atSame, afterHeld, atHeld, continued;
-      const auto learning = runRegime(0.2, 10.0, nullptr, false, &trained);
-      const auto same = runRegime(0.2, 10.0, &trained, true, &afterSame, &atSame);
-      const auto fresh = runRegime(0.5, 4.0, nullptr, false, nullptr);
-      const auto held = runRegime(0.5, 4.0, &trained, true, &afterHeld, &atHeld);
-      const auto more = runRegime(0.5, 4.0, &trained, false, &continued);
-      auto window = [](const nlohmann::json& s, int w) { return s.at("phases").at(w).at("arbitrated_rmse").get<double>(); };
-      std::printf("across runs, first/last window arbitrated rmse: learning %.4f/%.4f; same regime frozen %.4f/%.4f; "
-                  "held-out regime untrained %.4f/%.4f, frozen %.4f/%.4f (oracle %.4f), continued %.4f/%.4f\n",
-                  window(learning, 0), window(learning, 2), window(same, 0), window(same, 2), window(fresh, 0),
-                  window(fresh, 2), window(held, 0), window(held, 2),
-                  held.at("phases").at(0).at("oracle_rmse").get<double>(), window(more, 0), window(more, 2));
-      std::printf("unseen-context share: same regime frozen %.4f, held-out frozen %.4f, continued %.4f\n",
-                  same.value("unseen_context_share", 0.0), held.value("unseen_context_share", 0.0),
-                  more.value("unseen_context_share", 0.0));
-      print("same regime, restored frozen", same);
-      print("held-out regime, restored frozen", held);
-      check(same.at("restored") == "frozen" && same.value("frozen", false),
-            "a frozen restore was not reported in the summary");
-      check(window(same, 0) < window(learning, 0) &&
-                same.at("arbitrated_rmse").get<double>() < learning.at("arbitrated_rmse").get<double>(),
-            "a restored frozen arbiter did not beat learning from scratch on its own regime");
-      // Held out: where the restored error laws are all remote (the opening step of a stronger
-      // exchange), the median prior is used, so the frozen arbiter stays near the oracle.
-      const double heldOracle = held.at("phases").at(0).at("oracle_rmse").get<double>();
-      check(window(held, 0) < 1.15 * heldOracle && held.value("unseen_context_share", 0.0) > 0.0,
-            "a restored frozen arbiter did not fall back to the prior in contexts its evidence never covered");
-      check(held.at("arbitrated_rmse").get<double>() < 0.5 * held.at("methods").at("persistence").at("rmse").get<double>(),
-            "a restored frozen arbiter did not beat persistence on a held-out regime");
-      check(afterSame.at("arbiter") == atSame.at("arbiter") && afterSame.at("method_states") == atSame.at("method_states") &&
-                afterHeld.at("arbiter") == atHeld.at("arbiter") && afterHeld.at("method_states") == atHeld.at("method_states"),
-            "a frozen field arbiter or learned method changed while deployed");
-      check(atSame.at("arbiter").at("policy_score") == trained.at("arbiter").at("policy_score") &&
-                atSame.at("arbiter").at("ew_log") == trained.at("arbiter").at("ew_log"),
-            "the restored state was not applied at build");
-      check(more.at("restored") == "continued" && !more.contains("frozen") && continued.at("arbiter") != trained.at("arbiter"),
-            "a continued restore did not keep learning");
-
-      // A state that does not fit the declared system fails the first step and builds nothing.
-      nlohmann::json wrong = trained;
-      wrong["cells"] = 9;
-      bool threw = false;
-      try { runRegime(0.5, 4.0, &wrong, true, nullptr); } catch (const std::invalid_argument&) { threw = true; }
-      check(threw, "a field state for another system was accepted");
-      bool badFormat = false;
-      try { runRegime(0.5, 4.0, &trained.at("arbiter"), true, nullptr); } catch (const std::invalid_argument&) { badFormat = true; }
-      check(badFormat, "a field state of another format was accepted");
-    }
 
     // 3. A method registered later joins with no other change (here one that sees the answer).
     trech::ml::registerFieldMethod({"test_foresight", "test", "test only: predicts the coming reference",
