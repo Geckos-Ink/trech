@@ -245,7 +245,8 @@ its own `*.build_record.json` written by `tools/torch/publish_domain_learner.py`
   `_multiplicity_histogram_checks`, prefixed `species_<species>_`, max but no min since species
   summaries carry none) plus `species_zero_bins_cover_total_zero` (an event with no secondaries
   has none of any species). Synthetic pass/skip/missing/per-invariant failure tests
-  are in `tests/test_system_observable_cases.py`.
+  are in `tests/test_system_observable_cases.py` (CTest `trech_system_observable_cases` since
+  2026-12-03; it was run by hand before).
 - **Photonuclear class cover (2026-11-14):** `analytic_photonuclear_final_state` also requires,
   per graded energy, that the run's `neutron` / `proton` / `alpha` secondary classes cover the
   first-absorption ejectile counts of `photonuclear_final_state` (a subset of all secondaries),

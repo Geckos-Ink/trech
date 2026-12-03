@@ -283,6 +283,11 @@ if (Python3_Interpreter_FOUND)
     NAME trech_scenario_purity_report
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_scenario_purity_report.py
   )
+  # Synthetic-score checks of the system observable validation cases (each corruption fails).
+  add_test(
+    NAME trech_system_observable_cases
+    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_system_observable_cases.py
+  )
   add_test(
     NAME trech_surrogate_output_links
     COMMAND ${TRECH_ML_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/test_surrogate_output_links.py
