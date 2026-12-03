@@ -250,8 +250,9 @@ void synchronise(const FieldSystem& sys, LatticeRun& m, const std::vector<double
 }
 
 // Lattice Boltzmann method: convective (with a coarser twin for self-consistency evidence and
-// lattice-local descriptors) or conductive (scalar only), the latter optionally with the
-// region's declared Dirichlet walls.
+// lattice-local descriptors; both hold the region's declared walls when any are declared) or
+// conductive (scalar only), the latter zero-flux (lattice_conductive) or with the region's
+// declared Dirichlet walls (lattice_dirichlet).
 class LatticeFieldMethod final : public FieldMethod {
  public:
   LatticeFieldMethod(std::string name, bool flow, bool dirichlet = false)
@@ -259,9 +260,12 @@ class LatticeFieldMethod final : public FieldMethod {
 
   std::string build(const FieldSystem& sys, const FieldEvolutionInput&) override {
     sys_ = &sys;
-    buildLattice(sys, main_, sys.options.cellMm, flow_, dirichlet_);
+    // The convective lattice and its twin hold the region's declared walls whenever there are
+    // any (a heated floor drives convection); without walls every face stays zero-flux.
+    const bool walls = dirichlet_ || (flow_ && !sys.region.walls.empty());
+    buildLattice(sys, main_, sys.options.cellMm, flow_, walls);
     if (!main_.available) return main_.reason;
-    if (flow_) buildLattice(sys, twin_, sys.options.cellMm * sys.options.twinRatio, true);
+    if (flow_) buildLattice(sys, twin_, sys.options.cellMm * sys.options.twinRatio, true, walls);
     descriptors_.assign(sys.cells() * descriptorNames().size(), 0.0);
     return {};
   }
@@ -520,7 +524,8 @@ class LearnedOperatorMethod final : public FieldMethod {
 std::vector<FieldMethodEntry>& registry() {
   static std::vector<FieldMethodEntry> entries = {
       {"lattice_convective", "lattice",
-       "thermal lattice Boltzmann: D3Q19 TRT flow + D3Q7 scalar, Boussinesq coupling, coarser twin for self-consistency",
+       "thermal lattice Boltzmann: D3Q19 TRT flow + D3Q7 scalar, Boussinesq coupling, coarser twin for "
+       "self-consistency; declared walls held at their boundary values (anti-bounce-back) in both lattices",
        [] { return std::make_unique<LatticeFieldMethod>("lattice_convective", true); }},
       {"lattice_conductive", "lattice", "scalar lattice Boltzmann without flow (D3Q7 conduction)",
        [] { return std::make_unique<LatticeFieldMethod>("lattice_conductive", false); }},
@@ -543,6 +548,14 @@ std::mutex& registryMutex() {
 }
 
 }  // namespace
+
+bool fieldReferenceKindKnown(const std::string& kind) {
+  return kind == "unlabelled" || kind == "teacher" || kind == "analytic" || kind == "measured" || kind == "geant4";
+}
+
+bool fieldReferenceKindIndependent(const std::string& kind) {
+  return kind == "analytic" || kind == "measured" || kind == "geant4";
+}
 
 bool fieldRegionHasFace(const std::string& shape, const std::string& face) {
   if (face == "z-" || face == "z+") return true;

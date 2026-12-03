@@ -63,8 +63,9 @@ Geant4 training labels. The exact 3D Euler verification fixture uses this API.
 
 ## Closed triangle-mesh geometry
 
-`TRECH_MESH_CREATE({vertices, faces, directions})` and
-`TRECH_MESH_GEOMETRY(id, coordinates, volumeGradient, areaGradient)` measure a closed surface
+`TRECH_MESH_CREATE({vertices, faces, directions})`,
+`TRECH_MESH_GEOMETRY(id, coordinates, volumeGradient, areaGradient)` and
+`TRECH_MESH_UMBRELLA(id, values, laplacian, halfGradient)` measure a closed surface
 in C++ (`trech::TriangleMesh`, [`src/core/TriangleMesh.cpp`](../../src/core/TriangleMesh.cpp)).
 They are numerical geometry, not physics: no material, force or law is involved, and the caller
 decides what the volume and area mean. Neither uses inference or RNG, so both work in strict mode.
@@ -93,6 +94,21 @@ its vertex directions, then passes the 642 radii six times per tick. Its geometr
 21.1 ms to 0.27 ms per tick, and the full run from about 158 s to 29.5 s, with byte-identical
 emits.
 
+**Umbrella Laplacian.** `TRECH_MESH_UMBRELLA(id, values, laplacian, halfGradient)` takes one
+value per vertex of a registered mesh (a radius, a temperature, any scalar) and compares each
+vertex with the mean of its edge neighbours: `lap_i = v_i − mean of v_j over the neighbours j`.
+It returns the smoothness `Σ lap_i²`. Like the gradients above, the two optional arrays (one
+value per vertex, typed or plain, `null` to skip) are overwritten in place: `laplacian` with
+`lap_i`, and `halfGradient` with `lap_i − Σ_j lap_j / |N(j)|` over the neighbours j of i, which is
+half of the smoothness's derivative by `v_i`. A bending penalty `k Σ lap_i²` therefore pushes
+vertex i with `2 k · halfGradient[i]`. The neighbour lists are built once at
+`TRECH_MESH_CREATE` in first-seen order: faces in declared order and, within a face, the edges
+(a, b), (b, c), (c, a), each adding the other end to both vertices' lists if absent. That is the
+order a JavaScript loop over the faces would build, so a JS loop over those lists moved onto this
+method gives the same bits. Wrong lengths, non-finite values and unknown ids throw. The osmotic
+cell's bending term moved here on 2026-12-03: its membrane law fell from 3.2 to 0.83 ms per tick
+and its default run from 35 to 14 s on the same machine, with byte-identical emits and scores.
+
 ## Engine field evolution
 
 [Field walkthrough and method selection](field_evolution.md) · [Emit schema](output_schema.md#engine-field-evolution-emits)
@@ -117,10 +133,18 @@ choice is statistical); strict mode returns `null`. The arbiter persists across 
   value in field units (Dirichlet walls). Box faces are `x-`, `x+`, `y-`, `y+`, `z-` and `z+`;
   cylinder faces are `z-` (bottom), `z+` (top) and `side`. An unknown face, a repeated face or
   a non-finite value throws. A declared wall is part of the system, not a choice of method: it
-  makes `lattice_dirichlet` a candidate and widens the field span; the other methods are
-  unchanged by it. For example
+  makes `lattice_dirichlet` a candidate, is held by the convective lattice and its twin
+  (since 2026-12-03), and widens the field span; the other methods are unchanged by it. For example
   `boundary: {walls: [{face: "z-", value: 340}, {face: "z+", value: 300}]}` holds the floor at
   340 and the roof at 300;
+- optional `reference_kind`: what the `reference` grading the methods is. `"teacher"` (the
+  scenario's own authored output), `"analytic"` (an exact or closed-form solution),
+  `"measured"` (an independent measurement) or `"geant4"` (Geant4-derived evidence); the default
+  is `"unlabelled"` and any other value throws. The summary reports it with
+  `independent_anchor` (true for `analytic`, `measured` and `geant4`), and a teacher-graded
+  summary adds a `grading_note`, so a reader can tell distillation of a teacher from physical
+  accuracy. It never changes a method, a selection or a number. Both lava-lamp and furnace
+  companions declare `"teacher"`;
 - optional `options`: `cell_mm`, `mach_target`, `twin_ratio` and `min_elements`. These are
   method numerics, not a choice of method. `options.warm_start` restores the learned state an
   earlier run exported (`export_state`), and `options.frozen: true` deploys it unchanged: the
@@ -149,7 +173,11 @@ for the declared system. A method that cannot represent the system is excluded a
 reported (for example, the convective lattice without a declared viscosity). The built-in
 methods are:
 
-- `lattice_convective`: lattice Boltzmann D3Q19 + D3Q7 with Boussinesq buoyancy;
+- `lattice_convective`: lattice Boltzmann D3Q19 + D3Q7 with Boussinesq buoyancy. When walls are
+  declared, its D3Q7 scalar and its twin's hold them by the same anti-bounce-back links as
+  `lattice_dirichlet`, so a heated floor under a cooled roof can drive convection; without walls
+  every face is zero-flux. Its summary then records `lattice.dirichlet_walls` and
+  `twin.lattice.dirichlet_walls`;
 - `lattice_conductive`: D3Q7 without flow, every wall zero-flux;
 - `lattice_dirichlet`: D3Q7 without flow, the declared `boundary.walls` held at their values by
   anti-bounce-back links (undeclared faces stay zero-flux). Excluded, with the reason

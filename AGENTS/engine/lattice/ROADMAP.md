@@ -20,12 +20,12 @@ dated record below, and queue its residuals in the same change.
 - **P2** · R4 · Held-out grading on the scenarios. Export and frozen restore now exist (`export_state`, `options.warm_start`, 2026-11-20). Run the lamp (heater 318 K) and the furnace (1820 K) from a state exported on their default conditions as the gate-2 evidence. ([detail](#promotion-gates))
 - **P2** · R4 · The `learned_operator` forgets (default `DomainLearner` forgetting), so an exported state covers only the late phase it saw last. Deployed frozen on its own regime, it predicted 14% of cells in the opening window, against 51% while it was learning; it abstained on the rest. Its law is time-invariant by design (`tendencyPredictor` off), so give it a stationary reservoir. That changes the pinned lamp and furnace records, which must be re-pinned in the same change. ([detail](AGENTS.md#cross-run-state-2026-11-20))
 - **P3** · R7 · `trech_field_evolution` now takes about 85 s (43 s before cross-run case 5, which adds five 61-frame runs). Shorten the case-5 runs or split them into their own CTest entry if the suite needs to stay fast. ([detail](AGENTS.md#cross-run-state-2026-11-20))
-- **P2** · R4 · Teacher-only grading. On the lamp and the furnace, the reference is the scenario's own authored column or operator output. The `learned_operator`'s wins (0.067 K lamp, 2.3 K furnace on its cells) therefore measure how well it distils that teacher, not physical accuracy. Label teacher-graded results as such in the `field_evolution` summary (a `reference_kind` the arbiter reports per run). Add a teacher-free score next to them: twin self-consistency for every method, or a Geant4/measured anchor where one exists. Gate 4 (independent anchor) still blocks adoption until then. ([detail](AGENTS.md#recorded-arbitration-on-the-lava-lamp-default-600-s-2026-11-19))
+- **P2** · R4 · Teacher-only grading. On the lamp and the furnace, the reference is the scenario's own authored column or operator output. The `learned_operator`'s wins (0.067 K lamp, 2.3 K furnace on its cells) therefore measure how well it distils that teacher, not physical accuracy. The summary labels them since 2026-12-03 (`reference_kind: "teacher"`, `independent_anchor: false`, [record](#2026-12-03--convective-walls-and-the-reference-kind)). Remaining: add a teacher-free score next to them: twin self-consistency for every method, or a Geant4/measured anchor where one exists. Gate 4 (independent anchor) still blocks adoption until then. ([detail](AGENTS.md#recorded-arbitration-on-the-lava-lamp-default-600-s-2026-11-19))
 - **P2** · R4 · Twin evidence is biased high. The self-consistency twin is coarser than the main lattice (`twin_ratio` default 1.5, `FieldMethods.hpp`), so the twin-vs-main difference overstates the main lattice's own error. Where no reference exists, that biases the arbiter against the lattice methods. Estimate the main lattice's error instead, for example with a Richardson-style correction from two twin ratios or a finer twin on a sub-window, and check on the lamp that the corrected estimate tracks the reference-graded error. ([detail](AGENTS.md#recorded-arbitration-on-the-lava-lamp-default-600-s-2026-11-19))
 - **P2** · R2 · The furnace's declared diffusivity, the cascade `conduction_coefficient` (0.0185 s⁻¹ per face) times pitch², makes the conductive lattice 74–85 K off in every window. The run's own illustrative pair law is 0.004 s⁻¹ for batch|batch. Either the cascade output or the declaration mapping is wrong; the engine's verdict says the declared property does not describe the charge. Reconcile them, and the floor/roof coupling declared at the same coefficient. ([detail](AGENTS.md#recorded-arbitration-on-the-glass-furnace-default-150-ticks-2026-11-19))
 - **P2** · R3 · More registered methods: a free-surface lattice, a set-network learned operator over each cell's neighbours, and offline-trained surrogate checkpoints registered as field methods. The registry takes each as one `registerFieldMethod` call. (`lattice_dirichlet` landed 2026-11-28.) ([detail](AGENTS.md#points-to-keep-stable))
 - **P2** · R5 · Declared walls on a real system: `lattice_dirichlet` is graded only on the exact two-wall conduction solution in `trech_field_evolution`; no validation companion declares `boundary.walls`. Declare the furnace's floor and roof (or the lamp's heater plate) where the authored model holds a face, and record whether `lattice_dirichlet` wins those cells over the exchange-driven lattices. A wall value must be a declared condition of the system, never a fitted number. ([detail](#2026-11-28--dirichlet-walls-from-declared-boundary-values))
-- **P3** · R3 · Walls for the flow lattice: `lattice_convective` ignores `boundary.walls` (its scalar walls stay zero-flux). Add the Dirichlet links to its D3Q7 scalar and to its twin, so a heated-floor convection case can be represented, with a Rayleigh–Bénard onset check as the analytic cross-check. ([detail](#2026-11-28--dirichlet-walls-from-declared-boundary-values))
+- **P3** · R5 · The convective lattice's held walls are less exact than `lattice_dirichlet`'s: on the two-wall conduction case its RMSE is 0.0073 against 0.0012. Its viscous timestep puts the scalar at τ⁻ = 2.5, where the default scalar TRT magic (Λ = 1) moves the anti-bounce-back wall off the half-way plane; `lattice_dirichlet` runs at Λ = 1/4, which the staggered-mode guard forbids for a buoyancy-coupled scalar. Bound the scalar τ⁻ (a smaller dt where walls are declared) or correct the wall position, and grade a 3D heated-floor case in `trech_field_evolution` above and below onset (only the D2Q9 core lattice is checked against Ra_c today). ([detail](#2026-12-03--convective-walls-and-the-reference-kind))
 - **P2** · R3 · Declare continuum fields in more scenarios:
   - solute transport in `testscenario_osmotic`/`testscenario_efflux`, a particle-count field that needs a `sphere` region and noise-aware grading;
   - the `aerodynamics_reference` gas, which is strict-only today and needs a predictive switch; its compressible flow is outside every current method, so persistence or the learned operator should emerge;
@@ -39,6 +39,31 @@ dated record below, and queue its residuals in the same change.
 - **P2** · R5 · Temporal convergence of the convective lattice (Mach target 0.15 → 0.075) since the staggered-mode fix, and an independent 3D convection anchor with uncertainty at the lamp's aspect ratio. ([detail](#promotion-gates))
 - **P3** · R6 · Studio: show the per-cell selection, method fields, coverage, policies and per-method error domains from the `field_evolution` emits. ([detail](AGENTS.md#source-map))
 - **gated** · Adoption (owner): once the gates below pass, decide whether a scenario such as the lamp adopts the engine's arbitrated `field` instead of its authored column, retiring the column to a validation reference through the [migration ledger](../../scenarios/migrations/ROADMAP.md). ([detail](#promotion-gates))
+
+## 2026-12-03 — Convective walls and the reference kind
+
+- [x] Walls for the flow lattice: `lattice_convective` now holds the declared `boundary.walls` in
+  its D3Q7 scalar and in its twin's, by the anti-bounce-back links `lattice_dirichlet` uses
+  (`FieldMethods.cpp`, one flag passed to both lattice builds). Without walls nothing changes, so
+  the lamp and the furnace (no walls declared) are untouched. The summary records
+  `lattice.dirichlet_walls` and `twin.lattice.dirichlet_walls`.
+- [x] Analytic cross-check (`trech_lattice_continuum` case 12): Rayleigh–Bénard onset. A D2Q9 +
+  D2Q5 layer, periodic in x over 2H (wavenumber π/H), H = 16, Pr = 1, floor held at +½ and roof
+  at −½, starts from the exact conduction profile plus a 10⁻³ roll. The roll's temperature
+  amplitude decays at Ra 1500 (rate −1.64 per diffusive time H²/κ) and grows at Ra 1900 (+1.43);
+  the interpolated onset is Ra 1713.6 against 1708.5 from linear stability between rigid walls
+  (Chandrasekhar 1961), within the 2 % the case allows. The kinetic energy is not used: the
+  linear buoyancy profile leaves a steady velocity residual from the discrete hydrostatic
+  balance (about 5·10⁻⁸ at Ra 1000), which hides a slow decay.
+- [x] `trech_field_evolution` case 6 adds a viscous run with no body force: with walls the
+  convective lattice's RMSE is 0.0073 (0.030 without walls), against `lattice_dirichlet`'s 0.0012.
+  The gap is the scalar's TRT wall placement at τ⁻ = 2.5 (queued above).
+- [x] Reference kind: `ctx.evolveField` takes `reference_kind` (`teacher`, `analytic`,
+  `measured`, `geant4`; default `unlabelled`, others refused). Each graded call and the summary
+  report it, the summary adds `independent_anchor` and, for a teacher, a `grading_note`. The lamp
+  and furnace companions declare `teacher`; the exact two-wall case declares `analytic`.
+  `trech_js_runtime` checks the declaration, the default and the refusal. Labels only: no method,
+  selection or number changes.
 
 ## 2026-11-30 — Scalar lattices stop on a non-finite value
 

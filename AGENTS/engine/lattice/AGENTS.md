@@ -23,7 +23,9 @@ statistics favour it.
 1. **Engine-owned methods in a registry.** Field methods implement `FieldMethod` in
    [`FieldMethods.hpp`](../../../include/trech/ml/FieldMethods.hpp) and are registered in
    `fieldMethodRegistry()`. Built-ins:
-   - `lattice_convective`, `lattice_conductive` and `lattice_dirichlet` (conduction with the
+   - `lattice_convective` (declared `boundary.walls` held in its scalar and its twin's,
+     2026-12-03; Rayleigh–Bénard onset checked in `trech_lattice_continuum` case 12),
+     `lattice_conductive` and `lattice_dirichlet` (conduction with the
      declared `boundary.walls` held by anti-bounce-back links; excluded when none is declared,
      2026-11-28; the walls are its only exchange, `Trech.Methods.Wall`, 2026-11-30; the flow
      lattice's Guo force adds exactly the body force's momentum per step, `Trech.Methods.Force`,
@@ -46,7 +48,9 @@ statistics favour it.
    The companion declares:
    - the region, the cells and values;
    - the transport properties and their source;
-   - the exchanges and the reference.
+   - the exchanges and the reference, with what that reference is (`reference_kind`:
+     `teacher`, `analytic`, `measured`, `geant4`; 2026-12-03). The summary reports it and
+     `independent_anchor`, so a teacher-graded figure is never read as physical accuracy.
 
    Options carry method numerics (cell size, Mach target, twin ratio), never a method choice. A
    method that cannot represent the declared system is excluded, with its reason recorded.

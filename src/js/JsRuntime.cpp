@@ -2471,6 +2471,11 @@ static JSValue jsHookEvolveField(JSContext* ctx, JSValueConst, int argc, JSValue
       }
       trech::ml::FieldEvolutionOptions o;
       o.seed = state->activeHookContext.seed;
+      // What grades the methods (teacher, analytic, measured, geant4); reported in the summary.
+      if (spec.contains("reference_kind")) {
+        if (!spec.at("reference_kind").is_string()) throw std::invalid_argument("reference_kind must be a string");
+        o.referenceKind = spec.at("reference_kind").get<std::string>();
+      }
       if (spec.contains("options") && spec.at("options").is_object()) {
         const auto& opt = spec.at("options");
         o.cellMm = opt.value("cell_mm", o.cellMm);
@@ -6160,6 +6165,61 @@ static JSValue jsTrechMeshGeometry(JSContext* ctx, JSValueConst, int argc, JSVal
   return result;
 }
 
+// Umbrella Laplacian of one value per vertex of a registered mesh (TriangleMesh::umbrella):
+//   TRECH_MESH_UMBRELLA(id, values, laplacian?, halfGradient?) -> smoothness (sum of lap^2)
+// The given arrays (typed or plain, one value per vertex) are overwritten in place;
+// halfGradient_i = lap_i - sum over neighbours j of lap_j / |N(j)|.
+static JSValue jsTrechMeshUmbrella(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
+  auto* state = static_cast<JsRuntimeState*>(JS_GetContextOpaque(ctx));
+  if (argc < 2 || !state) return JS_ThrowTypeError(ctx, "TRECH_MESH_UMBRELLA requires a mesh id and values");
+  double id = -1;
+  if (JS_ToFloat64(ctx, &id, argv[0]) != 0) return JS_EXCEPTION;
+  if (!(id >= 0) || id != std::floor(id) || id >= static_cast<double>(state->meshes.size()))
+    return JS_ThrowTypeError(ctx, "TRECH_MESH_UMBRELLA: unknown mesh id");
+  const auto& mesh = *state->meshes[static_cast<std::size_t>(id)];
+  const std::size_t n = mesh.vertexCount();
+  auto arrayLength = [&](JSValueConst value, std::size_t& out) -> bool {
+    JSValue len = JS_GetPropertyStr(ctx, value, "length");
+    double length = -1;
+    const bool ok = JS_ToFloat64(ctx, &length, len) == 0;
+    JS_FreeValue(ctx, len);
+    if (!ok || !(length >= 0)) return false;
+    out = static_cast<std::size_t>(length);
+    return true;
+  };
+  std::size_t length = 0;
+  if (!JS_IsObject(argv[1]) || !arrayLength(argv[1], length) || length != n)
+    return JS_ThrowTypeError(ctx, "TRECH_MESH_UMBRELLA: values need %zu entries", n);
+  std::vector<double> values(n);
+  for (std::size_t i = 0; i < n; ++i) {
+    JSValue item = JS_GetPropertyUint32(ctx, argv[1], static_cast<std::uint32_t>(i));
+    const int rc = JS_ToFloat64(ctx, &values[i], item);
+    JS_FreeValue(ctx, item);
+    if (rc != 0) return JS_EXCEPTION;
+  }
+  auto wanted = [&](int index) { return argc > index && JS_IsObject(argv[index]); };
+  for (int index : {2, 3}) {
+    std::size_t outLength = 0;
+    if (wanted(index) && (!arrayLength(argv[index], outLength) || outLength != n))
+      return JS_ThrowTypeError(ctx, "TRECH_MESH_UMBRELLA: output arrays need %zu entries", n);
+  }
+  std::vector<double> laplacian, halfGradient;
+  double smoothness = 0.0;
+  try {
+    smoothness = mesh.umbrella(values, wanted(2) ? &laplacian : nullptr, wanted(3) ? &halfGradient : nullptr);
+  } catch (const std::exception& error) {
+    return JS_ThrowTypeError(ctx, "TRECH_MESH_UMBRELLA: %s", error.what());
+  }
+  const std::pair<int, const std::vector<double>*> outputs[2] = {{2, &laplacian}, {3, &halfGradient}};
+  for (const auto& [index, out] : outputs) {
+    if (!wanted(index)) continue;
+    for (std::size_t i = 0; i < n; ++i)
+      if (JS_SetPropertyUint32(ctx, argv[index], static_cast<std::uint32_t>(i), JS_NewFloat64(ctx, (*out)[i])) < 0)
+        return JS_EXCEPTION;
+  }
+  return JS_NewFloat64(ctx, smoothness);
+}
+
 // Inspect supplied, calibrated interface recordings. Format checks do not certify
 // experimental accuracy and do not infer surfaces from inventories or photographs.
 static JSValue jsTrechInterfaceSequence(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
@@ -6795,6 +6855,8 @@ JsRuntime::JsRuntime() : impl_(new Impl) {
                     JS_NewCFunction(impl_->ctx, jsTrechMeshCreate, "TRECH_MESH_CREATE", 1));
   JS_SetPropertyStr(impl_->ctx, global, "TRECH_MESH_GEOMETRY",
                     JS_NewCFunction(impl_->ctx, jsTrechMeshGeometry, "TRECH_MESH_GEOMETRY", 4));
+  JS_SetPropertyStr(impl_->ctx, global, "TRECH_MESH_UMBRELLA",
+                    JS_NewCFunction(impl_->ctx, jsTrechMeshUmbrella, "TRECH_MESH_UMBRELLA", 4));
   JS_SetPropertyStr(impl_->ctx, global, "TRECH_READ_JSON",
                     JS_NewCFunction(impl_->ctx, jsTrechReadJson, "TRECH_READ_JSON", 1));
   JS_SetPropertyStr(impl_->ctx, global, "TRECH_INTERFACE_SEQUENCE",

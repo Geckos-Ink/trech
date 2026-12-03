@@ -4,7 +4,7 @@
 #include <vector>
 namespace trech {
 // Enclosed volume and surface area of a closed, consistently oriented triangle mesh, with their
-// gradients with respect to the vertices. Numerical geometry only: no material, force or
+// gradients with respect to the vertices, and the umbrella Laplacian of a per-vertex value. Numerical geometry only: no material, force or
 // physical law is introduced, and the caller decides what the volume and area mean.
 //
 // Two vertex parameterisations are supported:
@@ -39,6 +39,21 @@ public:
   Measures measure(const std::vector<double>& coordinates, std::vector<double>* volumeGradient,
                    std::vector<double>* areaGradient) const;
 
+  // Umbrella (graph) Laplacian of one value per vertex over the mesh's edge neighbours:
+  // lap_i = v_i - (sum of v_j over the neighbours j of i) / |N(i)|. Returns the smoothness
+  // sum_i lap_i^2. `laplacian` and `halfGradient` are optional (nullptr skips them); when given
+  // they are overwritten with vertexCount() values, halfGradient_i = lap_i - sum_j lap_j / |N(j)|
+  // over the neighbours j of i, which is half of d/dv_i of the smoothness. Numerical geometry
+  // only: the caller decides what the values and the smoothness mean (for example a bending
+  // penalty on a radial membrane). Sums run in neighbours() order, so the results match a
+  // JavaScript loop over the same lists bit for bit. Throws std::invalid_argument on a wrong
+  // count or a non-finite value.
+  double umbrella(const std::vector<double>& values, std::vector<double>* laplacian,
+                  std::vector<double>* halfGradient) const;
+  // Edge neighbours of each vertex, in first-seen order: faces in declared order, and within a
+  // face the edges (f0,f1), (f1,f2), (f2,f0), each adding b to a's list and a to b's if absent.
+  const std::vector<std::vector<std::size_t>>& neighbors() const { return neighbors_; }
+
   bool radial() const { return !directions_.empty(); }
   std::size_t vertexCount() const { return vertexCount_; }
   std::size_t faceCount() const { return faces_.size(); }
@@ -48,5 +63,6 @@ private:
   std::size_t vertexCount_;
   std::vector<Face> faces_;
   std::vector<std::array<double, 3>> directions_;
+  std::vector<std::vector<std::size_t>> neighbors_;
 };
 }

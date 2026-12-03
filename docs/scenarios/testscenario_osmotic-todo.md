@@ -80,11 +80,26 @@ inside, a shrink of 0.405 and 1,373,463 inferences, on QuickJS and V8. Measured 
 | Whole membrane law | 24.5 ms per tick | 3.2 ms per tick (the vertex update is now 92 % of it) |
 | Full default run | about 158 s | 29.5 s |
 
-A learned membrane-node operator now competes with a 2.9 ms update, not a 24.5 ms law: one call
-per substep at width 16–32 (1.4–2.5 ms per tick) would cost about what it replaces. The synthetic operator's
-weights are random: this measures cost, not accuracy. The trace keeps at most 20,000 records per
-category, so a full run records all 6,000 law spans but the geometry share comes from the 2,857
-ticks recorded in full.
+**Bending term moved into the engine (2026-12-03).** The vertex update's umbrella Laplacian (each
+radius against the mean of its neighbours) and the bending sum over each vertex's neighbours now
+run in [`TRECH_MESH_UMBRELLA`](../engine/scenario_hooks.md#closed-triangle-mesh-geometry). The
+engine builds each vertex's neighbour list once, in the same order `buildIcosphere` does, so the
+sums are bit-identical: the default run writes the same 546 emits and scores on QuickJS, and the
+same emits on V8. A traced run (1,538 ticks recorded in full) measures:
+
+| Part | 2026-12-01 | Now |
+| --- | --- | --- |
+| Whole membrane law | 3.2 ms per tick | 0.83 ms per tick |
+| Mesh geometry | 0.27 ms per tick | 0.27 ms per tick |
+| Bending term (`membraneBending` span) | inside the 2.9 ms update | 0.06 ms per tick |
+| Full default run (same machine and binary) | 35.3 s | 14.3 s |
+
+A learned membrane-node operator now competes with the remaining JavaScript update loop, about
+0.5 ms per tick, and can take the bending term as an input at no extra cost. Per substep at
+width 16–32 (1.4–2.5 ms per tick) it would cost more than what it replaces; the run time is no
+longer the reason to migrate, physical fidelity is. The synthetic operator's weights are random:
+this measures cost, not accuracy. The trace keeps at most 20,000 records per category, so the
+per-span figures come from the ticks recorded in full.
 
 Two lessons from training, worth knowing before retraining either model:
 

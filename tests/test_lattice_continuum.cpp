@@ -191,6 +191,46 @@ double staggeredBox(double scalarMagic, double& rmsFirst, double& rmsLast) {
   return staggeredFraction(l.domain(), l.ux(), l.uy(), l.uz());
 }
 
+// 12. Rayleigh-Benard onset: D2Q9 + D2Q5, periodic in x over one critical wavelength pair
+// (Lx = 2H, wavenumber pi/H), anti-bounce-back walls holding the floor at +1/2 and the roof at
+// -1/2, Boussinesq buoyancy. Linear stability between rigid walls puts the onset at
+// Ra_c = 1707.76 for the critical wavenumber 3.117/H; at pi/H it is 1708.5 (Chandrasekhar 1961).
+// Returns the growth rate (per diffusive time H^2/kappa) of the roll mode's scalar amplitude.
+// The scalar, not the kinetic energy, is measured: the linear buoyancy profile leaves a small
+// steady velocity residual (the discrete hydrostatic balance), a floor that hides a slow decay.
+double rayleighBenardGrowth(double Ra) {
+  const int H = 16, L = 2 * H;
+  const double nu = 0.05, kappa = 0.05;  // Pr = 1
+  const double gb = Ra * nu * kappa / (H * H * H);  // buoyancy per unit scalar, Delta T = 1
+  LatticeSpec s;
+  s.shape = {L, H, 1}; s.periodic = {true, false, true}; s.flowLattice = "D2Q9"; s.scalarLattice = "D2Q5";
+  s.tau = 0.5 + 3 * nu; s.diffusivity = kappa;
+  s.dirichlet = [&](int, int wy, int, int, int, int, double& value) {
+    if (wy < 0) { value = 0.5; return true; }
+    if (wy >= H) { value = -0.5; return true; }
+    return false;
+  };
+  auto conduction = [&](int y) { return 0.5 - (y + 0.5) / H; };  // exact between half-way walls
+  s.initialScalar = [&](int x, int y, int) {
+    return conduction(y) + 1e-3 * std::cos(kPi * (x + 0.5) / H) * std::sin(kPi * (y + 0.5) / H);
+  };
+  s.buoyancyAxis = 1; s.buoyancyCoefficient = gb;
+  Lattice l(s);
+  auto amplitude = [&] {
+    const auto& T = l.scalarValues();
+    double a = 0;
+    for (std::size_t i = 0; i < l.domain().count(); ++i)
+      a += (T[i] - conduction(l.domain().y[i])) * std::cos(kPi * (l.domain().x[i] + 0.5) / H);
+    return a;
+  };
+  const double diffusive = H * H / kappa;  // steps per diffusive time
+  l.advance(static_cast<std::uint64_t>(0.5 * diffusive));  // let the slowest mode dominate
+  const double a0 = amplitude();
+  const auto window = static_cast<std::uint64_t>(diffusive);
+  l.advance(window);
+  return std::log(amplitude() / a0) / (static_cast<double>(window) / diffusive);
+}
+
 }  // namespace
 
 int main() {
@@ -271,6 +311,14 @@ int main() {
             "Coupled lattice changed its flow on a non-finite scalar");
       std::printf("non_finite_stop scalar_only steps %llu coupled steps %llu\n",
                   static_cast<unsigned long long>(l.steps()), static_cast<unsigned long long>(coupled.steps()));
+    }
+    {  // 12. Rayleigh-Benard onset between held walls (analytic cross-check of coupled walls).
+      const double below = rayleighBenardGrowth(1500), above = rayleighBenardGrowth(1900);
+      const double onset = 1500 + (1900 - 1500) * (0 - below) / (above - below);
+      check(below < 0 && above > 0, "Rayleigh-Benard: the perturbation did not decay below and grow above onset");
+      check(std::abs(onset / 1708.5 - 1) < 0.02, "Rayleigh-Benard onset off linear stability: " + std::to_string(onset));
+      std::printf("rayleigh_benard_d2q9_d2q5 growth %.4f (Ra 1500) %.4f (Ra 1900) onset Ra %.1f (theory 1708.5)\n",
+                  below, above, onset);
     }
     {  // 10. Descriptors: wall distances follow the lattice.
       LatticeSpec s;

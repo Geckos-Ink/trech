@@ -2227,12 +2227,15 @@ globalThis.TRECH_HOOKS = {onInit() { return {override: {
       out << " const dep=ctx.evolveField(decl(\"deploy\",4,{options:opts,time_s:0,exchanges:ex(4),reference:[0,0,0,0],report:\"summary\",export_state:true}));\n";
       out << " let bad=null; try{ctx.evolveField(decl(\"wrong\",3,{options:{cell_mm:5,min_elements:8,warm_start:st,frozen:true},time_s:0,exchanges:ex(3)}));}catch(e){bad=String(e.message);}\n";
       out << " const after=ctx.evolveField(decl(\"wrong\",3,{time_s:0,exchanges:ex(3)}));\n";
-      out << " const walled=ctx.evolveField(decl(\"walled\",4,{boundary:{walls:[{face:\"z-\",value:5}]},time_s:0,report:\"summary\"}));\n";
+      out << " const walled=ctx.evolveField(decl(\"walled\",4,{boundary:{walls:[{face:\"z-\",value:5}]},reference_kind:\"teacher\",time_s:0,report:\"summary\"}));\n";
+      out << " let badKind=null; try{ctx.evolveField(decl(\"badkind\",4,{reference_kind:\"oracle\",time_s:0}));}catch(e){badKind=String(e.message);}\n";
       out << " let badWall=null; try{ctx.evolveField(decl(\"badwall\",4,{boundary:{walls:[{face:\"side\",value:5}]},time_s:0}));}catch(e){badWall=String(e.message);}\n";
       out << " ctx.emit(\"field_carry\",{format:st.format,methods:st.methods,restored:dep.summary.restored,frozen:dep.summary.frozen===true,\n";
       out << "  unchanged:JSON.stringify(dep.state.arbiter.ew_log)===JSON.stringify(st.arbiter.ew_log),bad,afterName:after.name,\n";
       out << "  walledDirichlet:walled.summary.methods.lattice_dirichlet.available===true,\n";
-      out << "  openDirichlet:dep.summary.methods.lattice_dirichlet.reason,badWall});\n";
+      out << "  openDirichlet:dep.summary.methods.lattice_dirichlet.reason,badWall,\n";
+      out << "  walledKind:walled.summary.reference_kind,walledAnchor:walled.summary.independent_anchor,\n";
+      out << "  walledNote:typeof walled.summary.grading_note,depKind:dep.summary.reference_kind,badKind});\n";
       out << "}};\n";
     }
     trech::JsRuntime js;
@@ -2257,6 +2260,10 @@ globalThis.TRECH_HOOKS = {onInit() { return {override: {
                              j.at("badWall").is_string() &&
                              j.at("badWall").get<std::string>().find("not a face of a box") != std::string::npos,
                          "Expected boundary.walls to build lattice_dirichlet and a box to refuse a cylinder face.");
+      failures += expect(j.at("walledKind") == "teacher" && j.at("walledAnchor") == false && j.at("walledNote") == "string" &&
+                             j.at("depKind") == "unlabelled" && j.at("badKind").is_string() &&
+                             j.at("badKind").get<std::string>().find("reference_kind 'oracle'") != std::string::npos,
+                         "Expected reference_kind to label the field summary and refuse an unknown kind.");
     }
   } catch (const std::exception& ex) {
     std::cerr << "JS ctx.evolveField export/restore error: " << ex.what() << "\n";

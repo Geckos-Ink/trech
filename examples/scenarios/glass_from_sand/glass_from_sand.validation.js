@@ -115,6 +115,8 @@ TRECH_CHECKS["glass_from_sand"].observeFrame = function(ctx, observed) {
       hi.push([cells.x[i] + half + 0.5 * CELL_PITCH_MM, cells.y[i] + 0.5 * pitchY, cells.z[i] + half + 0.5 * CELL_PITCH_MM]);
     }
     Object.assign(spec, {
+      // The reference is the run's own operator output: the summary labels the grading so.
+      reference_kind: "teacher",
       region: {shape: "box", size_mm: [g.crucibleWidthMm, g.chargeHeightMm, g.crucibleWidthMm]},
       cells: {min_mm: lo, max_mm: hi},
       values: Array.from(cells.temperature_k),

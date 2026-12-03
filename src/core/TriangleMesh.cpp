@@ -55,6 +55,45 @@ TriangleMesh::TriangleMesh(std::size_t vertexCount, std::vector<Face> faces,
   }
   for (bool u : used)
     if (!u) throw std::invalid_argument("a vertex belongs to no face");
+  neighbors_.assign(vertexCount_, {});
+  auto link = [&](std::size_t a, std::size_t b) {
+    auto& list = neighbors_[a];
+    for (std::size_t j : list)
+      if (j == b) return;
+    list.push_back(b);
+  };
+  for (const auto& f : faces_)
+    for (std::size_t k = 0; k < 3; ++k) {
+      const std::size_t a = f[k], b = f[(k + 1) % 3];
+      link(a, b);
+      link(b, a);
+    }
+}
+
+double TriangleMesh::umbrella(const std::vector<double>& values, std::vector<double>* laplacian,
+                              std::vector<double>* halfGradient) const {
+  if (values.size() != vertexCount_) throw std::invalid_argument("umbrella values need one per vertex");
+  for (double value : values)
+    if (!std::isfinite(value)) throw std::invalid_argument("umbrella values must be finite");
+  std::vector<double> lap(vertexCount_);
+  double smoothness = 0.0;
+  for (std::size_t i = 0; i < vertexCount_; ++i) {
+    const auto& nb = neighbors_[i];
+    double mean = 0.0;
+    for (std::size_t j : nb) mean += values[j];
+    lap[i] = values[i] - mean / static_cast<double>(nb.size());
+    smoothness += lap[i] * lap[i];
+  }
+  if (halfGradient) {
+    halfGradient->assign(vertexCount_, 0.0);
+    for (std::size_t i = 0; i < vertexCount_; ++i) {
+      double g = lap[i];
+      for (std::size_t j : neighbors_[i]) g -= lap[j] / static_cast<double>(neighbors_[j].size());
+      (*halfGradient)[i] = g;
+    }
+  }
+  if (laplacian) *laplacian = std::move(lap);
+  return smoothness;
 }
 
 TriangleMesh::Measures TriangleMesh::measure(const std::vector<double>& coordinates,

@@ -1258,7 +1258,7 @@ emit one `field_evolution` record per call (scenarios themselves never declare f
 
 Each scenario has an `engine_field_evolution` parameter (default `true`); `false` emits none. The
 normal-path emits are byte-identical either way. The payload is the engine result (`time_s`,
-`call`, `graded`, `field`, `selection`, `methods`, `arbitrated_rmse`, `oracle_rmse`,
+`call`, `graded`, `reference_kind` (null on an ungraded call), `field`, `selection`, `methods`, `arbitrated_rmse`, `oracle_rmse`,
 `arbitration`, `self_consistency` when the convective lattice runs) plus the scenario's labels:
 
 - `scenario`, `frame` (lamp) or `tick` (furnace), and `feeds_back: false`;
@@ -1268,6 +1268,11 @@ normal-path emits are byte-identical either way. The payload is the engine resul
 The final record adds `summary`:
 
 - `calls`, `graded_cells`, `common_elements`, `registered_methods` and `context_features`;
+- `reference_kind` (`teacher` for both companions; also `analytic`, `measured`, `geant4` or
+  `unlabelled`), `independent_anchor` (true only for `analytic`, `measured` and `geant4`) and, for
+  a teacher, `grading_note`. Every `rmse` in the summary is against that reference, so a
+  teacher-graded figure measures how well a method reproduces the scenario's own output, not
+  physical accuracy (since 2026-12-03);
 - per method: `rmse` on the cells it predicted, `rmse_common` on the cells every method
   predicted, `coverage`, `selected_share`, family and method numerics. An excluded method has
   `available: false` and `reason`;

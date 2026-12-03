@@ -13,7 +13,8 @@
 //     near the oracle.
 //  6. declared Dirichlet walls: lattice_dirichlet, excluded where no wall is declared, holds
 //     the declared faces at their values and emerges against the exact series solution of
-//     conduction between two held walls, where the zero-flux lattice cannot follow.
+//     conduction between two held walls, where the zero-flux lattice cannot follow; the
+//     convective lattice and its twin hold the same walls when they are declared.
 #include "trech/ml/FieldEvolution.hpp"
 #include "trech/ml/MethodArbiter.hpp"
 
@@ -180,7 +181,7 @@ nlohmann::json runRegime(double rate, double target, const nlohmann::json* warm,
 // 6. Conduction between two held walls: T(z, 0) = 0, T(0, t) = 1, T(L, t) = 0. The exact
 // solution is 1 - z/L + sum_n b_n sin(n pi z / L) exp(-kappa (n pi / L)^2 t), b_n = -2 / (n pi);
 // the reference is its exact average over each field cell.
-nlohmann::json runWalls(bool declareWalls) {
+nlohmann::json runWalls(bool declareWalls, bool viscous = false) {
   const int cells = 8;
   const double L = 0.12, slab = L / cells, kappa = 1e-5, pi = 3.14159265358979323846;
   std::vector<std::array<double, 3>> lo, hi;
@@ -190,8 +191,10 @@ nlohmann::json runWalls(bool declareWalls) {
   if (declareWalls) region.walls = {{"z-", 1.0}, {"z+", 0.0}};
   trech::ml::FieldProperties props;
   props.diffusivityM2S = kappa;  // no viscosity: no flow method
+  if (viscous) props.kinematicViscosityM2S = 1e-5;  // a flow lattice, but no body force drives it
   trech::ml::FieldEvolutionOptions opt;
   opt.cellMm = 5; opt.minElements = 16; opt.seed = 7;
+  opt.referenceKind = "analytic";  // graded against the exact series solution
   FieldEvolution evolution(region, lo, hi, props, std::vector<double>(cells, 0.0), opt);
   auto exact = [&](double t) {
     std::vector<double> out(cells);
@@ -246,6 +249,37 @@ void dirichletWalls() {
     refused = true;
   }
   check(refused, "a cylinder face on a box wall was accepted");
+  check(walled.at("reference_kind") == "analytic" && walled.at("independent_anchor") == true &&
+            !walled.contains("grading_note"),
+        "held walls: the summary does not label its analytic reference as an independent anchor");
+  bool unknownKind = false;
+  try {
+    trech::ml::FieldRegion region;
+    region.shape = "box"; region.sizeMm = {1, 1, 1};
+    trech::ml::FieldEvolutionOptions o;
+    o.referenceKind = "oracle";
+    FieldEvolution bad(region, {{0, 0, 0}}, {{1, 1, 1}}, trech::ml::FieldProperties{}, {0.0}, o);
+  } catch (const std::invalid_argument&) {
+    unknownKind = true;
+  }
+  check(unknownKind, "an unknown reference_kind was accepted");
+
+  // The convective lattice holds the declared walls too, in its main lattice and its twin. With
+  // no body force it reduces to conduction and follows the held-wall solution; without walls it
+  // stays zero-flux and cannot. It is less exact than lattice_dirichlet here (0.0073 vs 0.0012):
+  // its viscous timestep puts the scalar at tau- = 2.5, where the default TRT magic (Lambda = 1)
+  // moves the anti-bounce-back wall off the half-way plane; lattice_dirichlet runs at Lambda = 1/4.
+  const auto flowWalled = runWalls(true, true), flowOpen = runWalls(false, true);
+  const double convective = rmse(flowWalled, "lattice_convective"), unwalled = rmse(flowOpen, "lattice_convective");
+  std::printf("held walls, flow lattice: lattice_convective rmse %.5f (walls) %.5f (none), lattice_dirichlet %.5f\n",
+              convective, unwalled, rmse(flowWalled, "lattice_dirichlet"));
+  check(convective < 0.35 * unwalled, "held walls: the convective lattice did not hold the declared walls");
+  check(convective < 10.0 * rmse(flowWalled, "lattice_dirichlet"), "held walls: the convective lattice drifted from the Dirichlet lattice");
+  const auto& lc = flowWalled.at("methods").at("lattice_convective");
+  check(lc.at("lattice").at("dirichlet_walls").at("z-") == 1.0 && lc.at("twin").at("lattice").at("dirichlet_walls").at("z-") == 1.0,
+        "held walls: the convective lattice or its twin does not record the declared walls");
+  check(!flowOpen.at("methods").at("lattice_convective").at("lattice").contains("dirichlet_walls"),
+        "open region: the convective lattice recorded walls nobody declared");
 }
 
 int main() {

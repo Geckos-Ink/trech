@@ -346,27 +346,20 @@ function integrateMembrane(membrane, pressureInside, pressureOutside) {
   // i is (P_in - P_out) * dV/dr_i (in R0 units: R0^2 * dV^/drho_i per R0).
   const pressureDrive = SCENARIO.membranePressureMobility * (pressureInside - pressureOutside);
   const rho = membrane.rho;
-  const lap = new Float64Array(n);
+  const bend = new Float64Array(n);
   for (let s = 0; s < SCENARIO.membraneSubsteps; s += 1) {
     // Timed separately in a debug trace (osmotic_membrane): the mesh geometry an operator would
     // still need as its inputs, versus the update an operator would replace.
     const geo = MEMBRANE_TRACE.span("membraneGeometry", () => membraneGeometry(membrane, dV, dA));
     const cV = -pressureDrive / mobility;
     const cA = 2.0 * kA * (geo.area / membrane.area0 - 1.0) / membrane.area0;
+    // The engine's umbrella Laplacian over the mesh's edge neighbours (TRECH_MESH_UMBRELLA, C++
+    // TriangleMesh::umbrella): bend[i] = lap_i - sum_j lap_j / |N(j)|, half of d/drho_i of
+    // sum_j lap_j^2 (own term + each neighbour's term). The engine's neighbour lists are the
+    // ones buildIcosphere builds, in the same order, so it matches the former loop bit for bit.
+    MEMBRANE_TRACE.span("membraneBending", () => TRECH_MESH_UMBRELLA(membrane.meshId, rho, null, bend));
     for (let i = 0; i < n; i += 1) {
-      const nb = membrane.neighbors[i];
-      let mean = 0.0;
-      for (let k = 0; k < nb.length; k += 1) mean += rho[nb[k]];
-      lap[i] = rho[i] - mean / nb.length;
-    }
-    for (let i = 0; i < n; i += 1) {
-      // d/drho_i of kB * sum_j lap_j^2 (own term + each neighbour's term).
-      let bend = lap[i];
-      const nb = membrane.neighbors[i];
-      for (let k = 0; k < nb.length; k += 1) {
-        bend -= lap[nb[k]] / membrane.neighbors[nb[k]].length;
-      }
-      const grad = cV * dV[i] + cA * dA[i] + 2.0 * kB * bend;
+      const grad = cV * dV[i] + cA * dA[i] + 2.0 * kB * bend[i];
       rho[i] -= mobility * grad / SCENARIO.membraneSubsteps;
       if (rho[i] < rhoMin) { rho[i] = rhoMin; membrane.clampHits += 1; }
       else if (rho[i] > rhoMax) { rho[i] = rhoMax; membrane.clampHits += 1; }

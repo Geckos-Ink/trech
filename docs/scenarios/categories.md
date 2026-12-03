@@ -155,7 +155,7 @@ the six previews and the media script; the validators already loop over presets.
 
 | Rank | Scenario | Grade | Evidence | What only it covers | Verdict |
 | --- | --- | --- | --- | --- | --- |
-| 1 | [`glass_from_sand`](../../examples/scenarios/glass_from_sand/glass_from_sand.js) | B | 4 suite cases; cascade-ladder and parity tests | Domain routing, learn–freeze–deploy at held-out temperatures, set conduction, and the field-evolution validation companion. The richest engine exercise in the corpus. | Core |
+| 1 | [`glass_from_sand`](../../examples/scenarios/glass_from_sand/glass_from_sand.js) | B | 4 suite cases; cascade-ladder and parity tests | Domain routing, learn–freeze–deploy at held-out temperatures, set conduction, and the field-evolution validation companion (teacher-graded, labelled `reference_kind: "teacher"` since 2026-12-03). The richest engine exercise in the corpus. | Core |
 | 2 | [`testscenario_h2o_electrolysis_combustion`](../../examples/scenarios/testscenario_h2o_electrolysis_combustion/testscenario_h2o_electrolysis_combustion.js) | B | 2 suite cases | The only teacher-graded `ctx.react` user: discrete inventories with atom-count protection. | Core |
 | 3 | [`water_salt_recipe`](../../examples/scenarios/water_salt_recipe/water_salt_recipe.js) | G | No case | The only bundle that drives the [solution-process library](solution_processes.md) (bucket slot 12). | Keep, and give it a case |
 
@@ -185,7 +185,7 @@ also rewrite that row.
 
 | Rank | Scenario | Grade | Evidence | What only it covers | Verdict |
 | --- | --- | --- | --- | --- | --- |
-| 1 | [`lava_lamp`](../../examples/scenarios/lava_lamp/lava_lamp.js) | C | 2 suite cases (incl. closed-loop learned-domain deploy at a held-out 340 K heater); parity test; gated reference GIF | Field-evolution arbitration: the validation companion grades the engine's field methods per domain; the only fluid with a closed-loop `learn_domains=deploy` gate. | Core |
+| 1 | [`lava_lamp`](../../examples/scenarios/lava_lamp/lava_lamp.js) | C | 2 suite cases (incl. closed-loop learned-domain deploy at a held-out 340 K heater); parity test; gated reference GIF | Field-evolution arbitration: the validation companion grades the engine's field methods per domain against the lamp's own column (labelled `reference_kind: "teacher"` since 2026-12-03); the only fluid with a closed-loop `learn_domains=deploy` gate. | Core |
 | 2 | [`glass_of_water_shaken`](../../examples/scenarios/glass_of_water_shaken/glass_of_water_shaken.js) | C | 1 suite case; cascade-ladder test; gated reference GIF | The thesis's glass-of-water question: nano MD facts drive a cascade into a particle fluid. | Core |
 | 3 | [`h2o_bulk_water`](../../examples/scenarios/h2o_bulk_water/h2o_bulk_water.js) | E | 1 suite case | Radial structure and self-diffusion of rigid SPC/E water, the best-graded MD reference. | Core |
 | 4 | [`h2o_bulk_freeze_boil`](../../examples/scenarios/h2o_bulk_freeze_boil/h2o_bulk_freeze_boil.js) | E | No suite case | The reference target for bucket slot 3, a Geant4-trained water operator that freezes. | Core, and give it a case |
@@ -200,7 +200,7 @@ also rewrite that row.
 | Rank | Scenario | Grade | Evidence | What only it covers | Verdict |
 | --- | --- | --- | --- | --- | --- |
 | 1 | [`testscenario_efflux`](../../examples/scenarios/testscenario_efflux/testscenario_efflux.js) | B | 2 suite cases; [design](testscenario_efflux.md) | A frozen learned operator deployed in closed loop; the promoted row 6 half. | Core |
-| 2 | [`testscenario_osmotic`](../../examples/scenarios/testscenario_osmotic/testscenario_osmotic.js) | C | 2 suite cases | Distilled particle velocity and channel-passage operators (2026-11-26); its authored membrane law is bucket slot 5 (ledger row 6 remainder), and this bundle is that migration's acceptance test. The law's cost is measured (per-substep operator chosen, 2026-11-28); its mesh geometry, 82 % of that cost, runs in the engine's `TriangleMesh` method since 2026-12-01 with byte-identical output (full run 158 s → 29.5 s). | Core |
+| 2 | [`testscenario_osmotic`](../../examples/scenarios/testscenario_osmotic/testscenario_osmotic.js) | C | 2 suite cases | Distilled particle velocity and channel-passage operators (2026-11-26); its authored membrane law is bucket slot 5 (ledger row 6 remainder), and this bundle is that migration's acceptance test. The law's cost is measured (per-substep operator chosen, 2026-11-28); its mesh geometry, 82 % of that cost, runs in the engine's `TriangleMesh` method since 2026-12-01, and its bending term (umbrella Laplacian) since 2026-12-03, each with byte-identical output (law 24.5 → 0.83 ms per tick). | Core |
 | 3 | [`testscenario_pascal`](../../examples/scenarios/testscenario_pascal/testscenario_pascal.js) | E | 1 suite case | Pressure transmission in rigid and deformable vessels; last step of ledger row 8. | Keep |
 
 ## 9. Magnetic resonance

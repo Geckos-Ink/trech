@@ -192,6 +192,9 @@ FieldEvolution::FieldEvolution(FieldRegion region, std::vector<std::array<double
   }
   if (!(options.cellMm > 0) || !(options.machTarget > 0) || !(options.twinRatio > 1) || !(options.conductiveTau > 0.5))
     throw std::invalid_argument("invalid field-evolution options");
+  if (!fieldReferenceKindKnown(options.referenceKind))
+    throw std::invalid_argument("reference_kind '" + options.referenceKind +
+                                "' is not one of teacher, analytic, measured, geant4, unlabelled");
   s.sys.region = region; s.sys.cellMin = std::move(cellMin); s.sys.cellMax = std::move(cellMax);
   s.sys.properties = properties; s.sys.initial = std::move(initialValues); s.sys.options = options;
   double sum = 0;
@@ -265,7 +268,9 @@ nlohmann::json FieldEvolution::step(const FieldEvolutionInput& in) {
     for (std::size_t c = 0; c < C; ++c) if (std::isfinite(r.value[c])) s.state[c] = r.value[c];
   }
   s.previousTime = in.timeS;
-  nlohmann::json out = {{"time_s", in.timeS}, {"call", s.calls}, {"graded", graded}, {"field", r.value},
+  nlohmann::json out = {{"time_s", in.timeS}, {"call", s.calls}, {"graded", graded},
+                        {"reference_kind", graded ? nlohmann::json(s.sys.options.referenceKind) : nlohmann::json(nullptr)},
+                        {"field", r.value},
                         {"selection", selection}, {"arbitrated_rmse", r.arbitratedRmse}, {"oracle_rmse", r.oracleRmse},
                         {"methods", methods}, {"arbitration", graded ? r.report : nlohmann::json(nullptr)}};
   // Kept for readers of the earlier emit: the convective lattice's twin evidence.
@@ -318,6 +323,14 @@ nlohmann::json FieldEvolution::summary() const {
   // Learner capacities derive from it; a run is reproducible only under the same budget.
   out["compute_budget"] = hostComputeBudget().toJson();
   out["graded_cells"] = out["graded_elements"];
+  // Every rmse above is against this reference. A teacher-graded run measures how well each
+  // method reproduces the scenario's own authored output, not physical accuracy.
+  const auto& kind = s.sys.options.referenceKind;
+  out["reference_kind"] = kind;
+  out["independent_anchor"] = fieldReferenceKindIndependent(kind);
+  if (kind == "teacher")
+    out["grading_note"] = "graded against the scenario's own authored output: errors measure distillation of that "
+                          "teacher, not physical accuracy";
   if (out["methods"].contains("lattice_convective")) {
     const auto& lc = out["methods"]["lattice_convective"];
     if (lc.contains("twin")) out["twin"] = lc["twin"];

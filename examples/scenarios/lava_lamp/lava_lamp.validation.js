@@ -123,6 +123,8 @@ TRECH_CHECKS["lava_lamp"].observeFrame = function(ctx, observed) {
     exchanges: {rate_per_s: rate, target, load_per_s: load}, report: final ? "summary" : "step"};
   if (frameIndex === 0) {
     Object.assign(spec, {
+      // The reference is the lamp's own authored column: the summary labels the grading so.
+      reference_kind: "teacher",
       region: {shape: "cylinder", radius_mm: R, length_mm: APPARATUS.liquidHeightMm},
       cells: {min_mm: Array.from({length: cells}, (_, c) => [-R, -R, c * slab]),
         max_mm: Array.from({length: cells}, (_, c) => [R, R, (c + 1) * slab])},

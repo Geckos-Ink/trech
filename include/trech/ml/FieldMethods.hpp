@@ -45,7 +45,18 @@ struct FieldEvolutionOptions {
   double conductiveTau = 1.0;         // relaxation time of the conduction-only lattice
   std::size_t minElements = 32;       // learner rows per split side (arbitration, learned methods)
   std::uint64_t seed = 0;
+  // What the reference that grades the methods is, reported in the summary so a reader can tell
+  // physical accuracy from distillation: "teacher" (the scenario's own authored output: errors
+  // measure how well a method reproduces that teacher), "analytic" (an exact or closed-form
+  // solution), "measured" (an independent measurement), "geant4" (Geant4-derived evidence), or
+  // "unlabelled" (the default: nothing was declared).
+  std::string referenceKind = "unlabelled";
 };
+
+// The reference kinds FieldEvolutionOptions::referenceKind accepts, and whether each is
+// independent of the scenario (an anchor) rather than its own authored output.
+bool fieldReferenceKindKnown(const std::string& kind);
+bool fieldReferenceKindIndependent(const std::string& kind);
 
 struct FieldEvolutionInput {
   double timeS = 0.0;
