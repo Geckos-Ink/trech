@@ -231,6 +231,108 @@ class Registry:
         return models
 
 
+# Carried metric names whose direction is known: higher is better, or lower is better.
+_HIGHER_BETTER = ("r2", "r2_min", "accuracy", "auc", "coverage")
+_LOWER_BETTER = ("rmse", "mae", "mse", "loss", "error", "nll", "max_abs_error")
+
+
+def _flat_metrics(metrics: Any) -> Dict[str, Any]:
+    """Carried metrics as ``{"output.metric": value}`` (flat keys kept as they are)."""
+    flat: Dict[str, Any] = {}
+    if not isinstance(metrics, dict):
+        return flat
+    for key, value in metrics.items():
+        if isinstance(value, dict):
+            for inner, number in value.items():
+                flat[f"{key}.{inner}"] = number
+        else:
+            flat[str(key)] = value
+    return flat
+
+
+def _direction(metric_key: str) -> int:
+    name = metric_key.rsplit(".", 1)[-1].lower()
+    if name in _HIGHER_BETTER or name.startswith("r2"):
+        return 1
+    if name in _LOWER_BETTER or name.endswith(("_rmse", "_mae", "_loss")):
+        return -1
+    return 0
+
+
+@dataclass(frozen=True)
+class MetricDiffRow:
+    metric: str
+    base: Any
+    other: Any
+    delta: Optional[float]
+    verdict: str  # "better", "worse", "same", "only in base", "only in other", "not comparable", "direction unknown"
+
+
+@dataclass(frozen=True)
+class CheckpointComparison:
+    base: str
+    other: str
+    rows: Tuple[MetricDiffRow, ...]
+    notes: Tuple[str, ...]
+
+    def describe(self) -> str:
+        """Plain-text table for the details pane; never fills a missing metric with 0."""
+        def fmt(value: Any) -> str:
+            if value is None:
+                return "—"
+            return f"{value:.4g}" if isinstance(value, float) else str(value)
+        lines = [f"Compared with {self.base} (base → {self.other}):"]
+        if not self.rows:
+            lines.append("  neither checkpoint carries metrics")
+        for row in self.rows:
+            delta = "" if row.delta is None else f" ({row.delta:+.4g})"
+            lines.append(f"  {row.metric}: {fmt(row.base)} → {fmt(row.other)}{delta} {row.verdict}")
+        lines.extend("  Note: " + note for note in self.notes)
+        return "\n".join(lines)
+
+
+def compare_checkpoints(base: Checkpoint, other: Checkpoint) -> CheckpointComparison:
+    """Metric-by-metric diff of two checkpoints' carried held-out metrics.
+
+    Each metric appears once, in the base's order, then the other's new ones. A metric only one
+    side carries stays one-sided (no value is invented). "better"/"worse" follows the metric's
+    known direction (R², accuracy higher; RMSE, MAE, loss lower); an unknown name is reported as
+    such. The notes flag what makes the numbers hard to compare: different holdouts, different
+    inputs/outputs, and an optimistic selection-run holdout.
+    """
+    a, b = _flat_metrics(base.metrics), _flat_metrics(other.metrics)
+    rows: List[MetricDiffRow] = []
+    for key in list(a) + [k for k in b if k not in a]:
+        x, y = a.get(key), b.get(key)
+        if key not in b:
+            rows.append(MetricDiffRow(key, x, None, None, "only in base"))
+            continue
+        if key not in a:
+            rows.append(MetricDiffRow(key, None, y, None, "only in other"))
+            continue
+        numeric = all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in (x, y))
+        if not numeric:
+            rows.append(MetricDiffRow(key, x, y, None, "same" if x == y else "not comparable"))
+            continue
+        delta = float(y) - float(x)
+        direction = _direction(key)
+        if delta == 0:
+            verdict = "same"
+        elif direction == 0:
+            verdict = "direction unknown"
+        else:
+            verdict = "better" if delta * direction > 0 else "worse"
+        rows.append(MetricDiffRow(key, x, y, delta, verdict))
+    notes: List[str] = []
+    if base.holdout_source != other.holdout_source:
+        notes.append(f"different holdouts ({base.holdout_note()} vs {other.holdout_note()}): the numbers are not measured on the same rows")
+    if "selection_runs" in (base.holdout_source, other.holdout_source):
+        notes.append("a selection-run holdout is optimistic (the same runs ranked the candidates)")
+    if base.inputs != other.inputs or base.outputs != other.outputs:
+        notes.append("the checkpoints have different inputs or outputs")
+    return CheckpointComparison(base.id, other.id, tuple(rows), tuple(notes))
+
+
 def _checkpoint(raw: Dict[str, Any], active: Optional[str]) -> Checkpoint:
     definition = raw.get("definition") or {}
     return Checkpoint(

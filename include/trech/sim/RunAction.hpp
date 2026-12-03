@@ -8,6 +8,7 @@
 #include "trech/sim/ScoreSum.hpp"
 #include "trech/sim/SecondarySpecies.hpp"
 #include "trech/sim/StepBalanceTally.hpp"
+#include "trech/sim/VolumeIndexCache.hpp"
 #include "G4UserRunAction.hh"
 #include "G4Accumulable.hh"
 
@@ -257,7 +258,7 @@ private:
   sim::ScoreSum totalEdep_;
   std::vector<VolumeScore> volumeScores_;
   std::unordered_map<std::string, std::size_t> volumeScoreIndex_;
-  std::unordered_map<const G4VPhysicalVolume*, int> volumeIndexByPlacement_;
+  sim::VolumeIndexCache<G4VPhysicalVolume> volumeIndexByPlacement_{volumeScoreIndex_};
   // This thread's deposit per scored volume in the current event (MeV),
   // flushed into VolumeScore::eventEdepMeV by RecordEventSummary.
   std::vector<G4double> volumeEventEdepMeV_;

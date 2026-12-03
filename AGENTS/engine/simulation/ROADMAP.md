@@ -23,9 +23,22 @@ dated record below, and queue its residuals in the same change.
 - **P3** · R5 · A lab geometry change still needs a new lab process; an in-process kernel restart would also need a fresh overlap report (today `RunOptions::geometryResolution` is filled once per kernel). Tracked with the runtime reinitialization P1. (dated records below)
 - **P3** · R5 · Overlap sampling is a bound, not a proof (thin slivers can be missed). (dated records below)
 - **P3** · R5 · Diagnostics depth: fixed log10 grid cannot resolve sub-decade structure; no per-species per-volume histograms; per-volume entries are keyed by name (repeated placements share one); species summaries lack min/skew/kurtosis and a per-process split. (dated records below)
-- **P3** · R5 · The scored-volume pointer cache has no direct CTest and was not profiled with many volumes or optical-photon-heavy runs. (dated records below)
+- **P3** · R5 · The scored-volume pointer cache was not profiled in an optical-photon-heavy run (its direct CTest and a 2,000-placement lookup timing landed 2026-12-03). ([detail](#scored-volume-lookup-cache-test-2026-12-03))
 
 ## Delivery records
+
+<a name="scored-volume-lookup-cache-test-2026-12-03"></a>
+
+- [x] Direct test of the scored-volume lookup cache (2026-12-03). The per-thread
+  `G4VPhysicalVolume*` → score-index cache moved out of `TrechRunAction` into
+  `trech::sim::VolumeIndexCache` (`include/trech/sim/VolumeIndexCache.hpp`), unchanged in
+  behaviour; `TrechRunAction::VolumeScoreIndex` calls it and `BeginOfRunAction` still clears it.
+  CTest `trech_volume_index_cache` builds a config geometry through `TrechDetectorConstruction`
+  (two scored, two unscored placements resolve to their config indices and -1, each by name
+  once), checks that repeated placements of one name share its index, that a renamed placement
+  keeps its stale answer until `clear()` (why the run start clears it), and times 1,000,000
+  lookups over 2,000 placements: 4.2 ns per pointer lookup vs 12.3 ns per name hash (Release,
+  macOS arm64). Residual: no profile in an optical-photon-heavy run.
 
 - [x] Hook-failure coverage for `onRunEnd` and master-dispatched hooks (2026-12-01).
   `trech_hook_failure_exit` gained three cases, all passing on the current engine (coverage, no

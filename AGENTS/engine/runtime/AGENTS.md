@@ -49,10 +49,13 @@ Read the root principles and the parent handbook first; then open only the subca
   when off), calls `fn` directly when off, and restores the role in a `finally`. While a role is
   set, `jsTracedCall` and `jsTraceAuthored` leave `callEngineCalls`/`callEngineBacked`/
   `callAuthored` untouched, so a role's work never backs a hook's emits; `Trace` tallies it under
-  `roles`. `evalScenarioSource`, after evaluating a `.validation` sibling and only while tracing,
-  evaluates `TRECH_TRACE.__wrapCompanion(<stem>, "validation")`, which wraps each function of
-  `TRECH_CHECKS[<stem>]` (keeps `this` and arguments; marks `__trechRole`). Untraced runs install
-  no wrapper. `.ui`/`.view` companions are not wrapped.
+  `roles`. `evalScenarioSource`, only while tracing, evaluates `TRECH_TRACE.__markCompanion()`
+  before a `.validation` sibling (it snapshots each `TRECH_CHECKS` key's functions) and
+  `TRECH_TRACE.__wrapCompanion(<stem>, "validation")` after it, which wraps each function of
+  `TRECH_CHECKS[<stem>]` and every function the companion added or replaced under any other key
+  (2026-12-03; keeps `this` and arguments; marks `__trechRole`). Functions present before the mark
+  and keys the scenario script registers later are not wrapped. Untraced runs install no wrapper.
+  `.ui`/`.view` companions are not wrapped.
 
 - **Dispatch trust counts remain separate.** `HookDispatchReport.starvedCount` and
   `scaleMismatchCount` count successful evaluations across all five inference APIs, independently

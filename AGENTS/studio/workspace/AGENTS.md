@@ -156,6 +156,10 @@ per-output error; `stage_summaries` is the flat form tests assert on),
   wins) on QProcess. `ui/models.py` holds the editor, outline, checkpoint tree, actions,
   `PruneDialog` (preview-before-delete) and a `QFileSystemWatcher` on `ml/` and the store
   index. `confirm` is injectable. `StudioWindow._on_run_finished` calls `record_run_usage`.
+  **Compare from here** (2026-12-03): `compare_checkpoints(base, other)` flattens per-output
+  metrics to `output.metric`, keeps one-sided metrics one-sided, judges direction by name (R²/
+  accuracy up, RMSE/MAE/loss down, otherwise "direction unknown") and notes holdout or IO
+  mismatches; `ModelsPanel.compare_base` holds the base id and drops it when the base is deleted.
   **Insert in scenario** (2026-11-16): `model_entry_snippet` builds a
   `TRECH_ML.modelEntry("name", {index, version, structure_id[, scale]})` that pins the selected
   checkpoint (refused when it has no `generic_surrogate` file), with the index path relative to

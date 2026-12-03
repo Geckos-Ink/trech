@@ -355,6 +355,9 @@ if (TRECH_ENABLE_GEANT4)
   add_executable(test_material_isotopes test_material_isotopes.cpp)
   target_link_libraries(test_material_isotopes PRIVATE trech_sim)
   add_test(NAME trech_material_isotopes COMMAND test_material_isotopes)
+  add_executable(test_volume_index_cache test_volume_index_cache.cpp)
+  target_link_libraries(test_volume_index_cache PRIVATE trech_sim)
+  add_test(NAME trech_volume_index_cache COMMAND test_volume_index_cache)
   add_executable(test_nuclear_cycle_analyzer
     test_nuclear_cycle_analyzer.cpp
   )

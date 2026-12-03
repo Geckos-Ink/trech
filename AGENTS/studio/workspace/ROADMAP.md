@@ -20,7 +20,7 @@ dated record below, and queue its residuals in the same change.
 - **P2** · R6 · Histograms as plotted charts (collapsible, title-filtered sections landed 2026-12-02); a filter by row content or by volume across the tables, not only section titles. ([detail](#event-deposit-distribution-in-run-summary-2026-11-09))
 - **P2** · R6 · Detected-domains view, by current scenario: show each routed `ctx.evolve`/`ctx.react` call's rival sets (members, elements covered/uncovered/overlapping, measured vs default domain) and its unnamed groups (id, path, size) over time, link a group's path to the model browser, and colour the viewport's elements by group id. Needs the engine to record routing summaries in run outputs ([inference queue](../../engine/inference/ROADMAP.md#priority-queue)). ([detail](#model-browser-2026-11-18))
 - **P3** · R6 · Model browser residual: open a file in Studio's own editor rather than the system default. ([detail](#model-browser-formats-and-actions-2026-12-02))
-- **P2** · R6 · Models dock: per-candidate search report, two-checkpoint metric diff, runs that used a checkpoint, summary rebuild on store change, `models: [...]` cursor check for inserted snippets. ([detail](#models-dock-2026-11-10))
+- **P2** · R6 · Models dock: per-candidate search report (the model browser shows `trech arch` searches since 2026-12-02), runs that used a checkpoint, summary rebuild on store change, `models: [...]` cursor check for inserted snippets. ([detail](#models-dock-2026-11-10))
 - **P2** · R6 · Spectra: re-inspect target choices after **Use trained run** and compare two runs' leaderboards side by side. ([detail](#spectrum-prediction-extension-2026-11-07))
 - **P3** · R6 · Code editor ignored-key residuals: the line is matched by key name, so a key built at run time (computed name, spread, `Object.assign`) is listed without a line, and two equally near same-named keys under one parent take the first; an engine-reported source position would make it exact. ([detail](#ignored-config-keys-in-the-code-editor-2026-12-02))
 - **P3** · R4 · Measured VRAM (GPU pass timestamps landed 2026-11-30); out-of-core playback frames for runs below the 64 MB streaming threshold and for probability/trajectory playbacks (streamed fluid and material frames landed 2026-11-30), background prefetch of the next frames, and worker-thread surface extraction; convergence control beyond the event-deposit precision target (other tallies and model-error targets, which need engine error estimates for them). ([detail](#adaptive-precision-and-resources))
@@ -296,8 +296,13 @@ dated record below, and queue its residuals in the same change.
   candidates, on-disk reload) and checkpoint management: sort by uses/recent/name/size,
   pin/activate, guarded delete, prune preview, verify, automatic usage after runs. Offscreen
   tests drive the real CLI.
-- [ ] Per-candidate search report view (loss vs parameters plot, discarded candidates) and a diff
-  of two checkpoints' carried metrics.
+- [ ] Per-candidate search report view (loss vs parameters plot, discarded candidates).
+- [x] Diff of two checkpoints' carried metrics (2026-12-03): **Compare from here** sets a base;
+  selecting another checkpoint appends `models.compare_checkpoints` to the details (per metric:
+  base → other, delta, better/worse by the metric's known direction, one-sided when only one
+  carries it; notes for different holdouts, a selection-run holdout and different IO). A deleted
+  base is forgotten. Tests: `test_two_checkpoint_metric_diff`,
+  `test_models_panel_compares_two_selected_checkpoints` in `studio/tests/test_models.py`.
 - [x] Insert a `TRECH_ML.modelEntry(...)` snippet into the open scenario from a selected
   checkpoint (2026-11-16): **Insert in scenario** pins version + structure id, adds the
   `trech_ml.js` include when missing, and leaves the draft unsaved. Tests evaluate the snippet

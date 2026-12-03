@@ -367,12 +367,18 @@ TRECH_CHECKS["roles"] = {
     return { graded: ctx.predict("absent_reference", { x }) === null, self: this === TRECH_CHECKS["roles"] };
   },
 };
+// A companion may register under another key too; its functions still run as validation.
+TRECH_CHECKS["roles_shared"] = { probe(ctx) { ctx.authored("shared_reference_law"); return 1; } };
 )JS");
     write(bundle / "roles.js", R"JS(
 globalThis.TRECH_CONFIG = { run: { nEvents: 2, seed: 7 }, determinism: { mode: "strict" } };
+// Registered by the scenario itself, after the companion: its own path, never wrapped.
+TRECH_CHECKS["roles_own"] = { law(ctx) { ctx.authored("own_registered_law"); } };
 globalThis.TRECH_HOOKS = {
   onEventEnd(ctx) {
+    TRECH_CHECKS["roles_own"].law(ctx);
     const check = TRECH_CHECKS["roles"].observe(ctx, 2);
+    TRECH_CHECKS["roles_shared"].probe(ctx);
     const forced = TRECH_TRACE.role("reference", () => { TRECH_TRACE.authored("forced_reference"); return 3; });
     let rejected = false;
     try { TRECH_TRACE.role("decision", () => 0); } catch (e) { rejected = e instanceof TypeError; }
@@ -399,15 +405,18 @@ globalThis.TRECH_HOOKS = {
     const auto summary = trech::trace::summary();
     expect(summary.at("calls").size() == 1 && summary.at("calls").at("predict").value("null_strict", 0) == 2,
            "only the scenario's own predict is in `calls`: " + summary.dump());
-    expect(summary.at("authored").size() == 1 && summary.at("authored").value("own_fallback", 0) == 2,
-           "only the scenario's own law is in `authored`");
+    expect(summary.at("authored").size() == 2 && summary.at("authored").value("own_fallback", 0) == 2 &&
+               summary.at("authored").value("own_registered_law", 0) == 2,
+           "only the scenario's own laws are in `authored`, including checks it registers itself: " +
+               summary.at("authored").dump());
     const auto& byRole = summary.at("roles");
     expect(byRole.at("validation").at("calls").at("predict").value("null_strict", 0) == 2 &&
                byRole.at("validation").at("authored").value("reference_law", 0) == 2 &&
+               byRole.at("validation").at("authored").value("shared_reference_law", 0) == 2 &&
                byRole.at("reference").at("authored").value("forced_reference", 0) == 2,
            "companion and role() work is tallied per role: " + byRole.dump());
     expect(summary.at("totals").value("calls", 0) == 2 && summary.at("totals").value("role_calls", 0) == 2 &&
-               summary.at("totals").value("role_authored_reports", 0) == 4,
+               summary.at("totals").value("role_authored_reports", 0) == 6,
            "role work stays out of the scenario totals");
     expect(summary.at("hooks").at("onEventEnd").value("engine_calls", 0) == 2,
            "role calls never count toward a hook's engine calls");

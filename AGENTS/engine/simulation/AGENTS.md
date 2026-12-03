@@ -185,7 +185,8 @@ and pending migration items for the pinned checkout: [`docs/engine/GEANT4_featur
   2026-11-12 `SteppingAction` calls `AddVolumeStep(preStepVolume, stepLength, firstStepOfSecondary)`
   for every step when any volume has `scoreEdep` (`HasVolumeScores`; since the same day the
   scored index comes from `VolumeScoreIndex(G4VPhysicalVolume*)`, a per-thread pointer → index
-  cache cleared at every run start, and the deposit uses the same index): the step length goes to the
+  cache cleared at every run start, `sim::VolumeIndexCache` since 2026-12-03 with its own CTest
+  `trech_volume_index_cache`, and the deposit uses the same index): the step length goes to the
   pre-step volume and a secondary counts in the volume of its first step's pre-step point (its
   creation vertex). `RecordEventSummary` flushes the per-volume event buffers into power sums plus
   log10 (mm) and multiplicity slot vectors, written as `volume_event_track_length` and

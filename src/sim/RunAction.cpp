@@ -2157,17 +2157,7 @@ void TrechRunAction::AddVolumeEnergyDeposit(int volumeIndex, G4double edep, int 
 }
 
 int TrechRunAction::VolumeScoreIndex(const G4VPhysicalVolume* volume) {
-  if (!volume || volumeScores_.empty()) {
-    return -1;
-  }
-  const auto cached = volumeIndexByPlacement_.find(volume);
-  if (cached != volumeIndexByPlacement_.end()) {
-    return cached->second;
-  }
-  const auto it = volumeScoreIndex_.find(volume->GetName());
-  const int index = it == volumeScoreIndex_.end() ? -1 : static_cast<int>(it->second);
-  volumeIndexByPlacement_.emplace(volume, index);
-  return index;
+  return volumeIndexByPlacement_.lookup(volume);
 }
 
 void TrechRunAction::AddVolumeStep(const std::string& volumeName, G4double stepLength,

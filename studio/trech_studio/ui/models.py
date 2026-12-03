@@ -23,7 +23,7 @@ from PySide6.QtWidgets import (
 
 from ..engine import models as bridge
 from ..models import (
-    Checkpoint, Inspection, PrunePlan, Registry, SORT_KEYS, definition_kind, discover_definition_files, human_bytes,
+    Checkpoint, CheckpointComparison, Inspection, PrunePlan, Registry, SORT_KEYS, compare_checkpoints, definition_kind, discover_definition_files, human_bytes,
     ml_include_line, model_entry_snippet, new_definition_source, parse_inspection, parse_prune, relative_time,
 )
 from .code_editor import _JsEditor, _JsHighlighter
@@ -216,11 +216,16 @@ class ModelsPanel(QWidget):
         self.insert_entry_button.setToolTip("Insert a TRECH_ML.modelEntry(...) that pins this checkpoint's version and structure "
                                             "at the scenario editor's cursor (not saved)")
         self.insert_entry_button.clicked.connect(self.request_model_entry)
+        self.compare_button = QPushButton("Compare from here")
+        self.compare_button.setToolTip("Make this checkpoint the comparison base: selecting another checkpoint then lists "
+                                       "their carried metrics side by side")
+        self.compare_button.clicked.connect(self.toggle_compare_base)
+        self.compare_base: Optional[str] = None
         # Set by the main window: () -> (path of the visible scenario source or None, its text).
         self.scenario_source: Callable[[], tuple] = lambda: (None, "")
         actions = QHBoxLayout()
         for button in (self.pin_button, self.activate_button, self.delete_button, self.prune_button, self.verify_button, self.open_def_button,
-                       self.insert_entry_button):
+                       self.insert_entry_button, self.compare_button):
             actions.addWidget(button)
         actions.addStretch(1)
         self.details = QPlainTextEdit(); self.details.setReadOnly(True)
@@ -564,9 +569,33 @@ class ModelsPanel(QWidget):
                 lines.append("Search: " + ", ".join(f"{k}={v}" for k, v in c.search.items()))
             if c.note:
                 lines.append("Note: " + c.note)
+            comparison = self.comparison()
+            if comparison is not None:
+                lines.append(comparison.describe())
+            elif self.compare_base == c.id:
+                lines.append("Comparison base: select another checkpoint to compare its carried metrics.")
             lines.append("A learned comparison model — its predictions are not Geant4 results.")
             self.details.setPlainText("\n".join(lines))
         self._update_buttons()
+
+    def toggle_compare_base(self) -> None:
+        """Set the selected checkpoint as the comparison base, or clear it when it already is."""
+        c = self.selected_checkpoint()
+        if c is None:
+            return
+        self.compare_base = None if self.compare_base == c.id else c.id
+        self._show_details()
+
+    def comparison(self) -> Optional[CheckpointComparison]:
+        """The base checkpoint compared with the selected one, or None when either is missing
+        (a deleted base is forgotten) or they are the same checkpoint."""
+        if self.compare_base and self.registry.checkpoint(self.compare_base) is None:
+            self.compare_base = None
+        c = self.selected_checkpoint()
+        base = self.registry.checkpoint(self.compare_base) if self.compare_base else None
+        if c is None or base is None or base.id == c.id:
+            return None
+        return compare_checkpoints(base, c)
 
     def _cli(self, command: str, *args: str, ok_codes=(0,)):
         try:
@@ -710,6 +739,8 @@ class ModelsPanel(QWidget):
         self.delete_button.setEnabled(self._selected_data() is not None)
         self.open_def_button.setEnabled(c is not None and bool(c.definition_file))
         self.insert_entry_button.setEnabled(c is not None)
+        self.compare_button.setEnabled(c is not None)
+        self.compare_button.setText("Clear comparison" if c is not None and self.compare_base == c.id else "Compare from here")
         self.prune_button.setEnabled(not self.registry.is_empty)
 
     def _append(self, text: str) -> None:

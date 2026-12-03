@@ -296,3 +296,57 @@ def test_read_only_without_node(workspace, monkeypatch):
     panel.load_definition(ml_root / "definitions" / "demo.model.js")
     assert "read-only" in panel.validation.text()
     panel.shutdown()
+
+
+def _comparison_registry():
+    def checkpoint(cid, version, metrics, holdout="test_runs", outputs=("y", "z")):
+        return {"id": cid, "name": "a", "version": version, "role": "final", "structure_id": f"s{version}",
+                "structure_label": "mlp", "size_bytes": 10, "use_count": 0, "files": [], "inputs": ["x"],
+                "outputs": list(outputs), "metrics": metrics, "holdout_source": holdout}
+    return parse_registry({"schema": "trech_model_registry_v1", "models": {"a": {"active": None, "checkpoints": [
+        checkpoint("a@v1", 1, {"y": {"r2": 0.80, "rmse": 0.20}, "z": {"r2": 0.60}}),
+        checkpoint("a@v2", 2, {"y": {"r2": 0.85, "rmse": 0.25, "epochs": 40}, "z": {"r2": 0.60}}),
+        checkpoint("a@v3", 3, {"r2_min": 0.9}, holdout="selection_runs", outputs=("y",)),
+        checkpoint("a@v4", 4, None)]}}})
+
+
+def test_two_checkpoint_metric_diff():
+    from trech_studio.models import compare_checkpoints
+    registry = _comparison_registry()
+    v1, v2, v3, v4 = (registry.checkpoint(f"a@v{i}") for i in range(1, 5))
+    diff = compare_checkpoints(v1, v2)
+    rows = {r.metric: r for r in diff.rows}
+    assert list(rows) == ["y.r2", "y.rmse", "z.r2", "y.epochs"], "base order first, then the other's new metrics"
+    assert rows["y.r2"].verdict == "better" and abs(rows["y.r2"].delta - 0.05) < 1e-12
+    assert rows["y.rmse"].verdict == "worse", "a higher RMSE is worse"
+    assert rows["z.r2"].verdict == "same" and rows["y.epochs"].verdict == "only in other" and rows["y.epochs"].base is None
+    assert diff.notes == ()
+    mixed = compare_checkpoints(v1, v3)
+    assert {r.metric: r.verdict for r in mixed.rows}["r2_min"] == "only in other"
+    assert any("different holdouts" in n for n in mixed.notes) and any("optimistic" in n for n in mixed.notes)
+    assert any("inputs or outputs" in n for n in mixed.notes)
+    empty = compare_checkpoints(v4, v4)
+    assert empty.rows == () and "neither checkpoint carries metrics" in empty.describe()
+    text = diff.describe()
+    assert "y.r2: 0.8 → 0.85 (+0.05) better" in text and "y.epochs: — → 40 only in other" in text
+
+
+def test_models_panel_compares_two_selected_checkpoints(tmp_path, monkeypatch):
+    monkeypatch.setattr(ModelsPanel, "refresh_registry", lambda self: None)
+    panel = ModelsPanel(REPO, tmp_path / "store", confirm=lambda *_: True, ml_root=tmp_path / "ml")
+    panel.show_registry(_comparison_registry())
+    assert panel.select("a@v1") and panel.compare_button.isEnabled()
+    panel.toggle_compare_base()
+    assert panel.compare_base == "a@v1" and panel.compare_button.text() == "Clear comparison"
+    assert "Comparison base" in panel.details.toPlainText()
+    assert panel.select("a@v2")
+    assert "Compared with a@v1 (base → a@v2)" in panel.details.toPlainText()
+    assert "y.rmse: 0.2 → 0.25 (+0.05) worse" in panel.details.toPlainText()
+    assert panel.select("a@v1")
+    panel.toggle_compare_base()
+    assert panel.compare_base is None and panel.comparison() is None
+    panel.select("a@v1"); panel.toggle_compare_base(); panel.select("a@v2")
+    reduced = parse_registry({"schema": "trech_model_registry_v1", "models": {"a": {"active": None, "checkpoints": [
+        {"id": "a@v2", "name": "a", "version": 2, "role": "final", "structure_id": "s", "structure_label": "mlp", "files": []}]}}})
+    panel.show_registry(reduced)
+    assert panel.comparison() is None and panel.compare_base is None, "a deleted base is forgotten"

@@ -130,9 +130,13 @@ code must be labelled and stay off the decision path. The trace keeps that code 
 validation companion that grades engine methods does not make the scenario look engine-backed,
 and a reference solver it runs does not look like the scenario's own law.
 
-- Functions of a `<name>.validation.js` companion (`TRECH_CHECKS["<name>"]`) run under the
-  `validation` role. While tracing, the host wraps each of them after loading the companion. You
-  do not need to change the companion.
+- Functions of a `<name>.validation.js` companion run under the `validation` role. While
+  tracing, the host wraps each of them after loading the companion. You do not need to change the
+  companion. This covers `TRECH_CHECKS["<name>"]` and, since 2026-12-03, every function the
+  companion registers under any other `TRECH_CHECKS` key (for example a shared
+  `TRECH_CHECKS["furnace_reference"]`). Functions that were already registered before the
+  companion loaded, and checks the scenario script registers itself, are not wrapped: they stay
+  the scenario's own path.
 - Any other code can declare its role with `TRECH_TRACE.role(role, fn)`. The role is one of
   `validation`, `reference`, `teacher` or `forced`; any other name throws a `TypeError`, with
   the trace on or off. With the trace off, `role` only calls `fn`.

@@ -466,7 +466,14 @@ structure, recorded uses, last use, size, active/pinned state and carried accura
 most used, recently used, name or size. It offers pin, activate, delete and **Free space…**
 (prune policy, dry-run preview first). Deleting a pinned or active checkpoint asks twice. After
 every successful run Studio records which stored checkpoints the engine loaded, by SHA-256 from
-provenance. **Insert in scenario** puts a `TRECH_ML.modelEntry(...)` that pins the selected
+provenance. **Compare from here** makes the selected checkpoint the comparison base: selecting
+another checkpoint then lists both checkpoints' carried metrics side by side, with the change
+and whether it is better or worse (R² and accuracy higher, RMSE, MAE and loss lower). A metric
+only one checkpoint carries is shown as one-sided, never as 0, and a note warns when the two were
+measured on different holdouts, on an optimistic selection-run holdout, or have different inputs
+or outputs. For example, base `a@v1` (y R² 0.80, RMSE 0.20) against `a@v2` (R² 0.85, RMSE 0.25)
+reads `y.r2: 0.8 → 0.85 (+0.05) better` and `y.rmse: 0.2 → 0.25 (+0.05) worse`.
+**Insert in scenario** puts a `TRECH_ML.modelEntry(...)` that pins the selected
 checkpoint's version and structure at the scenario editor's cursor, adding the `trech_ml.js`
 include when the file lacks it; the edit is unsaved and undoable. Run summary's **Model
 artifacts** rows name the stored checkpoint whose bytes (SHA-256) the run loaded, or say the model

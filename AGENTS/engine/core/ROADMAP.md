@@ -19,7 +19,7 @@ dated record below, and queue its residuals in the same change.
 - **P3** · R5 · Authored-ledger residuals: `run_validation_suite.sh` runs its cases untraced, so the full suite does not grade `trech_validation.authored_ledger` per case (only CTest `trech_authored_ledger` does, at 3 events); and the magnetic-resonance brain/tissue drivers (`scripts/run_magnetic_resonance_{brain,tissues}.py`) run their forward dynamics outside the `trech` run without reporting them through the Python trace. ([detail](#authored-law-runtime-ledger-2026-12-01))
 - **P2** · R4 · Engine trace depth: attribution is per hook invocation, not per emitted value (an invocation with one engine call and one unreported authored law counts as engine-backed). Carry value-level origin (lineage) into emit records, and trace the inner decisions of `RivalArbitration` (evolve/react/cascade/interact rivals), cascade stages and `ctx.evolve` operator routing as their own categories instead of only the `trace`-level result digest. ([engine trace](#engine-trace-2026-11-22))
 - **P2** · R6 · Studio engine trace residuals: change the level of a running live lab (today it applies from the next start); a trace row reaches a timeline frame only when the timeline already plays that emit's tag (it does not switch the played tag), and a record with neither `hook` nor `event` links nowhere. No committed reference capture of the panel yet. ([script logging and Studio panel](#script-logging-and-studio-trace-panel-2026-11-22), [batches and roles](#trace-batches-provenance-and-roles-2026-11-22), [roles and emit links](#studio-trace-roles-and-emit-links-2026-12-01))
-- **P3** · R3 · Library logging residuals: `trech_helpers.js` and the `.ui.js`/`.view.js` companions have no channel and no role. The host wraps only the functions of a validation companion's `TRECH_CHECKS[<stem>]` entry: a companion that registers under another key, or a scenario that runs a reference solver outside its companion without `TRECH_TRACE.role`, is still counted as the scenario's own path. ([library channels](#library-trace-channels-2026-11-22), [batches and roles](#trace-batches-provenance-and-roles-2026-11-22))
+- **P3** · R3 · Library logging residuals: `trech_helpers.js` and the `.ui.js`/`.view.js` companions have no channel and no role. A scenario that runs a reference solver outside its companion without `TRECH_TRACE.role` is still counted as the scenario's own path (a companion's checks under any `TRECH_CHECKS` key are wrapped since 2026-12-03). ([library channels](#library-trace-channels-2026-11-22), [batches and roles](#trace-batches-provenance-and-roles-2026-11-22))
 - **P3** · R5 · The committed validation report does not list `trace_reference_matches_file` yet: it needs a full `run_validation_suite.sh` run. ([trace reference checks](#trace-reference-checks-2026-11-27))
 - **P3** · R5 · Geant4 trace depth residuals: a charged projectile's hadronic step that the integral approach rejects ("no interaction") still reports the model the process chose at its previous interaction; `hadElastic` and other processes that keep no model report energy-range candidates, not the model Geant4 drew when ranges overlap; electromagnetic steps name no model (`G4VEmModel` of the step); and the `at_rest_without_finite_lifetime` reason has no real-run case in the test (QBBC kills such tracks first). ([hadronic step source](#geant4-trace-hadronic-step-source-2026-12-01))
 - **P3** · R4 · Library trace residuals: Evolvo's per-epoch training inside a candidate is not traced (only each candidate's result; tracing inside needs an Evolvo hook, a first-party Evolvo change); the `tools/torch/*.py` study and build scripts outside the `trech_torch` package log only through the trainers they call; Node `tools/ml/lib/orchestrate.js` does not yet pass the trace to the Python trainers it spawns or import their records the way `trech arch` does; Studio's trace panel shows `tallies` only in the record detail, not as a table. ([library trace](#library-trace-geant4-torch-python-2026-11-22))
@@ -27,6 +27,16 @@ dated record below, and queue its residuals in the same change.
 - **P2** · R5 · Sweep the three PubChem-dependent scenarios (`beaker_water_n_pentane`, its Studio variant, `testscenario_h2o_electrolysis_combustion`) through inspect/type/unknown-key checks once a PubChem cache is present. (dated records below)
 
 ## Delivery records
+
+<a name="companion-checks-under-any-key-2026-12-03"></a>
+
+- [x] Validation companions' checks under any `TRECH_CHECKS` key run as `validation` (2026-12-03).
+  The host marks the registry before loading a `.validation.js` companion
+  (`TRECH_TRACE.__markCompanion`) and, after it, wraps every function the companion added under
+  any key as well as `TRECH_CHECKS[<stem>]`. Functions registered before the companion, and the
+  scenario script's own later registrations, stay on the scenario's path. Test:
+  `trech_engine_trace` (a companion check under `roles_shared` is tallied under
+  `roles.validation`; a scenario-registered `roles_own` check stays in `authored`), QuickJS and V8.
 
 <a name="studio-trace-run-level-links-2026-12-02"></a>
 

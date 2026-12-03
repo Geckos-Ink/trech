@@ -6352,13 +6352,21 @@ static JSValue evalScenarioSource(JSContext* ctx, JsRuntimeState* state,
   for (const char* role : {".ui", ".view", ".validation"}) {
     const auto source = sibling(role);
     if (!std::filesystem::exists(source)) continue;
+    const bool wrapValidation = std::string(role) == ".validation" && trech::trace::active();
+    if (wrapValidation) {
+      static constexpr const char kMark[] = "TRECH_TRACE.__markCompanion()";
+      JSValue marked = JS_Eval(ctx, kMark, sizeof(kMark) - 1, "<trech-trace-companion>", JS_EVAL_TYPE_GLOBAL);
+      if (JS_IsException(marked)) { JS_FreeValue(ctx, descriptor); return marked; }
+      JS_FreeValue(ctx, marked);
+    }
     JSValue result = evaluate(source);
     if (JS_IsException(result)) { JS_FreeValue(ctx, descriptor); return result; }
     JS_FreeValue(ctx, result);
     // While tracing, a validation companion's functions run under the "validation" role, so the
     // engine methods it grades and the reference laws it runs are not counted as the scenario's
-    // own path. Untraced runs never install the wrapper.
-    if (std::string(role) == ".validation" && trech::trace::active()) {
+    // own path: those under TRECH_CHECKS[<stem>] and those it registered under any other key.
+    // Untraced runs never install the wrapper.
+    if (wrapValidation) {
       const std::string wrap = "TRECH_TRACE.__wrapCompanion(" + nlohmann::json(stem).dump() + ", \"validation\")";
       JSValue wrapped = JS_Eval(ctx, wrap.c_str(), wrap.size(), "<trech-trace-companion>", JS_EVAL_TYPE_GLOBAL);
       if (JS_IsException(wrapped)) { JS_FreeValue(ctx, descriptor); return wrapped; }
@@ -6772,22 +6780,53 @@ static constexpr const char* kTrechTraceBootstrap = R"JS(
     var previous = global.__TRECH_TRACE_ROLE(String(role));
     try { return fn(); } finally { global.__TRECH_TRACE_ROLE(previous); }
   };
-  // Wraps every function of a companion's TRECH_CHECKS entry in role(role, ...). The host calls
-  // it after loading a .validation.js companion, only while tracing.
+  // A validation companion may register its checks under any TRECH_CHECKS key, not only its
+  // scenario's stem. The host marks the registry before it loads the companion
+  // (__markCompanion), then wraps in role(role, ...) every function the companion added under
+  // any key, plus every function of the stem's entry (__wrapCompanion). Functions that were
+  // already there (a library or an earlier companion) keep their own role. Called only while
+  // tracing.
+  var companionMark = null;
+  function checkFunctions(entry) {
+    var names = {};
+    if (entry && typeof entry === "object") {
+      Object.keys(entry).forEach(function(name) {
+        if (typeof entry[name] === "function") names[name] = entry[name];
+      });
+    }
+    return names;
+  }
+  root.__markCompanion = function() {
+    companionMark = {};
+    var registry = global.TRECH_CHECKS;
+    if (registry && typeof registry === "object") {
+      Object.keys(registry).forEach(function(key) { companionMark[key] = checkFunctions(registry[key]); });
+    }
+  };
   root.__wrapCompanion = function(key, role) {
-    var checks = global.TRECH_CHECKS && global.TRECH_CHECKS[key];
-    if (!checks || typeof checks !== "object") return 0;
+    var registry = global.TRECH_CHECKS;
+    var mark = companionMark;
+    companionMark = null;
+    if (!registry || typeof registry !== "object") return 0;
     var n = 0;
-    Object.keys(checks).forEach(function(name) {
-      var fn = checks[name];
-      if (typeof fn !== "function" || fn.__trechRole) return;
-      var wrapped = function() {
-        var self = this, args = arguments;
-        return root.role(role, function() { return fn.apply(self, args); });
-      };
-      wrapped.__trechRole = role;
-      checks[name] = wrapped;
-      n++;
+    Object.keys(registry).forEach(function(entryKey) {
+      var checks = registry[entryKey];
+      if (!checks || typeof checks !== "object") return;
+      var before = mark ? (mark[entryKey] || {}) : null;
+      // Without a mark only the stem's entry is wrapped (the original contract).
+      if (!mark && entryKey !== key) return;
+      Object.keys(checks).forEach(function(name) {
+        var fn = checks[name];
+        if (typeof fn !== "function" || fn.__trechRole) return;
+        if (entryKey !== key && before[name] === fn) return;
+        var wrapped = function() {
+          var self = this, args = arguments;
+          return root.role(role, function() { return fn.apply(self, args); });
+        };
+        wrapped.__trechRole = role;
+        checks[name] = wrapped;
+        n++;
+      });
     });
     return n;
   };
