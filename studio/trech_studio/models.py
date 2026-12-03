@@ -115,6 +115,23 @@ class Checkpoint:
     search: Optional[Dict[str, Any]]
     note: Optional[str]
     validation: Optional[Dict[str, Any]] = None
+    # (run directory, when) of the most recent runs that loaded it, newest last (store-bounded).
+    used_by_runs: Tuple[Tuple[str, Optional[str]], ...] = ()
+
+    def runs_summary(self, limit: int = 5) -> str:
+        """The runs that used this checkpoint, newest first; honest about older uncounted ones."""
+        if not self.used_by_runs:
+            return ("no run recorded" if not self.use_count else
+                    f"{self.use_count} use(s), none from a recorded run (touched by id, or recorded before runs were kept)")
+        shown = list(reversed(self.used_by_runs))[:limit]
+        lines = [f"{run} ({relative_time(at)})" for run, at in shown]
+        more = len(self.used_by_runs) - len(shown)
+        if more > 0:
+            lines.append(f"… {more} more")
+        older = self.use_count - len(self.used_by_runs)
+        if older > 0:
+            lines.append(f"{older} earlier use(s) not listed (the store keeps the 20 most recent runs)")
+        return "\n  ".join(lines)
 
     @property
     def formats(self) -> Tuple[str, ...]:
@@ -347,6 +364,8 @@ def _checkpoint(raw: Dict[str, Any], active: Optional[str]) -> Checkpoint:
         definition_file=definition.get("file") if isinstance(definition, dict) else None,
         search=raw.get("search") if isinstance(raw.get("search"), dict) else None, note=raw.get("note"),
         validation=raw.get("validation") if isinstance(raw.get("validation"), dict) else None,
+        used_by_runs=tuple((str(r["run"]), r.get("at")) for r in (raw.get("used_by_runs") or ())
+                           if isinstance(r, dict) and r.get("run")),
     )
 
 
@@ -504,3 +523,86 @@ def parse_prune(data: Any) -> PrunePlan:
     return PrunePlan(delete=tuple(data.get("delete") or ()), keep=tuple(data.get("keep") or ()),
                      total_bytes=int(data.get("total_bytes") or 0), bytes_freed=int(data.get("bytes_freed") or 0),
                      fits=data.get("fits"), dry_run=bool(data.get("dry_run")), removed=tuple(data.get("removed") or ()))
+
+
+def _js_brackets(text: str, stop: Optional[int] = None):
+    """Yield ``(kind, index, key)`` for every bracket outside strings, template text and comments
+    up to ``stop``: kind is the bracket character, key the identifier written just before the
+    ``:`` that precedes an opening bracket (``models`` in ``models: [``), else None."""
+    end = len(text) if stop is None else min(stop, len(text))
+    i = 0
+    last_word: Optional[str] = None
+    after_colon = False
+    while i < end:
+        ch = text[i]
+        if ch in "\"'`":
+            j = i + 1
+            while j < len(text) and text[j] != ch:
+                j += 2 if text[j] == "\\" else 1
+            # A quoted key (`"models": [`) counts like a bare one; a template literal never does.
+            last_word, after_colon = (text[i + 1:j] if ch != "`" else None), False
+            i = j + 1
+            continue
+        if text.startswith("//", i):
+            nl = text.find("\n", i)
+            i = len(text) if nl < 0 else nl
+            continue
+        if text.startswith("/*", i):
+            close = text.find("*/", i + 2)
+            i = len(text) if close < 0 else close + 2
+            continue
+        if ch.isalnum() or ch in "_$":
+            j = i
+            while j < len(text) and (text[j].isalnum() or text[j] in "_$"):
+                j += 1
+            last_word, after_colon = text[i:j], False
+            i = j
+            continue
+        if ch == ":":
+            after_colon = last_word is not None
+        elif ch in "[{(":
+            yield ch, i, last_word if after_colon else None
+            last_word, after_colon = None, False
+        elif ch in "]})":
+            yield ch, i, None
+            last_word, after_colon = None, False
+        elif not ch.isspace():
+            last_word, after_colon = None, False
+        i += 1
+
+
+def models_array_spans(text: str) -> List[Tuple[int, int]]:
+    """``(open, close)`` indices of every ``models: [...]`` array literal (outside comments and
+    strings); ``close`` is the matching ``]`` (or ``len(text)`` when it is never closed)."""
+    stack: List[Tuple[str, int, Optional[str]]] = []
+    spans: List[Tuple[int, int]] = []
+    for kind, index, key in _js_brackets(text):
+        if kind in "[{(":
+            stack.append((kind, index, key))
+        elif stack:
+            opened, at, key = stack.pop()
+            if opened == "[" and key == "models":
+                spans.append((at, index))
+    spans.extend((at, len(text)) for opened, at, key in stack if opened == "[" and key == "models")
+    return sorted(spans)
+
+
+def in_models_array(text: str, position: int) -> bool:
+    """True when ``position`` sits directly in a ``models: [...]`` array, not inside an entry
+    (object, call or nested array) within it."""
+    stack: List[Tuple[str, Optional[str]]] = []
+    for kind, _index, key in _js_brackets(text, position):
+        if kind in "[{(":
+            stack.append((kind, key))
+        elif stack:
+            stack.pop()
+    return bool(stack) and stack[-1] == ("[", "models")
+
+
+def array_entry_text(text: str, position: int, entry: str) -> str:
+    """``entry`` with the commas it needs at ``position`` inside an array literal."""
+    before = text[:position].rstrip()
+    after = text[position:].lstrip()
+    prefix = "" if not before or before[-1] in "[," else ", "
+    suffix = "" if not after or after[0] in "]," else ", "
+    return prefix + entry + suffix

@@ -272,7 +272,9 @@ deletion) and `checkpoints[]`. A checkpoint has:
 - IO and size: `inputs`, `outputs`, `links`, `scale`, `parameter_count`, and `files[]` of
   `{format: generic_surrogate|torchscript, path, sha256, size_bytes}` with their total
   `size_bytes`;
-- usage: `created_at`, `last_used_at`, `use_count`, `pinned`;
+- usage: `created_at`, `last_used_at`, `use_count`, `pinned`, and `used_by_runs[]` of
+  `{run, at}`: the run directories that loaded the checkpoint, newest last, at most 20 (since
+  2026-12-03; `trech-ml touch --run <dir>` adds them, a touch by id adds none);
 - provenance: `definition {file, hash, imported}`, `metrics`, `holdout_source`,
   `trained_from`, `search`, `note`.
 

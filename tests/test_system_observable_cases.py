@@ -52,6 +52,11 @@ def beer_lambert_scores(**overrides):
         scores[prefix + "_mean"] = mean if electron else 0.0
         scores[prefix + "_max"] = 8.0 if electron else 0.0
         scores[prefix + "_zero_fraction"] = 0.4341 if electron else 1.0
+        # Shape fields (2026-12-03), from a 20,000-event rerun with the same mean.
+        scores[prefix + "_min"] = 0.0
+        scores[prefix + "_shape_defined"] = electron
+        scores[prefix + "_skewness"] = 1.4955905328505241 if electron else None
+        scores[prefix + "_excess_kurtosis"] = 3.26261120043867 if electron else None
     # Whole-event deposit and step length by stepping-particle class (a 20,000-event
     # rerun, 2026-11-14): the photon primaries step in every event, electrons exactly
     # where one was created, and gammas deposit their sub-cut binding energies.
@@ -66,6 +71,8 @@ def beer_lambert_scores(**overrides):
         "electron": (electron_mm, 77.61253424981038, 0.4341),
         "gamma": (scores["system_event_track_length_mean_mm"] - electron_mm,
                   367.3067336054484, 0.0)})
+    # The 2026-12-03 rerun's gamma step-length minimum (the class steps in every event).
+    scores["system_event_track_length_species"]["gamma"]["min_mm"] = 55.292087057516866
     for key, value in list(overrides.items()):
         if isinstance(value, dict) and isinstance(scores.get(key), dict):
             # Nested override: {"class": {"field": value}} merges into the block.
@@ -76,9 +83,24 @@ def beer_lambert_scores(**overrides):
     return scores
 
 
+def with_species_shape(entry, unit=""):
+    """Add the shape fields every per-species summary carries since 2026-12-03. The recorded
+    fixtures predate them: a class with zero events has min 0 (exact); otherwise min falls back to
+    the mean (ordered, not measured), and the shape is left undefined (null skewness/kurtosis).
+    The real-run values are graded by the validation suite, not here."""
+    suffix = f"_{unit}" if unit else ""
+    zero = entry.get("zero_fraction", 1.0)
+    entry.setdefault("min" + suffix, 0.0 if zero > 0.0 else entry["mean" + suffix])
+    entry.setdefault("shape_defined", False)
+    entry.setdefault("skewness", None)
+    entry.setdefault("excess_kurtosis", None)
+    return entry
+
+
 def class_block(unit, present):
     keys = (f"mean_{unit}", f"max_{unit}", "zero_fraction")
-    return {sp: dict(zip(keys, present.get(sp, (0.0, 0.0, 1.0)))) for sp in SECONDARY_SPECIES}
+    return {sp: with_species_shape(dict(zip(keys, present.get(sp, (0.0, 0.0, 1.0)))), unit)
+            for sp in SECONDARY_SPECIES}
 
 
 def evaluate(scores):
@@ -144,6 +166,10 @@ class MultiplicityCaseTests(unittest.TestCase):
             "no_positrons_below_pair_threshold": {
                 "system_event_secondaries_positron_mean": 0.0001,
                 "system_event_secondaries_electron_mean": 0.8717},
+            "species_shape": {"system_event_secondaries_electron_excess_kurtosis": 0.0},
+            "edep_class_shape": {edep: {"electron": {"min_mev": 0.05}}},
+            "track_length_class_shape": {length: {"gamma": {
+                "shape_defined": True, "skewness": 2.0, "excess_kurtosis": 1.0}}},
         }
         for check, override in corruptions.items():
             with self.subTest(check=check):
@@ -339,11 +365,13 @@ ASSEMBLY_VOLUME_LENGTH_CLASSES = {
 
 def class_split(present, unit):
     keys = (f"mean_{unit}", f"max_{unit}", "zero_fraction")
-    return {sp: dict(zip(keys, present.get(sp, (0.0, 0.0, 1.0)))) for sp in SECONDARY_SPECIES}
+    return {sp: with_species_shape(dict(zip(keys, present.get(sp, (0.0, 0.0, 1.0)))), unit)
+            for sp in SECONDARY_SPECIES}
 
 
 def species_split(present):
-    return {sp: dict(zip(("mean", "max", "zero_fraction"), present.get(sp, (0.0, 0.0, 1.0))))
+    return {sp: with_species_shape(dict(zip(("mean", "max", "zero_fraction"),
+                                            present.get(sp, (0.0, 0.0, 1.0)))))
             for sp in SECONDARY_SPECIES}
 
 
@@ -528,6 +556,11 @@ class VolumeEventEdepCaseTests(unittest.TestCase):
                 "volume_event_track_length", "nai_2", "gamma", zero_fraction=0.99),
             "edep_species_need_steps": class_corrupt(
                 "volume_event_track_length", "cell_1_1_0", "electron", zero_fraction=0.97),
+            "phantom:species_shape": species_corrupt("phantom", "electron", min=1.0),
+            "edep_species_shape": class_corrupt(
+                "volume_event_edep", "phantom", "electron", shape_defined=True),
+            "track_length_species_shape": class_corrupt(
+                "volume_event_track_length", "nai_2", "gamma", min_mm=-1.0),
         }
         for check, scores in cases.items():
             with self.subTest(check=check):

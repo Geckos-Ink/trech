@@ -473,9 +473,14 @@ only one checkpoint carries is shown as one-sided, never as 0, and a note warns 
 measured on different holdouts, on an optimistic selection-run holdout, or have different inputs
 or outputs. For example, base `a@v1` (y R² 0.80, RMSE 0.20) against `a@v2` (R² 0.85, RMSE 0.25)
 reads `y.r2: 0.8 → 0.85 (+0.05) better` and `y.rmse: 0.2 → 0.25 (+0.05) worse`.
-**Insert in scenario** puts a `TRECH_ML.modelEntry(...)` that pins the selected
-checkpoint's version and structure at the scenario editor's cursor, adding the `trech_ml.js`
-include when the file lacks it; the edit is unsaved and undoable. Run summary's **Model
+The details also list the runs that loaded the checkpoint, newest first (the store keeps the 20
+most recent per checkpoint; older uses and uses recorded by id are counted, not named).
+**Insert in scenario** puts a `TRECH_ML.modelEntry(...)` that pins the selected checkpoint's
+version and structure into a `models: [...]` array of the open scenario, adding the
+`trech_ml.js` include when the file lacks it; the edit is unsaved and undoable. The entry goes
+at the cursor when the cursor sits in such an array, otherwise at the end of the file's only
+`models: [...]` array; with none or several, nothing is inserted and the console says to place
+the cursor in one. Run summary's **Model
 artifacts** rows name the stored checkpoint whose bytes (SHA-256) the run loaded, or say the model
 is not a stored checkpoint. Without Node.js the dock is
 read-only. See [ML model definitions](../docs/inference/ml_models.md).

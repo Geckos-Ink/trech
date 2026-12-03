@@ -1723,6 +1723,23 @@ void TrechRunAction::EndOfRunAction(const G4Run* run) {
   // here, merged into the scores record and copied verbatim into the run_end
   // provenance record (same keys and values in both files).
   nlohmann::json eventShapeScores = nlohmann::json::object();
+  // One class of a per-species split: mean/stddev/stderr/min/max, zero fraction and, since
+  // 2026-12-03, the shape (skewness, excess kurtosis; null when the shape is undefined).
+  const auto speciesShapeJson = [](const sim::event_moments::Summary& shape,
+                                   const std::string& unitSuffix, bool any) {
+    return nlohmann::json{
+        {"mean" + unitSuffix, shape.mean},
+        {"stddev" + unitSuffix, shape.stddev},
+        {"stderr" + unitSuffix, shape.stderrMean},
+        {"min" + unitSuffix, any ? nlohmann::json(shape.minimum) : nlohmann::json()},
+        {"max" + unitSuffix, any ? nlohmann::json(shape.maximum) : nlohmann::json()},
+        {"zero_fraction", shape.zeroFraction},
+        {"shape_defined", shape.shapeDefined},
+        {"skewness", shape.shapeDefined ? nlohmann::json(shape.skewness) : nlohmann::json()},
+        {"excess_kurtosis",
+         shape.shapeDefined ? nlohmann::json(shape.excessKurtosis) : nlohmann::json()},
+    };
+  };
   const auto writeEventScalarShape = [&](const std::string& prefix,
                                         const std::string& unitSuffix,
                                         const sim::event_moments::Summary& shape,
@@ -1765,14 +1782,21 @@ void TrechRunAction::EndOfRunAction(const G4Run* run) {
       scores[prefix + "_mean"] = shape.mean;
       scores[prefix + "_stddev"] = shape.stddev;
       scores[prefix + "_stderr"] = shape.stderrMean;
+      scores[prefix + "_min"] = any ? nlohmann::json(shape.minimum) : nlohmann::json();
       scores[prefix + "_max"] = any ? nlohmann::json(shape.maximum) : nlohmann::json();
       scores[prefix + "_zero_fraction"] = shape.zeroFraction;
+      // Shape since 2026-12-03, from the power sums the split already kept.
+      scores[prefix + "_shape_defined"] = shape.shapeDefined;
+      scores[prefix + "_skewness"] =
+          shape.shapeDefined ? nlohmann::json(shape.skewness) : nlohmann::json();
+      scores[prefix + "_excess_kurtosis"] =
+          shape.shapeDefined ? nlohmann::json(shape.excessKurtosis) : nlohmann::json();
       const double dispersion = sim::event_moments::dispersionIndex(shape);
       scores[prefix + "_dispersion_index"] =
           std::isfinite(dispersion) ? nlohmann::json(dispersion) : nlohmann::json();
     }
     // Whole-event deposit and step length split by the stepping particle's
-    // class (compact summary; the class means sum to system_event_edep_mean_mev
+    // class (summary with shape since 2026-12-03; the class means sum to system_event_edep_mean_mev
     // and system_event_track_length_mean_mm).
     const auto classSplit =
         [&](const std::array<EventScalarAccumulables, sim::secondary_species::kCount>& split,
@@ -1781,13 +1805,8 @@ void TrechRunAction::EndOfRunAction(const G4Run* run) {
           for (std::size_t k = 0; k < split.size(); ++k) {
             const auto shape = sim::event_moments::summarize(eventScalarSums(split[k]));
             out[std::string(sim::secondary_species::name(
-                static_cast<sim::secondary_species::Species>(k)))] = {
-                {"mean" + unitSuffix, shape.mean},
-                {"stddev" + unitSuffix, shape.stddev},
-                {"stderr" + unitSuffix, shape.stderrMean},
-                {"max" + unitSuffix, any ? nlohmann::json(shape.maximum) : nlohmann::json()},
-                {"zero_fraction", shape.zeroFraction},
-            };
+                static_cast<sim::secondary_species::Species>(k)))] =
+                speciesShapeJson(shape, unitSuffix, any);
           }
           return out;
         };
@@ -1847,13 +1866,8 @@ void TrechRunAction::EndOfRunAction(const G4Run* run) {
             }
             const auto shape = summarizeVolume(*split[k]);
             out[std::string(sim::secondary_species::name(
-                static_cast<sim::secondary_species::Species>(k)))] = {
-                {"mean" + unitSuffix, shape.mean},
-                {"stddev" + unitSuffix, shape.stddev},
-                {"stderr" + unitSuffix, shape.stderrMean},
-                {"max" + unitSuffix, any ? nlohmann::json(shape.maximum) : nlohmann::json()},
-                {"zero_fraction", shape.zeroFraction},
-            };
+                static_cast<sim::secondary_species::Species>(k)))] =
+                speciesShapeJson(shape, unitSuffix, any);
           }
           return out;
         };
@@ -1886,17 +1900,12 @@ void TrechRunAction::EndOfRunAction(const G4Run* run) {
           }
           const auto split = summarizeVolume(*volume.eventSecondarySpecies[k]);
           const double splitDispersion = sim::event_moments::dispersionIndex(split);
+          auto speciesEntry = speciesShapeJson(split, "", any);
+          speciesEntry["dispersion_index"] = std::isfinite(splitDispersion)
+                                                 ? nlohmann::json(splitDispersion)
+                                                 : nlohmann::json();
           species[std::string(sim::secondary_species::name(
-              static_cast<sim::secondary_species::Species>(k)))] = {
-              {"mean", split.mean},
-              {"stddev", split.stddev},
-              {"stderr", split.stderrMean},
-              {"max", any ? nlohmann::json(split.maximum) : nlohmann::json()},
-              {"zero_fraction", split.zeroFraction},
-              {"dispersion_index", std::isfinite(splitDispersion)
-                                       ? nlohmann::json(splitDispersion)
-                                       : nlohmann::json()},
-          };
+              static_cast<sim::secondary_species::Species>(k)))] = speciesEntry;
         }
         entry["species"] = species;
         perVolumeSecondaries[volume.name] = entry;

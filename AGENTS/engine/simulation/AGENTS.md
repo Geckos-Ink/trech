@@ -154,7 +154,9 @@ and pending migration items for the pinned checkout: [`docs/engine/GEANT4_featur
   classes split out of `other` on 2026-11-14);
   `EventAction` hands the per-event counts to `RunAction::RecordEventSecondarySpecies`, one
   `EventScalarAccumulables` per class, scored as
-  `system_event_secondaries_<species>_{mean,stddev,stderr,max,zero_fraction,dispersion_index}`.
+  `system_event_secondaries_<species>_{mean,stddev,stderr,min,max,zero_fraction,dispersion_index}`
+  plus, since 2026-12-03, `_shape_defined`/`_skewness`/`_excess_kurtosis` (every species/class
+  split, per volume too, is written by the one `speciesShapeJson` lambda in `EndOfRunAction`).
   Classes are exhaustive and exclusive, so species means sum to the total (exactly in every run
   checked: Beer-Lambert 100 keV all electrons; 10 MeV pair production γ 0.46, e⁻ 1.74, e⁺ 0.085;
   1.5 MeV e⁻ with optics, optical photons 114.55/event = the run's 2291 `optical_photon_tracks`).

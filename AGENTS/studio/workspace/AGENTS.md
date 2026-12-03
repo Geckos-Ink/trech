@@ -160,6 +160,9 @@ per-output error; `stage_summaries` is the flat form tests assert on),
   metrics to `output.metric`, keeps one-sided metrics one-sided, judges direction by name (R²/
   accuracy up, RMSE/MAE/loss down, otherwise "direction unknown") and notes holdout or IO
   mismatches; `ModelsPanel.compare_base` holds the base id and drops it when the base is deleted.
+  Since 2026-12-03 the details also list `Checkpoint.used_by_runs` (from the store's
+  `used_by_runs[]`), and **Insert in scenario** goes through `CodeEditor.insert_model_entry`,
+  which places the entry in a `models: [...]` array or refuses with a reason.
   **Insert in scenario** (2026-11-16): `model_entry_snippet` builds a
   `TRECH_ML.modelEntry("name", {index, version, structure_id[, scale]})` that pins the selected
   checkpoint (refused when it has no `generic_surrogate` file), with the index path relative to

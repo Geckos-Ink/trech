@@ -551,12 +551,17 @@ Each run emits a single `run_end` record with run-level scoring summaries.
   were part of `other`. Each secondary — a track with a non-zero
   parent ID at its first step, counted whether or not optics is enabled — lands in exactly one
   class, so the species means sum to `system_event_secondaries_mean` whenever every primary steps.
-  `max` is `null` when no event was summarised; `dispersion_index` is `null` at zero mean. Also
-  copied into `run_end` provenance; reporting bins of what Geant4 produced, never a physics model.
+  `max` is `null` when no event was summarised; `dispersion_index` is `null` at zero mean. Since
+  2026-12-03 each species also has `_min`, `_shape_defined`, `_skewness` and `_excess_kurtosis`,
+  with the same meaning as the total's (skewness/kurtosis `null` when the shape is undefined, e.g.
+  a class never produced). In the 100 keV Beer–Lambert run, `electron` has min 0, skewness 1.50
+  and excess kurtosis 3.26; `gamma` has `shape_defined: false`. Also copied into `run_end`
+  provenance; reporting bins of what Geant4 produced, never a physics model.
 - `system_event_edep_species`, `system_event_track_length_species` (objects, since 2026-11-14):
   the whole event's deposit and summed step length split by the class of the particle taking each
   step (primaries included; same nine classes), each class
-  `{mean_mev|mean_mm, stddev_…, stderr_…, max_…, zero_fraction}`. The class means sum to
+  `{mean_mev|mean_mm, stddev_…, stderr_…, min_…, max_…, zero_fraction, shape_defined, skewness,
+  excess_kurtosis}` (the last four since 2026-12-03). The class means sum to
   `system_event_edep_mean_mev` / `system_event_track_length_mean_mm`. A class that is not the
   primaries' steps in exactly the events that created one of it, so its step-length zero fraction
   equals `system_event_secondaries_<species>_zero_fraction`. Also copied into `run_end` provenance.
@@ -578,7 +583,8 @@ Each run emits a single `run_end` record with run-level scoring summaries.
   `zero_count = system_event_count` and empty `edges_mev`/`counts`). Worker-count independent.
   Since 2026-11-14 each entry also carries `species`: the same per-event deposit split by the
   class of the particle taking the step (primaries included; the nine classes of
-  `SecondarySpecies.hpp` above), each `{mean_mev, stddev_mev, stderr_mev, max_mev, zero_fraction}`; the class
+  `SecondarySpecies.hpp` above), each `{mean_mev, stddev_mev, stderr_mev, min_mev, max_mev,
+  zero_fraction, shape_defined, skewness, excess_kurtosis}` (min and shape since 2026-12-03); the class
   means sum to `mean_mev`. A reporting split of what Geant4 deposited, not a physics model.
 - `volume_event_track_length` (object, same presence and keys as `volume_event_edep`): per event,
   the summed length of the Geant4 steps whose pre-step point lies in that volume (deepest placed
@@ -587,15 +593,17 @@ Each run emits a single `run_end` record with run-level scoring summaries.
   mm (same object as `system_event_track_length_histogram`). The disjoint volumes' means sum to at
   most `system_event_track_length_mean_mm`. Worker-count independent histograms. Since
   2026-11-14 `species` splits the step length by the stepping particle's class like the deposit
-  (`{mean_mm, stddev_mm, stderr_mm, max_mm, zero_fraction}` per class, means summing to
+  (`{mean_mm, stddev_mm, stderr_mm, min_mm, max_mm, zero_fraction, shape_defined, skewness,
+  excess_kurtosis}` per class, min and shape since 2026-12-03, means summing to
   `mean_mm`); a class depositing in an event also stepped there in it.
 - `volume_event_secondaries` (object, same presence and keys): per event, the secondary tracks
   (parent ID ≠ 0) whose first step starts in that volume, i.e. created there,
   `{mean, stddev, stderr, min, max, zero_fraction, shape_defined, skewness, excess_kurtosis,
   dispersion_index, histogram, species}`; `histogram` uses the integer-then-log2 multiplicity layout of
   `system_event_secondaries_histogram`; `species` splits the same count by class (the nine
-  `system_event_secondaries_<species>` classes, each `{mean, stddev, stderr, max,
-  zero_fraction, dispersion_index}`; the species means sum to `mean`, and each species summed over
+  `system_event_secondaries_<species>` classes, each `{mean, stddev, stderr, min, max,
+  zero_fraction, shape_defined, skewness, excess_kurtosis, dispersion_index}`, min and shape since
+  2026-12-03; the species means sum to `mean`, and each species summed over
   volumes stays within `system_event_secondaries_<species>_mean`). Secondaries born in unscored volumes are in no entry, so
   the means sum to at most `system_event_secondaries_mean`. Both blocks since 2026-11-12.
 - `system_event_edep_histogram` (object): the same events' deposit counted into fixed log10 bins

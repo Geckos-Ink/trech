@@ -22,6 +22,8 @@ const { library } = require('./load');
 const SCHEMA = 'trech_model_registry_v1';
 const LOCK_STALE_MS = 120000;
 const MAX_TOUCHED_RUNS = 500;
+// Per checkpoint, the most recent runs that loaded it (newest last).
+const MAX_CHECKPOINT_RUNS = 20;
 
 class StoreError extends Error {
   constructor(code, message) { super(message); this.code = code; }
@@ -281,7 +283,7 @@ class ModelStore {
 
   // ---- usage ----------------------------------------------------------------------------------
 
-  touch(refs, { when = null, runKey = null } = {}) {
+  touch(refs, { when = null, runKey = null, run = null } = {}) {
     return this.mutate((index) => {
       if (runKey && index.touched_runs.includes(runKey)) return { touched: [], already_recorded: true };
       const at = (when || this.now()).toISOString();
@@ -300,6 +302,12 @@ class ModelStore {
           if (!hit) continue;
           c.use_count = (c.use_count || 0) + 1;
           if (!c.last_used_at || c.last_used_at < at) c.last_used_at = at;
+          if (run) {
+            // Which runs used it: the run directory and when, bounded; older entries drop first.
+            c.used_by_runs = (c.used_by_runs || []).filter((r) => r.run !== run);
+            c.used_by_runs.push({ run, at });
+            if (c.used_by_runs.length > MAX_CHECKPOINT_RUNS) c.used_by_runs.splice(0, c.used_by_runs.length - MAX_CHECKPOINT_RUNS);
+          }
           touched.push(c.id);
         }
       }
@@ -328,7 +336,7 @@ class ModelStore {
     const stat = fs.statSync(file);
     const runKey = path.resolve(runDir) + '#' + (runStart && runStart.config_hash || '') + '#' + stat.mtimeMs;
     if (!loaded.length) return { touched: [], loaded_models: 0, run: runDir };
-    return Object.assign(this.touch({ artifacts: loaded }, { when: stat.mtime, runKey }),
+    return Object.assign(this.touch({ artifacts: loaded }, { when: stat.mtime, runKey, run: path.resolve(runDir) }),
       { loaded_models: loaded.length, run: runDir });
   }
 

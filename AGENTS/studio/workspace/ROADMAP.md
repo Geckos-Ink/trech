@@ -20,7 +20,7 @@ dated record below, and queue its residuals in the same change.
 - **P2** · R6 · Histograms as plotted charts (collapsible, title-filtered sections landed 2026-12-02); a filter by row content or by volume across the tables, not only section titles. ([detail](#event-deposit-distribution-in-run-summary-2026-11-09))
 - **P2** · R6 · Detected-domains view, by current scenario: show each routed `ctx.evolve`/`ctx.react` call's rival sets (members, elements covered/uncovered/overlapping, measured vs default domain) and its unnamed groups (id, path, size) over time, link a group's path to the model browser, and colour the viewport's elements by group id. Needs the engine to record routing summaries in run outputs ([inference queue](../../engine/inference/ROADMAP.md#priority-queue)). ([detail](#model-browser-2026-11-18))
 - **P3** · R6 · Model browser residual: open a file in Studio's own editor rather than the system default. ([detail](#model-browser-formats-and-actions-2026-12-02))
-- **P2** · R6 · Models dock: per-candidate search report (the model browser shows `trech arch` searches since 2026-12-02), runs that used a checkpoint, summary rebuild on store change, `models: [...]` cursor check for inserted snippets. ([detail](#models-dock-2026-11-10))
+- **P2** · R6 · Models dock: per-candidate search report (the model browser shows `trech arch` searches since 2026-12-02), summary rebuild on store change. ([detail](#models-dock-2026-11-10))
 - **P2** · R6 · Spectra: re-inspect target choices after **Use trained run** and compare two runs' leaderboards side by side. ([detail](#spectrum-prediction-extension-2026-11-07))
 - **P3** · R6 · Code editor ignored-key residuals: the line is matched by key name, so a key built at run time (computed name, spread, `Object.assign`) is listed without a line, and two equally near same-named keys under one parent take the first; an engine-reported source position would make it exact. ([detail](#ignored-config-keys-in-the-code-editor-2026-12-02))
 - **P3** · R4 · Measured VRAM (GPU pass timestamps landed 2026-11-30); out-of-core playback frames for runs below the 64 MB streaming threshold and for probability/trajectory playbacks (streamed fluid and material frames landed 2026-11-30), background prefetch of the next frames, and worker-thread surface extraction; convergence control beyond the event-deposit precision target (other tallies and model-error targets, which need engine error estimates for them). ([detail](#adaptive-precision-and-resources))
@@ -313,10 +313,19 @@ dated record below, and queue its residuals in the same change.
   artifacts" rows name the stored checkpoint with the same recorded bytes (by SHA-256, never by
   path) or say "not a stored checkpoint", and show a TorchScript sidecar hash
   (`test_model_manifest_links_loaded_bytes_to_stored_checkpoints`). Residual: the summary is not
-  rebuilt when the store changes after a run is loaded; the Models dock does not list the runs
-  that used a checkpoint (only a use count).
-- [ ] The modelEntry snippet is inserted at the cursor without checking that the cursor sits
-  inside a `models: [...]` array.
+  rebuilt when the store changes after a run is loaded (runs per checkpoint landed 2026-12-03).
+- [x] The modelEntry snippet lands in a `models: [...]` array (2026-12-03):
+  `CodeEditor.insert_model_entry` inserts at the cursor when it sits directly in one (not inside
+  an entry), else at the end of the file's only such array, and refuses with a console message
+  when there are none or several; commas are added as needed (`models.in_models_array`,
+  `models_array_spans`, `array_entry_text`; strings and comments skipped). Tests:
+  `test_models_array_detection_skips_strings_comments_and_entries`,
+  `test_editor_places_model_entries_in_a_models_array`.
+- [x] The Models dock lists the runs that used a checkpoint (2026-12-03): `trech-ml touch --run`
+  records `used_by_runs[]` (`{run, at}`, newest last, at most 20) per checkpoint; the details
+  pane lists them newest first and counts older or by-id uses it cannot name. Tests: Node
+  `ml.test.js` (bound, dedupe), `test_checkpoint_lists_the_runs_that_used_it`,
+  `test_models_dock_shows_runs_recorded_from_provenance`.
 - [ ] Native screenshot of the dock for the documentation gallery (media gates apply).
 
 ## Spectrum-prediction extension (2026-11-07)

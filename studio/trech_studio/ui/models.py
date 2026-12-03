@@ -562,6 +562,7 @@ class ModelsPanel(QWidget):
                      f"IO: [{', '.join(c.inputs)}] → [{', '.join(c.outputs)}]" + (f" @ {c.scale}" if c.scale else ""),
                      "Files: " + ", ".join(str(f.get("format")) + " " + human_bytes(f.get("size_bytes")) for f in c.files),
                      f"Created {c.created_at}; {c.use_count} recorded use(s); last used {c.last_used_at or 'never'}",
+                     "Used by runs:\n  " + c.runs_summary(),
                      f"Accuracy: {c.metric_summary()} on {c.holdout_note()}",
                      f"Validation: {c.validation_summary()}" + (f" (report {c.validation.get('report')})" if c.validation else ""),
                      f"Definition: {c.definition_file or 'imported (no definition file)'}"]
@@ -702,8 +703,8 @@ class ModelsPanel(QWidget):
             return False
         self.insert_snippet_requested.emit(snippet, include)
         c = self.selected_checkpoint()
-        self._log(f"inserted modelEntry for {c.id} into {Path(source).name}" + (" (+ TRECH_INCLUDE of trech_ml.js)" if include else "")
-                  + "; unsaved")
+        self._log(f"sent modelEntry for {c.id} to {Path(source).name}" + (" (+ TRECH_INCLUDE of trech_ml.js)" if include else "")
+                  + "; the console says where it was inserted (unsaved) or why it was not")
         return True
 
     def record_run_usage(self, output_dir: Path) -> Optional[str]:

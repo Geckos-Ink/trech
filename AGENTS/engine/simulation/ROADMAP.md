@@ -22,10 +22,23 @@ dated record below, and queue its residuals in the same change.
 - **P2** · R1 · Strict MT byte replay of the transport tallies and records. (owned by the [engine/runtime queue](../runtime/ROADMAP.md#priority-queue))
 - **P3** · R5 · A lab geometry change still needs a new lab process; an in-process kernel restart would also need a fresh overlap report (today `RunOptions::geometryResolution` is filled once per kernel). Tracked with the runtime reinitialization P1. (dated records below)
 - **P3** · R5 · Overlap sampling is a bound, not a proof (thin slivers can be missed). (dated records below)
-- **P3** · R5 · Diagnostics depth: fixed log10 grid cannot resolve sub-decade structure; no per-species per-volume histograms; per-volume entries are keyed by name (repeated placements share one); species summaries lack min/skew/kurtosis and a per-process split. (dated records below)
+- **P3** · R5 · Diagnostics depth: fixed log10 grid cannot resolve sub-decade structure; no per-species per-volume histograms; per-volume entries are keyed by name (repeated placements share one); species summaries lack a per-process split (min and shape landed 2026-12-03). ([detail](#species-summary-shape-2026-12-03))
 - **P3** · R5 · The scored-volume pointer cache was not profiled in an optical-photon-heavy run (its direct CTest and a 2,000-placement lookup timing landed 2026-12-03). ([detail](#scored-volume-lookup-cache-test-2026-12-03))
 
 ## Delivery records
+
+<a name="species-summary-shape-2026-12-03"></a>
+
+- [x] Per-species summaries carry min and shape (2026-12-03). Every compact species/class split
+  (`system_event_secondaries_<species>_*`, `system_event_{edep,track_length}_species`, and each
+  volume's `species` in `volume_event_{edep,track_length,secondaries}`) adds `min`,
+  `shape_defined`, `skewness` and `excess_kurtosis`, from the power sums and extremes the splits
+  already accumulated (`speciesShapeJson` in `RunAction.cpp`; no new accumulables, no change to
+  the existing values). `system_event_multiplicity_consistent` and
+  `system_volume_event_edep_consistent` add `*_shape` checks (non-negative min ≤ mean ≤ max;
+  kurtosis ≥ skewness² − 2 when defined, both null when not). Both cases pass on fresh Release
+  runs (Beer–Lambert 20,000 events, assembly 400 events); `tests/test_system_observable_cases.py`
+  adds six corruptions. Residual: no per-process split.
 
 <a name="scored-volume-lookup-cache-test-2026-12-03"></a>
 

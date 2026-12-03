@@ -350,3 +350,84 @@ def test_models_panel_compares_two_selected_checkpoints(tmp_path, monkeypatch):
         {"id": "a@v2", "name": "a", "version": 2, "role": "final", "structure_id": "s", "structure_label": "mlp", "files": []}]}}})
     panel.show_registry(reduced)
     assert panel.comparison() is None and panel.compare_base is None, "a deleted base is forgotten"
+
+
+def test_models_array_detection_skips_strings_comments_and_entries():
+    from trech_studio.models import array_entry_text, in_models_array, models_array_spans
+    text = ('// models: [ in a comment\nconst s = "models: [";\nconst cfg = {\n  models: [\n    modelEntry("a", {x: [1]}),\n  ],\n'
+            '  "other": [],\n};\n')
+    spans = models_array_spans(text)
+    assert len(spans) == 1 and text[spans[0][0]] == "[" and text[spans[0][1]] == "]"
+    inside = text.index("    modelEntry")
+    assert in_models_array(text, inside)
+    assert not in_models_array(text, text.index("{x:") + 1), "inside an entry is not directly in the array"
+    assert not in_models_array(text, text.index("[1]") + 1)
+    assert not in_models_array(text, text.index('"other": [') + 10)
+    assert not in_models_array(text, text.index('models: [";') + 9), "a string is not code"
+    assert in_models_array('{"models": [ ]}', 13), "a quoted key counts"
+    assert array_entry_text("[]", 1, "E") == "E"
+    assert array_entry_text("[a]", 2, "E") == ", E"
+    assert array_entry_text("[a, b]", 3, "E") == "E, ", "after a comma, before another entry"
+    assert array_entry_text("[a, ]", 3, "E") == "E", "after a trailing comma, before the close"
+    assert array_entry_text("[a b]", 2, "E") == ", E, "
+
+
+def test_editor_places_model_entries_in_a_models_array(tmp_path):
+    source = tmp_path / "s.js"
+    source.write_text('const cfg = {\n  run: {nEvents: 1},\n  models: [first],\n};\n')
+    editor = CodeEditor()
+    assert editor.insert_model_entry("E") == (False, "no scenario source is open")
+    editor.load_file(source)
+    cursor = editor.editor.textCursor()
+    cursor.setPosition(editor.text().index("nEvents"))
+    editor.editor.setTextCursor(cursor)
+    ok, message = editor.insert_model_entry("E")
+    assert ok and "line 3" in message and "models: [first, E]," in editor.text(), "moved to the only array's end"
+    editor.editor.undo()
+    cursor.setPosition(editor.text().index("first"))
+    editor.editor.setTextCursor(cursor)
+    ok, message = editor.insert_model_entry("E")
+    assert ok and "at the cursor" in message and "models: [E, first]" in editor.text()
+    two = tmp_path / "two.js"
+    two.write_text("const a = {models: [x]};\nconst b = {models: []};\nconst c = 1;\n")
+    editor.load_file(two)
+    cursor = editor.editor.textCursor()
+    cursor.setPosition(editor.text().index("c = 1"))
+    editor.editor.setTextCursor(cursor)
+    ok, message = editor.insert_model_entry("E")
+    assert not ok and "2 models: [...] arrays" in message and editor.dirty_paths() == ()
+    none = tmp_path / "none.js"
+    none.write_text("const c = {run: {}};\n")
+    editor.load_file(none)
+    ok, message = editor.insert_model_entry("E")
+    assert not ok and "has no models: [...] array" in message
+
+
+def test_checkpoint_lists_the_runs_that_used_it():
+    registry = parse_registry({"schema": "trech_model_registry_v1", "models": {"m": {"checkpoints": [
+        {"id": "m@v1", "name": "m", "version": 1, "use_count": 3, "files": [],
+         "used_by_runs": [{"run": "/runs/a", "at": "2026-01-01T00:00:00Z"}, {"run": "/runs/b", "at": "2026-01-02T00:00:00Z"},
+                          {"bad": 1}]},
+        {"id": "m@v2", "name": "m", "version": 2, "use_count": 2, "files": []},
+        {"id": "m@v3", "name": "m", "version": 3, "files": []}]}}})
+    v1, v2, v3 = (registry.checkpoint(f"m@v{i}") for i in (1, 2, 3))
+    assert [r for r, _ in v1.used_by_runs] == ["/runs/a", "/runs/b"], "malformed entries are dropped"
+    text = v1.runs_summary()
+    assert text.index("/runs/b") < text.index("/runs/a"), "newest first"
+    assert "1 earlier use(s) not listed" in text
+    assert "none from a recorded run" in v2.runs_summary() and v3.runs_summary() == "no run recorded"
+
+
+@needs_node
+def test_models_dock_shows_runs_recorded_from_provenance(workspace, tmp_path):
+    ml_root, store = workspace
+    record = _cli(store, "register", str(_model_json(tmp_path / "m.json")), "--name", "used")
+    run = tmp_path / "run"
+    run.mkdir()
+    (run / "trech_provenance.jsonl").write_text(json.dumps({"phase": "run_start", "config_hash": "c", "model_artifacts": {
+        "models": [{"name": "used", "loaded": True, "sha256": record["files"][0]["sha256"]}]}}) + "\n")
+    panel = ModelsPanel(REPO, store, confirm=lambda *_: True, ml_root=ml_root)
+    assert panel.record_run_usage(run) == f"model checkpoints used: {record['id']}"
+    assert panel.select(record["id"])
+    assert f"Used by runs:\n  {run.resolve()}" in panel.details.toPlainText()
+    panel.shutdown()

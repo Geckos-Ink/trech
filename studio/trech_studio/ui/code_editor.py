@@ -8,8 +8,9 @@ from __future__ import annotations
 
 from pathlib import Path
 import re
-from typing import Optional
+from typing import Optional, Tuple
 
+from ..models import array_entry_text, in_models_array, models_array_spans
 from PySide6.QtCore import QRegularExpression, QStringListModel, Qt, Signal
 from PySide6.QtGui import (
     QColor,
@@ -483,13 +484,37 @@ class CodeEditor(QWidget):
         self._update_dirty_indicator()
         return self._scenario
 
-    def insert_snippet(self, snippet: str, include_line: Optional[str] = None) -> bool:
-        """Insert ``snippet`` at the cursor of the visible source as one undoable edit. When given,
-        ``include_line`` goes after the file's last top-of-file ``TRECH_INCLUDE`` (or first line)
-        unless the file already contains it. Nothing is saved; the draft becomes dirty."""
+    def insert_model_entry(self, entry: str, include_line: Optional[str] = None) -> Tuple[bool, str]:
+        """Insert a ``TRECH_ML.modelEntry(...)`` where a scenario reads it: in a ``models: [...]``
+        array. At the cursor when the cursor sits directly in one; otherwise at the end of the
+        file's only ``models: [...]`` array; refused when the file has none or several and the
+        cursor is in none. Commas are added as the array needs. Returns ``(inserted, message)``."""
+        if self._path is None:
+            return False, "no scenario source is open"
+        text = self.text()
+        position = self.editor.textCursor().position()
+        if in_models_array(text, position):
+            return self.insert_snippet(array_entry_text(text, position, entry), include_line), \
+                "inserted at the cursor, in a models: [...] array"
+        spans = models_array_spans(text)
+        if len(spans) == 1:
+            close = spans[0][1]
+            line = text.count("\n", 0, close) + 1
+            return self.insert_snippet(array_entry_text(text, close, entry), include_line, position=close), \
+                f"the cursor was not in a models: [...] array; added to the end of the one on line {line}"
+        reason = "has no models: [...] array" if not spans else f"has {len(spans)} models: [...] arrays"
+        return False, f"not inserted: the cursor is not in a models: [...] array and the file {reason}; place the cursor in one"
+
+    def insert_snippet(self, snippet: str, include_line: Optional[str] = None, position: Optional[int] = None) -> bool:
+        """Insert ``snippet`` at the cursor (or at ``position``) of the visible source as one
+        undoable edit. When given, ``include_line`` goes after the file's last top-of-file
+        ``TRECH_INCLUDE`` (or first line) unless the file already contains it. Nothing is saved;
+        the draft becomes dirty."""
         if self._path is None:
             return False
         cursor = self.editor.textCursor()
+        if position is not None:
+            cursor.setPosition(position)
         cursor.beginEditBlock()
         cursor.insertText(snippet)
         end = cursor.position()

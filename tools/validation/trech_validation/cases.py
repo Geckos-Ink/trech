@@ -1047,6 +1047,22 @@ SECONDARY_SPECIES = ("gamma", "electron", "positron", "optical_photon", "neutron
                      "proton", "alpha", "ion", "other")
 
 
+def _species_shape_ok(entry: Dict, unit: str = "") -> bool:
+    """One class of a per-species split (since 2026-12-03): min <= mean <= max, a
+    non-negative min, and, when the shape is defined, an admissible excess kurtosis
+    (>= skewness² - 2); an undefined shape has null skewness and kurtosis."""
+    suffix = f"_{unit}" if unit else ""
+    lo, mean, hi = entry.get("min" + suffix), entry.get("mean" + suffix), entry.get("max" + suffix)
+    if lo is None or mean is None or hi is None:
+        return False
+    if not (0.0 <= float(lo) <= float(mean) + 1e-12 and float(mean) <= float(hi) * (1.0 + 1e-12) + 1e-12):
+        return False
+    skew, kurt = entry.get("skewness"), entry.get("excess_kurtosis")
+    if entry.get("shape_defined") is True:
+        return skew is not None and kurt is not None and float(kurt) >= float(skew) ** 2 - 2.0 - 1e-9
+    return entry.get("shape_defined") is False and skew is None and kurt is None
+
+
 def _event_class_split_checks(s: Dict, n: int, species_zero: Dict[str, Any],
                               primary_class: Optional[str]) -> Tuple[Dict[str, bool], Dict]:
     """Checks of the whole-event deposit/step-length split by stepping-particle class.
@@ -1075,6 +1091,7 @@ def _event_class_split_checks(s: Dict, n: int, species_zero: Dict[str, Any],
             and float(block[sp][f"max_{unit}"]) <= event_max * (1.0 + 1e-9) + 1e-12
             and float(block[sp].get("zero_fraction", -1.0)) >= event_zero - 1e-12
             for sp in SECONDARY_SPECIES)
+        checks[prefix + "shape"] = all(_species_shape_ok(block[sp], unit) for sp in SECONDARY_SPECIES)
         return means
 
     edep_means = block_checks(
@@ -1200,6 +1217,11 @@ class SystemEventMultiplicityConsistent(ValidationCase):
                 round((1.0 - electron_zero) * n) >= photoelectric > 0,
             # A 100 keV photon is far below the 1.022 MeV pair threshold.
             "no_positrons_below_pair_threshold": species_mean["positron"] == 0.0,
+            # Each species' shape (since 2026-12-03): ordered extremes, admissible kurtosis.
+            "species_shape": all(_species_shape_ok({
+                field: s.get(f"system_event_secondaries_{sp}_{field}")
+                for field in ("min", "mean", "max", "shape_defined", "skewness", "excess_kurtosis")})
+                for sp in SECONDARY_SPECIES),
         }
         class_checks, class_info = _event_class_split_checks(s, n, species_zero={
             sp: s.get(f"system_event_secondaries_{sp}_zero_fraction") for sp in SECONDARY_SPECIES},
@@ -1481,6 +1503,7 @@ def _volume_class_split_checks(entry: Dict, unit: str, prefix: str) -> Tuple[Dic
         and float(split[sp][f"max_{unit}"]) <= float(hi) * (1.0 + 1e-9) + 1e-12
         and float(split[sp].get("zero_fraction", -1.0)) >= zero - 1e-12
         for sp in SECONDARY_SPECIES)
+    checks[prefix + "shape"] = all(_species_shape_ok(split[sp], unit) for sp in SECONDARY_SPECIES)
     return checks, split
 
 
@@ -1645,6 +1668,7 @@ class SystemVolumeEventEdepConsistent(ValidationCase):
                         and float(split[sp].get("zero_fraction", -1.0))
                         >= float(created.get("zero_fraction", 2.0)) - 1e-12
                         for sp in SECONDARY_SPECIES)
+                    checks["species_shape"] = all(_species_shape_ok(split[sp]) for sp in SECONDARY_SPECIES)
                 if isinstance(length, dict):
                     # A secondary's creation is a step taken in the volume, so an event
                     # with secondaries born there also has step length there.

@@ -312,8 +312,20 @@ test('usage comes from run provenance hashes and is counted once per run', () =>
   const c = store.read().models.demo.checkpoints[0];
   assert.equal(c.use_count, 1);
   assert.ok(c.last_used_at);
+  eq(c.used_by_runs.map((r) => r.run), [path.resolve(run)]);
+  assert.equal(c.used_by_runs[0].at, c.last_used_at);
   store.touch({ ids: ['demo@v1'] });
   assert.equal(store.summary().models[0].use_count, 2);
+  assert.equal(store.read().models.demo.checkpoints[0].used_by_runs.length, 1, 'a touch by id names no run');
+  for (let i = 0; i < 22; i++) {
+    const other = path.join(dir, 'runs', 'r' + i);
+    write(other, 'trech_provenance.jsonl', JSON.stringify({ phase: 'run_start', config_hash: 'h' + i, model_artifacts: { models: [
+      { name: 'demo', loaded: true, sha256: rec.files[0].sha256 }] } }) + '\n');
+    store.touchRun(other);
+  }
+  const runs = store.read().models.demo.checkpoints[0].used_by_runs.map((r) => path.basename(r.run));
+  assert.equal(runs.length, 20, 'bounded to the 20 most recent runs');
+  eq(runs.slice(-2), ['r20', 'r21']);
 });
 
 test('prune keeps pinned, active and newest versions and frees least-recently-used space', () => {

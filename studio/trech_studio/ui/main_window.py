@@ -707,7 +707,9 @@ class StudioWindow(QMainWindow):
 
     # --- spectrum-prediction extension -------------------------------------------------
     def _insert_model_entry(self, snippet: str, include: str) -> None:
-        if self.code_editor.insert_snippet(snippet, include or None):
+        inserted, message = self.code_editor.insert_model_entry(snippet, include or None)
+        (self.console.log_info if inserted else self.console.log_stderr)(f"modelEntry: {message}")
+        if inserted:
             self._code_dock.setVisible(True)
             self._code_dock.raise_()
             self.code_editor.editor.setFocus()
