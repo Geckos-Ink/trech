@@ -178,6 +178,8 @@ its own `*.build_record.json` written by `tools/torch/publish_domain_learner.py`
   (`git config core.hooksPath scripts/git-hooks`) runs `--pre-commit`, which regenerates and stages
   the report only when a staged path matches `is_relevant` or when the validation report is older
   than `TRECH_PURITY_MAX_AGE_DAYS` (default 30). Old benchmarks also print a refresh reminder.
+  When a relevant path differs between the working tree and the index (a partly staged commit),
+  it generates from an export of the index and stages that report as a blob (2026-12-03).
   The hook never blocks a commit, and `TRECH_PURITY_HOOK=0` skips it. The static counts are a heuristic and flag disagreements; they
   never override the ledger.
 - **Learned-model validation** is owned by [training tools](../training/AGENTS.md): the committed

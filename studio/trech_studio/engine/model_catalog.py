@@ -18,7 +18,8 @@ import zipfile
 from pathlib import Path
 from typing import Dict, Iterable, List, Optional, Sequence
 
-from ..model_catalog import ModelEntry, describe_model, is_model_payload, outcome_decisions
+from ..model_catalog import (ModelEntry, describe_model, is_model_payload, outcome_decisions, search_report_path,
+                             search_summary)
 
 REPOSITORY_ROOTS = ("data", "examples", "projects", "ml")
 GENERATED_ROOT = "build/arch"
@@ -164,7 +165,17 @@ def scan_models(repo_root: Path, store: Optional[Path] = None,
             continue
         if isinstance(data, dict) and data.get("schema") == "trech_arch_outcome_v1":
             scan.outcomes += 1
+            search, note = None, ""
+            report_path = search_report_path(data, path)
+            if report_path is not None:
+                try:
+                    search = search_summary(json.loads(report_path.read_text(encoding="utf-8")), data)
+                    if search is None:
+                        note = f"search report has no candidate history: {report_path}"
+                except (OSError, UnicodeDecodeError, json.JSONDecodeError) as error:
+                    note = f"search report not readable: {report_path} ({error})"
             for model, decision in outcome_decisions(data, path).items():
+                decision.search, decision.search_note = search, note
                 decisions.setdefault(str(Path(model).resolve()), []).append(decision)
             continue
         if is_model_payload(data):

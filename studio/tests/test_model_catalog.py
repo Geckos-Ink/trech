@@ -126,6 +126,42 @@ def test_outcome_decisions_and_run_join(tmp_path):
     assert attach_run([entry], None) == 0 and entry.run_context is None
 
 
+def test_search_report_rows_beside_the_decision(tmp_path):
+    from trech_studio.engine.model_catalog import scan_models
+    report = {"schema": "evolvo_search_v1", "stop_reason": "patience", "evaluations": 3, "unique_architectures": 3,
+              "best": {"signature": "mlp(w=16)", "loss": 0.09, "params": 337, "score": -2.1},
+              "history": [
+                  {"index": 0, "generation": 0, "origin": "seed", "signature": "identity", "params": 3,
+                   "loss": 0.93, "score": -0.04, "epochs": 161, "stop_reason": "plateau", "cached": False},
+                  {"index": 1, "generation": 0, "origin": "seed", "signature": "mlp(w=16)", "params": 337,
+                   "loss": 0.09, "score": -2.1, "epochs": 400, "stop_reason": "plateau", "cached": False},
+                  {"index": 2, "generation": 1, "origin": "mutation", "signature": "<b>x</b>", "params": 65,
+                   "loss": 0.16, "score": -1.7, "epochs": 90, "stop_reason": "budget", "cached": True}]}
+    (tmp_path / "repo").mkdir()
+    write(tmp_path / "job_evolvo.search.json", report)
+    write(tmp_path / "job.classic.json", dense(["a"], ["y"]))
+    write(tmp_path / "job.outcome.json", {
+        "schema": "trech_arch_outcome_v1", "name": "job",
+        "classic": {"model": str(tmp_path / "job.classic.json")},
+        "evolvo": {"model": str(tmp_path / "job_evolvo.json"), "reported_selection_loss": 0.09,
+                   "search": {"report": "job_evolvo.search.json"}},
+        "decision": {"ok": True, "generator": "classic", "model": str(tmp_path / "job.classic.json"),
+                     "reason": "the classic reference kept"}})
+    scan = scan_models(tmp_path / "repo", None, [tmp_path])
+    entry = next(e for e in scan.entries if e.path.name == "job.classic.json")
+    search = entry.decisions[0].search
+    assert search["evaluations"] == 3 and [r["index"] for r in search["rows"]] == [0, 1, 2]
+    assert search["rows"][1]["mark"] == "selected, overall best" and search["rows"][0]["mark"] == ""
+    page = entry_html(entry)
+    assert "Search: 3 evaluations, 3 unique architectures, stopped by patience." in page
+    assert "selected, overall best" in page and "&lt;b&gt;x&lt;/b&gt;" in page and "<b>x</b>" not in page
+    # A named report that is missing is reported, not silently dropped.
+    (tmp_path / "job_evolvo.search.json").unlink()
+    scan = scan_models(tmp_path / "repo", None, [tmp_path])
+    entry = next(e for e in scan.entries if e.path.name == "job.classic.json")
+    assert entry.decisions[0].search is None and "search report not readable" in entry_html(entry)
+
+
 def test_details_escape_file_text():
     entry = describe_model(dense(["<b>x</b>"], ["y"], note="<script>alert(1)</script>"), Path("m.json"))
     page = entry_html(entry)

@@ -447,6 +447,15 @@ so named `ctx.predict` calls, cascades and operators cannot use it until you wri
 module is binary. A `.pt` that is a weights-only `torch.save` checkpoint (no compiled code) is
 not a loadable module and is not listed.
 
+A model that a `trech arch` job produced shows the job's decision (chosen, classic reference,
+evolved but not chosen) and, since 2026-12-03, the Evolvo search behind it: the evaluation
+count, the number of unique architectures, why the search stopped, and one row per evaluated
+candidate (generation, origin, signature, parameters, selection loss, score, epochs, stop reason,
+cached). The row the worker returned is marked *selected* and the search's best-scoring row
+*overall best*; the two can differ because the selection loss favours small models less than the
+score does. The rows come from the `.search.json` file the outcome names; when that file is gone
+the details say so. Only the first 200 candidates are listed.
+
 The **Models** dock (**Models** menu) lists the `ml/` definition files (`*.model.js`,
 `*.search.js`) in a JS editor. Each edit is re-inspected from the unsaved draft by
 `tools/ml/bin/trech-ml.cjs`, so structure IDs, parameter counts, search candidates and errors

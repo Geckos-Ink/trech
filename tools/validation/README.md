@@ -25,6 +25,12 @@ The orchestrator script `scripts/run_validation_suite.sh` does steps 1 and 2 in 
 It also fetches PubChem records needed by reaction scenarios into a build-local
 cache (`PUBCHEM_CACHE`, default `${RUNS_DIR}/pubchem_cache`) and sets
 `TRECH_PUBCHEM_CACHE_DIR` for those runs.
+Before any run, the suite gates on the engine's lattice methods and field arbitration: CTest
+`trech_lattice_continuum`, `trech_field_evolution`, `trech_field_evolution_walls`,
+`trech_field_evolution_cross_run` and `trech_field_evolution_invariant` must pass (about 50 s;
+`SKIP_FIELD_GATE=1` skips the gate). The last of these runs the lava lamp and the glass furnace
+with `--param engine_field_evolution=true` and `=false` and requires their own emits to be
+byte-identical: the validation companion's field grading must never change the scenario.
 Every scenario run passes `--strict-config`, so a config key the engine never reads, or an
 `onInit` override path it did not apply, stops the suite and names the run (its stderr is kept in
 `${RUNS_DIR}/validation_suite_last_run.stderr`). `STRICT_CONFIG=0` downgrades these to warnings.
@@ -138,6 +144,14 @@ commit stages a path that can change the report (`examples/scenarios/`, `js/`, `
 benchmarks also print a reminder to run `scripts/run_validation_suite.sh`, because regenerating the
 report cannot refresh them. The hook never blocks a commit; skip it once with
 `TRECH_PURITY_HOOK=0 git commit …`.
+
+If you commit only part of your changes (`git add -p`, or a relevant file left unstaged or
+untracked), the working tree is not what the commit contains. Since 2026-12-03 the hook then
+exports the staged tree to a temporary folder (`git checkout-index`, about 1–2 s), generates the
+report there and stages that report directly, leaving your working-tree copy as it is. For example,
+staging an edit to `lava_lamp.js` while an edit to `glass_from_sand.js` stays unstaged commits a
+report that counts the first and not the second. Earlier hooks generated from the working tree and
+could commit a report describing changes the commit did not contain.
 
 ## Adding a case
 

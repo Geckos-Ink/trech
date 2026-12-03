@@ -81,6 +81,10 @@ const BALANCED_SUBSTEPS = 4;
 const precisionProfile = TRECH_PARAMETER("precision_profile");
 const cellsPerSide = TRECH_PARAMETER("cells_per_side");
 const simulationTicks = TRECH_PARAMETER("simulation_ticks");
+// The validation companion may grade the engine's field methods against the run's own charge
+// temperatures (glass_from_sand.validation.js, observeFrame). It owns that declaration and its
+// parameter; this script declares no field and only reserves the emit the companion asks for.
+const validationFrameEmits = TRECH_CHECKS["glass_from_sand"].observeFrameEmits();
 const subStepsPerTick = TRECH_PARAMETER("sub_steps_per_tick");
 const furnaceTemperatureK = TRECH_PARAMETER("furnace_temperature_k");
 const ambientTemperatureK = TRECH_PARAMETER("ambient_temperature_k");
@@ -1436,7 +1440,7 @@ globalThis.TRECH_CONFIG = {
   models: MODELS,
   system: { enable: true, mode: "transient", frame: "observer", ensemble: "glass_furnace" },
   // The harvest sideband adds up to three conduction-set and six pair-state emits per tick.
-  hooks: { maxStepCallbacks: 1, maxEmitsPerCallback: emitTrainingRows ? 18 : 8,
+  hooks: { maxStepCallbacks: 1, maxEmitsPerCallback: (emitTrainingRows ? 17 : 7) + validationFrameEmits,
            // The final learner state carries its reservoir rows (tens of MB).
            maxEmitPayloadBytes: learnDomains === "off" ? 524288 : 268435456 },
   viz: TRECH_VIEWS["glass_from_sand"]["viz1"](),

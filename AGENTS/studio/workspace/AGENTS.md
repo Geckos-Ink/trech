@@ -132,7 +132,10 @@ per-output error; `stage_summaries` is the flat form tests assert on),
   `routing_domain` ranges. Parameter counts are stored weights, or the
   generator's recorded count for TorchScript. A missing domain or holdout is stated in words.
   `StudioWindow._sync_model_browser` passes the loaded run's `model_artifacts` so used models are
-  matched by SHA-256 and show their registered role, kind and required context. Groups are origin,
+  matched by SHA-256 and show their registered role, kind and required context. A `trech arch`
+  decision also shows its Evolvo search table (2026-12-03): the scanner reads the outcome's
+  `evolvo.search.report` and pure `search_summary` lists each candidate, marking the worker's
+  selected row and the search's overall best. Groups are origin,
   unnamed input context, scale band or folder; Studio names no system. Since 2026-12-02 it also
   lists `.pt` modules described only by a `trech_torchscript_io_v1` sidecar (skipped when an
   `.arch.json` twin exists; a missing module or a sidecar `model_sha256` that differs from the

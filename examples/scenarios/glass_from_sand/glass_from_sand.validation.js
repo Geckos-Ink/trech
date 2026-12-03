@@ -93,10 +93,17 @@ TRECH_CHECKS["glass_from_sand"] = {
 // Property source: the cascade's per-face conduction coefficient c (1/s) on the cell pitch
 // gives the diffusivity c * pitch^2; a floor or roof contact is one face at the same c.
 const GLASS_CHARGE_FIELD = {enabled: null};
-TRECH_CHECKS["glass_from_sand"].observeFrame = function(ctx, observed) {
-  // Read on first use (TRECH_PARAMETER may be read once per run; the physics script never reads it).
+// The parameter is read once and declared while the script loads (the physics script calls
+// observeFrameEmits to reserve the emit), so `--param engine_field_evolution=false` is a known
+// override. Read only from the first hook, it was unknown when the CLI checked its overrides.
+function glassChargeFieldEnabled() {
   if (GLASS_CHARGE_FIELD.enabled === null) GLASS_CHARGE_FIELD.enabled = !!TRECH_PARAMETER("engine_field_evolution");
-  if (!GLASS_CHARGE_FIELD.enabled) return;
+  return GLASS_CHARGE_FIELD.enabled;
+}
+// Emits per tick the observer adds (the scenario reserves them in its hook budget).
+TRECH_CHECKS["glass_from_sand"].observeFrameEmits = function() { return glassChargeFieldEnabled() ? 1 : 0; };
+TRECH_CHECKS["glass_from_sand"].observeFrame = function(ctx, observed) {
+  if (!glassChargeFieldEnabled()) return;
   const {cells, final, tick, timeS, params, geometry: g, conditions} = observed;
   const CELL_COUNT = g.cellCount, CELL_PITCH_MM = g.cellPitchMm;
   const c = params.conduction_coefficient;

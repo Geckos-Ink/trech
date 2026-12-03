@@ -465,6 +465,14 @@ if (TRECH_ENABLE_GEANT4 AND Python3_Interpreter_FOUND)
       "$<TARGET_FILE:trech>")
   set_tests_properties(trech_precision_target PROPERTIES TIMEOUT 600)
 endif()
+# Engine field evolution never feeds back: the lamp's and the furnace's normal-path emits are
+# byte-identical with their validation companion's ctx.evolveField on or off.
+if(Python3_Interpreter_FOUND)
+  add_test(NAME trech_field_evolution_invariant
+    COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/test_field_evolution_invariant.py"
+      "$<TARGET_FILE:trech>")
+  set_tests_properties(trech_field_evolution_invariant PROPERTIES TIMEOUT 600)
+endif()
 # A run that stops before Geant4 (evaluate, config, onInit, Geant4 setup) writes one run_failed
 # provenance record with a checked trace reference; runs that already write provenance do not.
 if (TRECH_ENABLE_GEANT4 AND Python3_Interpreter_FOUND)

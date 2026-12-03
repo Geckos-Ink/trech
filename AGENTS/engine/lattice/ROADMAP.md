@@ -16,7 +16,6 @@ dated record below, and queue its residuals in the same change.
 
 - **P1** · R3 · Make the arbitration beat the best full-coverage single method in every phase, not only overall. The lamp now wins overall (0.100 vs 0.127 K) and in its first and last windows, but only ties conduction in the middle window (0.099 vs 0.100 K, oracle 0.020 K). The furnace's heating window only ties persistence (48.8 vs 49.0 K, oracle 24.0 K). Candidates: per-domain policies instead of one global policy; the learned operator's abstention (it covers 49 % of furnace cells while heating); and the blind first informative call, where only the median prior is possible. ([detail](AGENTS.md#recorded-arbitration-on-the-lava-lamp-default-600-s-2026-11-19))
 - **P2** · R3 · Open question: should continuum fields emerge from the engine? Scenarios no longer declare fields (2026-11-20); only validation companions do, to grade. If fields should emerge, the engine would derive them from the declared materials, composition and structure: the region and cells from geometry volumes (the canonical config carries their shapes, placements and materials), the transport properties from the cascade over the Geant4 base, and the exchanges from contacts and conditions. The validation declarations would then grade that emergent field. Decide with the owner first. ([detail](AGENTS.md#points-to-keep-stable))
-- **P2** · R5 · Rerun the lamp and the furnace with `engine_field_evolution=false` after the 2026-11-20 move of their field declarations into the validation companions, and confirm the normal-path emits are byte-identical with the default run (only `trech inspect` was checked). ([detail](#2026-11-20--field-declarations-moved-out-of-the-scenarios))
 - **P2** · R4 · Held-out grading on the scenarios. Export and frozen restore now exist (`export_state`, `options.warm_start`, 2026-11-20). Run the lamp (heater 318 K) and the furnace (1820 K) from a state exported on their default conditions as the gate-2 evidence. ([detail](#promotion-gates))
 - **P2** · R4 · The `learned_operator` forgets (default `DomainLearner` forgetting), so an exported state covers only the late phase it saw last. Deployed frozen on its own regime, it predicted 14% of cells in the opening window, against 51% while it was learning; it abstained on the rest. Its law is time-invariant by design (`tendencyPredictor` off), so give it a stationary reservoir. That changes the pinned lamp and furnace records, which must be re-pinned in the same change. ([detail](AGENTS.md#cross-run-state-2026-11-20))
 - **P2** · R4 · Teacher-only grading. On the lamp and the furnace, the reference is the scenario's own authored column or operator output. The `learned_operator`'s wins (0.067 K lamp, 2.3 K furnace on its cells) therefore measure how well it distils that teacher, not physical accuracy. The summary labels them since 2026-12-03 (`reference_kind: "teacher"`, `independent_anchor: false`, [record](#2026-12-03--convective-walls-and-the-reference-kind)). Remaining: add a teacher-free score next to them: twin self-consistency for every method, or a Geant4/measured anchor where one exists. Gate 4 (independent anchor) still blocks adoption until then. ([detail](AGENTS.md#recorded-arbitration-on-the-lava-lamp-default-600-s-2026-11-19))
@@ -32,12 +31,32 @@ dated record below, and queue its residuals in the same change.
 
   ([detail](AGENTS.md#goal))
 - **P2** · R4 · Deterministic learner capacity. `hostComputeBudget()` times the host, so unpinned predictive arbitration varies run to run (furnace middle window 0.39–0.70 K). Recorded runs pin `TRECH_COMPUTE_BUDGET` and the summary records it. Decide whether engine-internal learners should take a declared capacity by default. ([detail](AGENTS.md#points-to-keep-stable))
-- **P2** · R5 · Automate the invariants: validation cases run the lamp and the furnace with `engine_field_evolution` on and off and require identical normal-path emits, and the suite gates on `trech_lattice_continuum` and `trech_field_evolution`. ([detail](AGENTS.md#points-to-keep-stable))
 - **P2** · R2 · A cascade output for the carrier's own viscosity: the lamp's declaration borrows the effective dynamic viscosity that drives wax drag. ([detail](AGENTS.md#recorded-arbitration-on-the-lava-lamp-default-600-s-2026-11-19))
 - **P2** · R7 · Cost: the convective lattice dominates (3.9·10⁸ cell-steps on the lamp) yet is selected for 1–3 % of cells. Its free-fall timestep bound is ≈50× more conservative than the observed flow (Mach 0.0026). Add a deterministic, observed-Mach-controlled dt and kernel speed-ups (loop fusion, deterministic threading). Consider letting the arbiter's evidence pause a method that has not been selected for many calls, with a periodic probe. ([detail](AGENTS.md#recorded-arbitration-on-the-lava-lamp-default-600-s-2026-11-19))
 - **P2** · R5 · Temporal convergence of the convective lattice (Mach target 0.15 → 0.075) since the staggered-mode fix, and an independent 3D convection anchor with uncertainty at the lamp's aspect ratio. ([detail](#promotion-gates))
 - **P3** · R6 · Studio: show the per-cell selection, method fields, coverage, policies and per-method error domains from the `field_evolution` emits. ([detail](AGENTS.md#source-map))
 - **gated** · Adoption (owner): once the gates below pass, decide whether a scenario such as the lamp adopts the engine's arbitrated `field` instead of its authored column, retiring the column to a validation reference through the [migration ledger](../../scenarios/migrations/ROADMAP.md). ([detail](#promotion-gates))
+
+## 2026-12-03 — The on/off invariant, automated
+
+- [x] Bug found on the way: the furnace's companion read `engine_field_evolution` only in its
+  first hook, so the CLI, which checks overrides once the script has loaded, refused
+  `--param engine_field_evolution=false` as unknown. The furnace could not turn the companion
+  off. It now declares the parameter while loading (`observeFrameEmits`, as the lamp does) and
+  reserves its one emit from it: the default config is unchanged (`trech inspect` differs only
+  in listing the parameter), and with the companion off the per-callback budget is one lower.
+- [x] CTest `trech_field_evolution_invariant` ([`test_field_evolution_invariant.py`](../../../tests/test_field_evolution_invariant.py))
+  runs the lamp (30 s, 10 ticks) and the furnace (20 ticks) with the companion on and off: the
+  `false` runs write no `field_evolution` emit, the `true` runs write one per frame or tick
+  (`feeds_back: false`, summary `reference_kind: "teacher"`), every other emit is byte-identical
+  in order, and the scores differ only in the emit count, the emit guardrail and the lattices'
+  law checks. About 20 s.
+- [x] Default-horizon rerun (the open item since the 2026-11-20 move): the furnace (150 ticks,
+  152 vs 151 + 1 emits) and the lamp (default duration, 123 vs 121 + 2 emits) write
+  byte-identical normal-path emits with the companion on and off. With it on the furnace takes
+  43 s against 4 s and the lamp 117 s against 19 s (the arbitration's cost, queued under R7).
+- [x] `scripts/run_validation_suite.sh` gates on `trech_lattice_continuum` and every
+  `trech_field_evolution*` entry before any scenario run (`SKIP_FIELD_GATE=1` skips it).
 
 ## 2026-12-03 — Held walls at a bounded scalar relaxation, and a split test
 

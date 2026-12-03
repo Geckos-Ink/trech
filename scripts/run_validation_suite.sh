@@ -42,6 +42,9 @@
 #   TRECH_ML_PYTHON (default: the build cache value, else build/render-venv) interpreter for
 #                   every Python step; it must import numpy
 #   SKIP_BUILD      (default: 0)              set to 1 to skip the build step
+#   SKIP_FIELD_GATE (default: 0)              set to 1 to skip the lattice/field-evolution gate:
+#                                             CTest trech_lattice_continuum, trech_field_evolution*
+#                                             (incl. the on/off invariant) must pass before any run
 #   SKIP_SCENARIOS  (default: 0)              set to 1 to skip running scenarios
 #   SKIP_GOW        (default: 0)              set to 1 to skip the glass-of-water validator
 #   SKIP_H2O        (default: 0)              set to 1 to skip the h2o_fluid regression run
@@ -159,15 +162,31 @@ if [[ "${PUBCHEM_MODE}" == "cache-only" && "${SKIP_SCENARIOS}" != "1" && "${SKIP
   prepare_pubchem --all --write-snapshot "${RUNS_DIR}/pubchem_input_snapshot.json"
 fi
 
+SKIP_FIELD_GATE="${SKIP_FIELD_GATE:-0}"
 if [[ "${SKIP_BUILD}" != "1" ]]; then
   echo "==> Building (preset=${BUILD_PRESET})"
   cmake --build --preset "${BUILD_PRESET}" --target trech >/dev/null
+  if [[ "${SKIP_FIELD_GATE}" != "1" ]]; then
+    cmake --build --preset "${BUILD_PRESET}" --target test_lattice_continuum test_field_evolution >/dev/null
+  fi
 fi
 
 TRECH_BIN="${RUNS_DIR}/trech"
 if [[ ! -x "${TRECH_BIN}" ]]; then
   echo "error: trech binary not found at ${TRECH_BIN}; build the project first." >&2
   exit 2
+fi
+
+# Gate: the engine's lattice methods and field arbitration (exact and analytic anchors, held
+# walls, cross-run state) and the invariant that the lamp's and furnace's own emits do not change
+# with their companion's ctx.evolveField on or off. A failure stops the suite before any run.
+if [[ "${SKIP_FIELD_GATE}" != "1" ]]; then
+  echo "==> Field-evolution gate (CTest)"
+  ctest --test-dir "${RUNS_DIR}" -R '^trech_(lattice_continuum|field_evolution.*)$' -j 4 \
+    --output-on-failure >/dev/null || {
+    echo "error: the lattice/field-evolution gate failed; rerun: ctest --test-dir ${RUNS_DIR} -R '^trech_(lattice_continuum|field_evolution.*)\$' --output-on-failure" >&2
+    exit 1
+  }
 fi
 
 case "${STRICT_CONFIG}" in

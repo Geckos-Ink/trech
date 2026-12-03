@@ -90,10 +90,64 @@ def check_pre_commit_rules() -> None:
         fail(f"benchmark age: expected 45 days, got {age}")
 
 
+def check_pre_commit_partial_staging() -> None:
+    """A partly staged commit gets the report of its staged tree, not of the working tree.
+
+    In a scratch repository holding the paths the generator reads, stage a new literal in one
+    bundle and leave a different one unstaged in another. The hook must stage the report the
+    staged tree generates (it carries the staged literal, not the unstaged one) and leave the
+    working-tree report untouched.
+    """
+    import os
+    import subprocess
+    import tempfile
+
+    def git(cwd: Path, *args: str, **kw) -> str:
+        return subprocess.run(["git", *args], cwd=cwd, check=True, capture_output=True, text=True, **kw).stdout
+
+    with tempfile.TemporaryDirectory(prefix="trech_purity_hook_") as tmp:
+        repo = Path(tmp)
+        prefixes = ["examples/", "js/", "data/", "projects/", "tools/validation/", "scripts/", "docs/validation/", "ml/"]
+        import shutil
+        for name in (p for p in git(ROOT, "ls-files", "-z", "--", *prefixes).split("\0") if p):
+            source = ROOT / name  # the working tree, so the hook under test is this checkout's
+            if source.is_file():
+                (repo / name).parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(source, repo / name)
+        git(repo, "init", "-q")
+        git(repo, "add", "-A")
+        git(repo, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "-m", "base")
+        report = purity.rel(purity.DEFAULT_OUTPUT)
+        bundles = sorted(p.name for p in purity.SCENARIOS_DIR.iterdir() if (p / f"{p.name}.js").exists())
+        staged_file = repo / "examples" / "scenarios" / bundles[0] / f"{bundles[0]}.js"
+        unstaged_file = repo / "examples" / "scenarios" / bundles[1] / f"{bundles[1]}.js"
+        staged_file.write_text(staged_file.read_text() + "\nconst __hookStaged = 4321.5;\n")
+        git(repo, "add", "--", f"examples/scenarios/{bundles[0]}/{bundles[0]}.js")
+        unstaged_file.write_text(unstaged_file.read_text() + "\nconst __hookUnstaged = 8765.25;\n")
+        before = (repo / report).read_text(encoding="utf-8")
+        env = dict(os.environ, PYTHONPATH=str(repo / "tools" / "validation"), TRECH_PURITY_HOOK="1")
+        hook = subprocess.run([sys.executable, "-I", "-c",
+                               "import sys; sys.path.insert(0, sys.argv[1]); from trech_validation import purity; "
+                               "sys.exit(purity.main(['--pre-commit', '--max-age-days', '1e9']))",
+                               str(repo / "tools" / "validation")],
+                              cwd=repo, env=env, capture_output=True, text=True)
+        if hook.returncode != 0 or "generated from the staged tree" not in hook.stdout:
+            fail(f"pre-commit partial staging: hook did not use the staged tree:\n{hook.stdout}{hook.stderr}")
+        staged = git(repo, "show", ":" + report)
+        bundle_line = lambda text, name: text.split(f"\n### {name}\n", 1)[1].split("\n### ", 1)[0]
+        if bundle_line(staged, bundles[0]) == bundle_line(before, bundles[0]):
+            fail("pre-commit partial staging: the staged report misses the staged bundle change")
+        if bundle_line(staged, bundles[1]) != bundle_line(before, bundles[1]):
+            fail("pre-commit partial staging: the staged report counts an unstaged change")
+        if (repo / report).read_text(encoding="utf-8") != before:
+            fail("pre-commit partial staging: the working-tree report was rewritten")
+
+
 def main() -> int:
     check_lexer()
     check_zones()
     check_pre_commit_rules()
+    check_pre_commit_partial_staging()
     reports, _ = purity.build_reports()
     bundles = sorted(p.name for p in purity.SCENARIOS_DIR.iterdir()
                      if p.is_dir() and (p / f"{p.name}.js").exists())

@@ -61,6 +61,10 @@ class ArchDecision:
     reason: str
     ok: bool
     outcome_path: str
+    # The Evolvo search behind the decision (``search_summary``), or None; ``search_note`` says
+    # why it is absent when the outcome names a report that could not be read.
+    search: Optional[Dict[str, Any]] = None
+    search_note: str = ""
 
 
 @dataclass
@@ -299,6 +303,51 @@ def outcome_decisions(outcome: Dict[str, Any], outcome_path: Path) -> Dict[str, 
     return out
 
 
+SEARCH_ROW_LIMIT = 200
+
+
+def search_report_path(outcome: Dict[str, Any], outcome_path: Path) -> Optional[Path]:
+    """The ``.search.json`` an outcome's Evolvo search wrote, if it names one."""
+    evolvo = outcome.get("evolvo") if isinstance(outcome.get("evolvo"), dict) else {}
+    search = evolvo.get("search") if isinstance(evolvo.get("search"), dict) else {}
+    report = search.get("report")
+    if not report:
+        return None
+    path = Path(str(report))
+    return path if path.is_absolute() else Path(outcome_path).parent / path
+
+
+def search_summary(report: Dict[str, Any], outcome: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """Per-candidate rows of an Evolvo search report, marked against the outcome.
+
+    Each row is one evaluated architecture (index, generation, origin, signature, parameter
+    count, selection loss, score, epochs, stop reason, cached). The row the worker returned
+    (its selection loss equals the outcome's ``reported_selection_loss``) is marked
+    ``selected``, and the search's best-scoring one ``overall best``. Rows beyond
+    SEARCH_ROW_LIMIT are counted, not listed.
+    """
+    if not isinstance(report, dict) or not isinstance(report.get("history"), list):
+        return None
+    evolvo = outcome.get("evolvo") if isinstance(outcome.get("evolvo"), dict) else {}
+    selected_loss = evolvo.get("reported_selection_loss")
+    best = report.get("best") if isinstance(report.get("best"), dict) else {}
+    rows: List[Dict[str, Any]] = []
+    history = [h for h in report["history"] if isinstance(h, dict)]
+    for h in sorted(history, key=lambda h: h.get("index", 0))[:SEARCH_ROW_LIMIT]:
+        marks = []
+        if isinstance(selected_loss, (int, float)) and h.get("loss") == selected_loss:
+            marks.append("selected")
+        if best and h.get("signature") == best.get("signature") and h.get("loss") == best.get("loss"):
+            marks.append("overall best")
+        row = {k: h.get(k) for k in ("index", "generation", "origin", "signature", "params", "loss",
+                                     "score", "epochs", "stop_reason", "cached")}
+        row["mark"] = ", ".join(marks)
+        rows.append(row)
+    return {"stop_reason": report.get("stop_reason"), "evaluations": report.get("evaluations"),
+            "unique_architectures": report.get("unique_architectures"), "rows": rows,
+            "omitted": max(0, len(history) - SEARCH_ROW_LIMIT)}
+
+
 def attach_run(entries: Iterable[ModelEntry], manifest: Optional[Dict[str, Any]]) -> int:
     """Mark entries a loaded run used (same SHA-256 as its recorded snapshot). Returns matches."""
     for entry in entries:
@@ -372,6 +421,30 @@ def parameters_text(entry: ModelEntry) -> str:
     return "–" if entry.parameters is None else f"{entry.parameters:,}"
 
 
+def _number(value: Any, digits: int = 4) -> str:
+    if isinstance(value, bool) or value is None:
+        return "" if value is None else str(value).lower()
+    if isinstance(value, float):
+        return f"{value:.{digits}g}"
+    return str(value)
+
+
+def _search_html(decision: ArchDecision, esc) -> str:
+    """The search report's candidate table under its outcome decision."""
+    if decision.search is None:
+        return f"<p><small>{esc(decision.search_note)}</small></p>" if decision.search_note else ""
+    s = decision.search
+    head = (f"Search: {s.get('evaluations')} evaluations, {s.get('unique_architectures')} unique "
+            f"architectures, stopped by {s.get('stop_reason')}.")
+    columns = ("index", "generation", "origin", "signature", "params", "loss", "score", "epochs",
+               "stop_reason", "cached", "mark")
+    cells = "".join(f"<th align='left'>{esc(c.replace('_', ' '))}</th>" for c in columns)
+    rows = "".join("<tr>" + "".join(f"<td>{esc(_number(r.get(c)))}</td>" for c in columns) + "</tr>"
+                   for r in s.get("rows", []))
+    more = f"<p><small>{s['omitted']} more candidate(s) not listed.</small></p>" if s.get("omitted") else ""
+    return f"<p>{esc(head)}</p><table cellspacing='4'><tr>{cells}</tr>{rows}</table>{more}"
+
+
 def _row(label: str, value: str) -> str:
     return f"<tr><th align='left' valign='top'>{html.escape(label)}</th><td>{value}</td></tr>"
 
@@ -436,6 +509,7 @@ def entry_html(entry: ModelEntry, root: Optional[Path] = None) -> str:
         body += ("<h4>trech arch</h4><p>" + esc(f"Job {decision.job}: {decision.role}. "
                  f"Decision {verdict}, generator {decision.generator or 'none'}: {decision.reason}") +
                  "<br><small>" + esc(decision.outcome_path) + "</small></p>")
+        body += _search_html(decision, esc)
     if entry.run_context is not None:
         ctx = entry.run_context
         parts = [f"registered as {ctx.get('name') or 'unnamed'}"]

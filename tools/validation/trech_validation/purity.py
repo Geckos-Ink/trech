@@ -1160,6 +1160,45 @@ def _git(*args: str) -> str:
                           text=True).stdout
 
 
+def _unstaged_relevant(targets: set) -> List[str]:
+    """Relevant paths whose working-tree content is not what the commit will contain.
+
+    Covers unstaged edits and deletions (working tree vs index) and untracked files, which the
+    generator would read from the working tree but the commit leaves out.
+    """
+    changed = [p for p in _git("diff", "--name-only", "-z").split("\0") if p]
+    untracked = [p for p in _git("ls-files", "--others", "--exclude-standard", "-z").split("\0") if p]
+    return sorted({p for p in changed + untracked if p not in targets and is_relevant(p)})
+
+
+def generate_from_index() -> Tuple[str, str]:
+    """Generate the report and its index from the staged tree (the commit's content).
+
+    Exports the index (``git checkout-index``; submodules are not exported, and the generator
+    reads none) into a temporary directory and runs this module's generator there in a fresh
+    interpreter, so ROOT and every path it reads are the staged ones.
+    """
+    import subprocess
+    import tempfile
+    with tempfile.TemporaryDirectory(prefix="trech_purity_index_") as tmp:
+        _git("checkout-index", "-a", "--prefix=" + tmp.rstrip("/") + "/")
+        code = ("import json, sys; sys.path.insert(0, sys.argv[1]); "
+                "from trech_validation import purity; "
+                "t, i = purity.generate_all(); json.dump({'text': t, 'index': i}, sys.stdout)")
+        result = subprocess.run([sys.executable, "-I", "-c", code, str(Path(tmp) / "tools" / "validation")],
+                                cwd=tmp, check=True, capture_output=True, text=True)
+        out = json.loads(result.stdout)
+        return out["text"], out["index"]
+
+
+def _stage_text(path: Path, content: str) -> None:
+    """Stage `content` as `path` without touching the working-tree file."""
+    import subprocess
+    blob = subprocess.run(["git", "hash-object", "-w", "--stdin", "--path", rel(path)], cwd=ROOT, check=True,
+                          input=content, capture_output=True, text=True).stdout.strip()
+    _git("update-index", "--add", "--cacheinfo", f"100644,{blob},{rel(path)}")
+
+
 def pre_commit(output: Path, max_age_days: float) -> int:
     """Git pre-commit entry: regenerate and stage the report only when needed.
 
@@ -1178,14 +1217,29 @@ def pre_commit(output: Path, max_age_days: float) -> int:
     too_old = age is not None and age > max_age_days
     if not relevant and not too_old:
         return 0
+    # A partly staged commit: the working tree is not what the commit contains, so the report
+    # is generated from the staged tree and staged as a blob; the working-tree copy is left as
+    # it is (it matches the working tree, which the next commit regenerates).
+    partial = _unstaged_relevant(targets)
     try:
-        text, index_text = generate_all()
+        text, index_text = generate_from_index() if partial else generate_all()
     except Exception as exc:  # never block a commit on the report
         print(f"purity hook: report not regenerated ({exc})", file=sys.stderr)
         return 0
     reason = (f"{len(relevant)} relevant staged path(s)" if relevant else
               f"benchmarks {age:.0f} days old")
+    if partial:
+        reason += f"; generated from the staged tree, {len(partial)} relevant path(s) differ in the working tree"
     for path, content in ((output, text), (index_path(output), index_text)):
+        if partial:
+            try:
+                current = _git("show", ":" + rel(path))
+            except Exception:
+                current = ""
+            if current != content:
+                _stage_text(path, content)
+                print(f"purity hook: regenerated and staged {rel(path)} ({reason})")
+            continue
         current = path.read_text(encoding="utf-8") if path.exists() else ""
         if current != content:
             path.write_text(content, encoding="utf-8")

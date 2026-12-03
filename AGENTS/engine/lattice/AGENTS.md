@@ -52,6 +52,9 @@ statistics favour it.
      `teacher`, `analytic`, `measured`, `geant4`; 2026-12-03). The summary reports it and
      `independent_anchor`, so a teacher-graded figure is never read as physical accuracy.
 
+   A companion's grading never changes the scenario: CTest `trech_field_evolution_invariant`
+   (2026-12-03) requires the lamp's and the furnace's own emits to be byte-identical with
+   `engine_field_evolution` on and off, and the validation suite gates on it.
    Options carry method numerics (cell size, Mach target, twin ratio), never a method choice. A
    method that cannot represent the declared system is excluded, with its reason recorded.
 3. **Selection is statistical, prequential and engine-wide.** The domain-free

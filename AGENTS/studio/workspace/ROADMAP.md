@@ -19,7 +19,7 @@ dated record below, and queue its residuals in the same change.
 - **P2** · R6 · 3D Scene layer: highlight overlaps and re-parented/skipped volumes; an Outliner node for the medium box; keep marks across applied drafts. ([detail](#geometry-resolution-in-run-summary-2026-11-09))
 - **P2** · R6 · Histograms as plotted charts (collapsible, title-filtered sections landed 2026-12-02); a filter by row content or by volume across the tables, not only section titles. ([detail](#event-deposit-distribution-in-run-summary-2026-11-09))
 - **P2** · R6 · Detected-domains view, by current scenario: show each routed `ctx.evolve`/`ctx.react` call's rival sets (members, elements covered/uncovered/overlapping, measured vs default domain) and its unnamed groups (id, path, size) over time, link a group's path to the model browser, and colour the viewport's elements by group id. Needs the engine to record routing summaries in run outputs ([inference queue](../../engine/inference/ROADMAP.md#priority-queue)). ([detail](#model-browser-2026-11-18))
-- **P3** · R6 · Model browser residuals: show the `trech arch` job's search report (per-candidate rows) beside its outcome decision, and open a file in Studio's own editor rather than the system default. ([detail](#model-browser-formats-and-actions-2026-12-02))
+- **P3** · R6 · Model browser residual: open a file in Studio's own editor rather than the system default. ([detail](#model-browser-formats-and-actions-2026-12-02))
 - **P2** · R6 · Models dock: per-candidate search report, two-checkpoint metric diff, runs that used a checkpoint, summary rebuild on store change, `models: [...]` cursor check for inserted snippets. ([detail](#models-dock-2026-11-10))
 - **P2** · R6 · Spectra: re-inspect target choices after **Use trained run** and compare two runs' leaderboards side by side. ([detail](#spectrum-prediction-extension-2026-11-07))
 - **P3** · R6 · Code editor ignored-key residuals: the line is matched by key name, so a key built at run time (computed name, spread, `Object.assign`) is listed without a line, and two equally near same-named keys under one parent take the first; an engine-reported source position would make it exact. ([detail](#ignored-config-keys-in-the-code-editor-2026-12-02))
@@ -241,6 +241,19 @@ dated record below, and queue its residuals in the same change.
   points/metaballs) so a shaken glass renders in the viewport, not only in the offline MP4.
 
 <a name="model-browser-formats-and-actions-2026-12-02"></a>
+
+## Model browser search reports (2026-12-03)
+
+- [x] A `trech arch` outcome's Evolvo search report (`evolvo.search.report`, the `.search.json`
+  the worker writes; a relative path resolves beside the outcome) is read by the scanner and
+  summarised by the pure `search_summary`: evaluations, unique architectures, stop reason and one
+  row per candidate (index, generation, origin, signature, parameters, loss, score, epochs, stop
+  reason, cached). The row whose loss equals the outcome's `reported_selection_loss` is marked
+  *selected*, the report's `best` *overall best*. The details show the table under each decision
+  of that job; at most 200 rows, the rest counted. A named report that cannot be read is said so.
+- Verification: `studio/tests/test_model_catalog.py` 16 tests (one new); full Studio pytest 432
+  passed. On the committed live test outcome (`build/dev/tests/arch_generator/live`), the classic
+  and evolved entries both show the seven candidates with the selected row marked.
 
 ## Model browser formats and actions (2026-12-02)
 

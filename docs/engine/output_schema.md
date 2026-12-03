@@ -1257,7 +1257,8 @@ emit one `field_evolution` record per call (scenarios themselves never declare f
   tick 0.
 
 Each scenario has an `engine_field_evolution` parameter (default `true`); `false` emits none. The
-normal-path emits are byte-identical either way. The payload is the engine result (`time_s`,
+normal-path emits are byte-identical either way, which CTest `trech_field_evolution_invariant`
+checks on short runs of both scenarios. The payload is the engine result (`time_s`,
 `call`, `graded`, `reference_kind` (null on an ungraded call), `field`, `selection`, `methods`, `arbitrated_rmse`, `oracle_rmse`,
 `arbitration`, `self_consistency` when the convective lattice runs) plus the scenario's labels:
 
