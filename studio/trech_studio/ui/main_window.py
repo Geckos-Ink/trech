@@ -272,6 +272,7 @@ class StudioWindow(QMainWindow):
         self.models.status_message.connect(self.console.log_info)
         self.models.scenario_source = lambda: (self.code_editor.current_path(), self.code_editor.text())
         self.models.insert_snippet_requested.connect(self._insert_model_entry)
+        self.models.registry_changed.connect(self._refresh_model_artifacts)
         self._quantum_job.failed.connect(self._quantum_reference_failed)
         self.adaptive_controls.render_changed.connect(self._apply_render_budget)
         if hasattr(self.viewport, "precision_changed"):
@@ -706,6 +707,19 @@ class StudioWindow(QMainWindow):
         return True
 
     # --- spectrum-prediction extension -------------------------------------------------
+    def _refresh_model_artifacts(self, registry) -> bool:
+        """Re-link the loaded run's Model artifacts rows to the changed store, keeping every
+        other section (the bundle checks are not re-graded) and the panel's collapse/filter."""
+        result = getattr(self, "_loaded_run", None)
+        current = self.run_summary.summary() if hasattr(self, "run_summary") else None
+        if result is None or current is None:
+            return False
+        fresh = build_run_summary(result, registry).section("Model artifacts")
+        if fresh is None or not current.replace_section(fresh):
+            return False
+        self.run_summary.show_summary(current)
+        return True
+
     def _insert_model_entry(self, snippet: str, include: str) -> None:
         inserted, message = self.code_editor.insert_model_entry(snippet, include or None)
         (self.console.log_info if inserted else self.console.log_stderr)(f"modelEntry: {message}")

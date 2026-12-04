@@ -354,3 +354,66 @@ def format_stage(stage: StageTrust) -> str:
 
 def records_for(workspace: SpectrumWorkspace, kind: Optional[str] = None) -> Sequence[SpectrumRecord]:
     return [r for r in workspace.records if kind is None or r.kind == kind]
+
+
+@dataclass(frozen=True)
+class LeaderboardDelta:
+    """One architecture in two runs' leaderboards (``base`` → ``other``)."""
+    task: str
+    name: str
+    base_rank: Optional[int]
+    other_rank: Optional[int]
+    base_cv: Optional[float]
+    other_cv: Optional[float]
+    base_test: Optional[float]
+    other_test: Optional[float]
+    verdict: str  # "better", "worse", "within CV noise", "same", "only in base", "only in other", "no CV RMSE"
+
+    @property
+    def cv_delta(self) -> Optional[float]:
+        if self.base_cv is None or self.other_cv is None:
+            return None
+        return self.other_cv - self.base_cv
+
+
+def compare_leaderboards(base: Sequence[LeaderboardRow], other: Sequence[LeaderboardRow]) -> List[LeaderboardDelta]:
+    """Pair two runs' architecture rows by (task, architecture name) and compare their CV RMSE.
+
+    Lower RMSE is better. A change no larger than the larger of the two CV standard deviations is
+    reported as "within CV noise", not as a gain or a loss: the trainer's CV spread bounds what one
+    run can tell apart. Ranks are each run's order within its task. An architecture in only one run
+    stays one-sided; nothing is filled in. Rows keep the base's order, then the other run's new ones.
+    """
+    def ranks(rows: Sequence[LeaderboardRow]) -> Dict[Tuple[str, str], int]:
+        seen: Dict[str, int] = {}
+        out: Dict[Tuple[str, str], int] = {}
+        for row in rows:
+            seen[row.task] = seen.get(row.task, 0) + 1
+            out[(row.task, row.name)] = seen[row.task]
+        return out
+
+    base_by = {(r.task, r.name): r for r in base}
+    other_by = {(r.task, r.name): r for r in other}
+    base_rank, other_rank = ranks(base), ranks(other)
+    keys = [(r.task, r.name) for r in base] + [(r.task, r.name) for r in other if (r.task, r.name) not in base_by]
+    out: List[LeaderboardDelta] = []
+    for key in keys:
+        a, b = base_by.get(key), other_by.get(key)
+        if a is None or b is None:
+            verdict = "only in other" if a is None else "only in base"
+        elif a.cv_rmse is None or b.cv_rmse is None:
+            verdict = "no CV RMSE"
+        else:
+            delta = b.cv_rmse - a.cv_rmse
+            noise = max(a.cv_rmse_std or 0.0, b.cv_rmse_std or 0.0)
+            if delta == 0.0:
+                verdict = "same"
+            elif abs(delta) <= noise:
+                verdict = "within CV noise"
+            else:
+                verdict = "better" if delta < 0 else "worse"
+        out.append(LeaderboardDelta(
+            task=key[0], name=key[1], base_rank=base_rank.get(key), other_rank=other_rank.get(key),
+            base_cv=a.cv_rmse if a else None, other_cv=b.cv_rmse if b else None,
+            base_test=a.test_rmse if a else None, other_test=b.test_rmse if b else None, verdict=verdict))
+    return out

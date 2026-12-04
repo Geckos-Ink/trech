@@ -847,6 +847,36 @@ def test_model_manifest_links_loaded_bytes_to_stored_checkpoints() -> None:
                                     .section("Model artifacts").rows}["registered"].note
 
 
+def test_model_artifact_rows_follow_a_store_change() -> None:
+    """A store change after the run is loaded re-links the Model artifacts rows only; the other
+    sections, the filter and the collapse choices stay."""
+    from types import SimpleNamespace
+    from trech_studio.models import parse_registry
+    from trech_studio.ui.main_window import StudioWindow
+    with tempfile.TemporaryDirectory() as tmp:
+        result = load_run_result(_write_run(Path(tmp)))
+        stored = "ab" * 32
+        result.provenance[0]["model_artifacts"] = {"schema": "trech_model_artifacts_v1", "models": [
+            {"name": "registered", "path": "store/m.json", "loaded": True, "sha256": stored}]}
+        empty = parse_registry({"schema": "trech_model_registry_v1", "models": {"m": {"checkpoints": [
+            {"id": "m@v1", "name": "m", "version": 1, "files": [{"format": "generic_surrogate", "sha256": "00" * 32}]}]}}})
+        registered = parse_registry({"schema": "trech_model_registry_v1", "models": {"m": {"checkpoints": [
+            {"id": "m@v2", "name": "m", "version": 2, "role": "final", "structure_label": "linear",
+             "files": [{"format": "generic_surrogate", "sha256": stored}]}]}}})
+        assert empty.fingerprint() != registered.fingerprint()
+        panel = RunSummaryPanel()
+        summary = build_run_summary(result, empty)
+        titles = [section.title for section in summary.sections]
+        panel.show_summary(summary)
+        assert "not a stored checkpoint" in summary.section("Model artifacts").rows[0].note
+        window = SimpleNamespace(_loaded_run=result, run_summary=panel)
+        assert StudioWindow._refresh_model_artifacts(window, registered)
+        shown = panel.summary()
+        assert [section.title for section in shown.sections] == titles, "every section stays, in order"
+        assert "stored checkpoint m@v2" in shown.section("Model artifacts").rows[0].note
+        assert not StudioWindow._refresh_model_artifacts(SimpleNamespace(_loaded_run=None, run_summary=panel), registered)
+
+
 def test_legacy_models_are_not_given_invented_hashes() -> None:
     with tempfile.TemporaryDirectory() as tmp:
         result = load_run_result(_write_run(Path(tmp)))

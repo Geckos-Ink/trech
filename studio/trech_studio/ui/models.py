@@ -125,6 +125,8 @@ class ModelsPanel(QWidget):
     status_message = Signal(str)
     # (snippet, include line or "") for the open scenario editor; see insert_model_entry().
     insert_snippet_requested = Signal(str, str)
+    # The stored checkpoints changed (added, deleted, re-roled or re-hashed): the new Registry.
+    registry_changed = Signal(object)
 
     def __init__(self, repo_root: Path, store: Optional[Path] = None, parent: Optional[QWidget] = None,
                  confirm: Optional[Callable[[str, str], bool]] = None, ml_root: Optional[Path] = None) -> None:
@@ -344,6 +346,10 @@ class ModelsPanel(QWidget):
             self.load_definition(self._path)
 
     def _on_file_changed(self, path: str) -> None:
+        if Path(path) == self.store / "index.json":
+            # Another process (a CLI, a training job) rewrote the store's index.
+            self.refresh_registry()
+            return
         if self._path is None or Path(path) != self._path:
             return
         if not self._path.exists():
@@ -487,7 +493,10 @@ class ModelsPanel(QWidget):
         return SORT_KEYS[self.sort.currentIndex()]
 
     def show_registry(self, registry: Registry) -> None:
+        changed = registry.fingerprint() != self.registry.fingerprint()
         self.registry = registry
+        if changed:
+            self.registry_changed.emit(registry)
         selected = self.selected_checkpoint()
         self.tree.clear()
         state = f"{human_bytes(registry.total_bytes)} in {len(registry.models)} model(s)"

@@ -94,7 +94,13 @@ extension (`studio_mode` of `spectrum_prediction.js`). The Spectra dock plots ea
 measured reference against the learned prediction on its own grid, with the engine's trust badges
 and the held-out/training split. It also lists the emitted architecture leaderboard and runs the
 Node.js training pipeline; **Use trained run** points `data_dir` at the new models, which are
-shown only after a TRECH run. [Contract](../docs/research/spectrum_prediction.md).
+shown only after a TRECH run. **Compare with run…** on the Architectures tab pairs this run's
+leaderboard with another run's output folder by task and architecture: each row shows both ranks,
+both CV RMSEs, the change and a verdict. Lower CV RMSE is better, but a change no larger than the
+larger of the two CV standard deviations reads "within CV noise", not as a gain; an architecture
+in one run only stays one-sided. For example, a cascade at 0.230 ± 0.010 in this run and 0.200 in
+the other reads `-0.030 better`, while a baseline moving from 0.250 to 0.255 reads "within CV
+noise". [Contract](../docs/research/spectrum_prediction.md).
 
 [Native Chemistry workspace screenshots](../README.md) show the structure editor, shared
 electron density, probability samples and O-16 nuclear ensembles. Full-size images and their
@@ -427,7 +433,11 @@ The **Model artifacts** section displays the engine's scenario-model registry an
 optics/stratifier snapshots: loaded and missing models, declared paths/roles/scales, exact
 loaded-byte SHA-256 and byte sizes, failures and intentional strict/disabled statuses.
 Hashes remain those of the loaded model if files were later replaced. Studio reads the manifest
-without reopening model files; older output says when identities were not recorded. Byte identity
+without reopening model files; older output says when identities were not recorded. When the
+model store changes while a run is loaded (a checkpoint registered, deleted, re-roled, or the
+store index rewritten by a CLI or a training job), these rows are re-linked to the store at once;
+the other sections, the filter and your collapsed sections are kept, and the bundle checks are
+not re-graded. A change in use counts alone does not count as a change. Byte identity
 does not establish physical validity or prove that inference ran.
 
 **Models → Browse all models (architectures and contexts)…** lists every learned model file

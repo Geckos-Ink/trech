@@ -56,6 +56,14 @@ class RunSummary:
     def is_empty(self) -> bool:
         return not self.sections
 
+    def replace_section(self, section: SummarySection) -> bool:
+        """Swap in ``section`` for the one with its title, in place; False when there is none."""
+        for i, s in enumerate(self.sections):
+            if s.title == section.title:
+                self.sections[i] = section
+                return True
+        return False
+
     def section(self, title: str) -> Optional[SummarySection]:
         for s in self.sections:
             if s.title == title:

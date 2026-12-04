@@ -20,8 +20,8 @@ dated record below, and queue its residuals in the same change.
 - **P2** · R6 · Histograms as plotted charts (collapsible, title-filtered sections landed 2026-12-02); a filter by row content or by volume across the tables, not only section titles. ([detail](#event-deposit-distribution-in-run-summary-2026-11-09))
 - **P2** · R6 · Detected-domains view, by current scenario: show each routed `ctx.evolve`/`ctx.react` call's rival sets (members, elements covered/uncovered/overlapping, measured vs default domain) and its unnamed groups (id, path, size) over time, link a group's path to the model browser, and colour the viewport's elements by group id. Needs the engine to record routing summaries in run outputs ([inference queue](../../engine/inference/ROADMAP.md#priority-queue)). ([detail](#model-browser-2026-11-18))
 - **P3** · R6 · Model browser residual: open a file in Studio's own editor rather than the system default. ([detail](#model-browser-formats-and-actions-2026-12-02))
-- **P2** · R6 · Models dock: per-candidate search report (the model browser shows `trech arch` searches since 2026-12-02), summary rebuild on store change. ([detail](#models-dock-2026-11-10))
-- **P2** · R6 · Spectra: re-inspect target choices after **Use trained run** and compare two runs' leaderboards side by side. ([detail](#spectrum-prediction-extension-2026-11-07))
+- **P2** · R6 · Models dock: per-candidate search report (the model browser shows `trech arch` searches since 2026-12-02). ([detail](#models-dock-2026-11-10))
+- **P2** · R6 · Spectra: re-inspect target choices after **Use trained run** (two-run leaderboard comparison landed 2026-12-04). ([detail](#spectrum-prediction-extension-2026-11-07))
 - **P3** · R6 · Code editor ignored-key residuals: the line is matched by key name, so a key built at run time (computed name, spread, `Object.assign`) is listed without a line, and two equally near same-named keys under one parent take the first; an engine-reported source position would make it exact. ([detail](#ignored-config-keys-in-the-code-editor-2026-12-02))
 - **P3** · R4 · Measured VRAM (GPU pass timestamps landed 2026-11-30); out-of-core playback frames for runs below the 64 MB streaming threshold and for probability/trajectory playbacks (streamed fluid and material frames landed 2026-11-30), background prefetch of the next frames, and worker-thread surface extraction; convergence control beyond the event-deposit precision target (other tallies and model-error targets, which need engine error estimates for them). ([detail](#adaptive-precision-and-resources))
 - **gated** · R6 · Native screenshots of the Models and Spectra docks (media gates). ([detail](#models-dock-2026-11-10))
@@ -312,8 +312,8 @@ dated record below, and queue its residuals in the same change.
 - [x] Show which loaded run used which checkpoint (2026-11-16): Run summary's "Model
   artifacts" rows name the stored checkpoint with the same recorded bytes (by SHA-256, never by
   path) or say "not a stored checkpoint", and show a TorchScript sidecar hash
-  (`test_model_manifest_links_loaded_bytes_to_stored_checkpoints`). Residual: the summary is not
-  rebuilt when the store changes after a run is loaded (runs per checkpoint landed 2026-12-03).
+  (`test_model_manifest_links_loaded_bytes_to_stored_checkpoints`). The summary is re-linked when the store changes (2026-12-04, below); runs per checkpoint landed
+  2026-12-03.
 - [x] The modelEntry snippet lands in a `models: [...]` array (2026-12-03):
   `CodeEditor.insert_model_entry` inserts at the cursor when it sits directly in one (not inside
   an entry), else at the end of the file's only such array, and refuses with a console message
@@ -321,6 +321,12 @@ dated record below, and queue its residuals in the same change.
   `models_array_spans`, `array_entry_text`; strings and comments skipped). Tests:
   `test_models_array_detection_skips_strings_comments_and_entries`,
   `test_editor_places_model_entries_in_a_models_array`.
+- [x] Run summary follows store changes (2026-12-04): `ModelsPanel.registry_changed` fires when
+  `Registry.fingerprint()` (checkpoint ids, roles, structures, file hashes; not use counts)
+  changes, including when another process rewrites `index.json`; `StudioWindow._refresh_model_artifacts`
+  rebuilds only the loaded run's "Model artifacts" section (`RunSummary.replace_section`) and
+  keeps the panel's filter and collapse state. Tests: `test_model_artifact_rows_follow_a_store_change`
+  (`test_ui_panels.py`), `test_registry_changed_fires_only_when_checkpoints_change`.
 - [x] The Models dock lists the runs that used a checkpoint (2026-12-03): `trech-ml touch --run`
   records `used_by_runs[]` (`{run, at}`, newest last, at most 20) per checkpoint; the details
   pane lists them newest first and counts older or by-id uses it cannot name. Tests: Node
@@ -336,7 +342,12 @@ dated record below, and queue its residuals in the same change.
 - [x] Architectures tab shows the trainer's atomic split-noise checks (Repeated-CV and Group-CV
   RMSE columns, worst group, per-group tooltip) from the emitted `split_noise` block; values are
   parsed, never recomputed, molecular rows show "—", and a malformed group row rejects the
-  report (2026-11-09). Residual: no side-by-side comparison of two runs' leaderboards.
+  report (2026-11-09). The two-run comparison landed 2026-12-04 (below).
 - [ ] Re-inspect target choices automatically after **Use trained run** when the new dataset
-  changes molecule/element lists; compare two runs' leaderboards side by side.
+  changes molecule/element lists.
+- [x] Compare two runs' leaderboards side by side (2026-12-04): **Compare with run…** on the
+  Architectures tab, `spectra.compare_leaderboards` (pairs by task and architecture; per-task
+  ranks; "better"/"worse" only beyond the larger CV std, else "within CV noise"; one-sided rows
+  kept one-sided). Tests: `test_two_runs_leaderboards_compare_by_task_and_architecture`,
+  `test_spectra_panel_shows_a_two_run_comparison` in `studio/tests/test_spectra.py`.
 - [ ] Native screenshots of the Spectra dock for the documentation gallery (media gates apply).

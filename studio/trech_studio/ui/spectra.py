@@ -15,7 +15,7 @@ from PySide6.QtWidgets import (QCheckBox, QHBoxLayout, QLabel, QListWidget, QLis
                                QPushButton, QSplitter, QTableWidget, QTableWidgetItem, QTabWidget, QTextEdit,
                                QVBoxLayout, QWidget)
 
-from ..spectra import (SpectrumRecord, SpectrumWorkspace, build_spectrum_workspace, format_stage, geant4_input_lines,
+from ..spectra import (SpectrumRecord, SpectrumWorkspace, build_spectrum_workspace, compare_leaderboards, format_stage, geant4_input_lines,
                        plot_bounds)
 
 _MEASURED = QColor.fromRgbF(0.20, 0.55, 0.95, 1.0)
@@ -175,6 +175,23 @@ class SpectraPanel(QWidget):
         self.ablation.setWordWrap(True)
         board_layout.addWidget(self.leaderboard, 1)
         board_layout.addWidget(self.ablation)
+        # Two-run comparison: this run's leaderboard against another run's.
+        compare_row = QHBoxLayout()
+        self.compare_button = QPushButton("Compare with run…", board)
+        self.compare_button.setToolTip("Pick another run's output folder: its leaderboard is paired with this run's "
+                                       "by task and architecture")
+        self.compare_button.clicked.connect(self._choose_comparison)
+        self.compare_label = QLabel("", board)
+        self.compare_label.setWordWrap(True)
+        compare_row.addWidget(self.compare_button)
+        compare_row.addWidget(self.compare_label, 1)
+        board_layout.addLayout(compare_row)
+        self.comparison = QTableWidget(0, 9, board)
+        self.comparison.setHorizontalHeaderLabels(["Task", "Architecture", "Rank", "Other rank", "CV RMSE",
+                                                   "Other CV RMSE", "Δ CV RMSE", "Test RMSE → other", "Verdict"])
+        self.comparison.setEditTriggers(QTableWidget.NoEditTriggers)
+        self.comparison.setVisible(False)
+        board_layout.addWidget(self.comparison, 1)
         self.tabs.addTab(board, "Architectures")
         # Training tab ---------------------------------------------------------------------
         training = QWidget(self)
@@ -258,6 +275,54 @@ class SpectraPanel(QWidget):
             self.ablation.setText("Leaderboard is emitted only in Studio mode (studio_mode=true).")
         else:
             self.ablation.setText("")
+
+    def _choose_comparison(self) -> None:
+        from PySide6.QtWidgets import QFileDialog
+        from ..engine.outputs import load_run_result
+        folder = QFileDialog.getExistingDirectory(self, "Run output folder to compare with")
+        if folder:
+            self.compare_with(load_run_result(folder), folder)
+
+    def compare_with(self, result, label: str = "") -> list:
+        """Pair this run's leaderboard with ``result``'s (another loaded run) and show the deltas.
+        Returns the rows; an other run without a leaderboard is reported, not compared."""
+        try:
+            other = build_spectrum_workspace(result.emits)
+        except ValueError as exc:
+            self.compare_label.setText(f"Not compared: the other run's spectrum records are rejected ({exc}).")
+            self.comparison.setVisible(False)
+            return []
+        if not self.workspace.leaderboard or not other.leaderboard:
+            which = "this run" if not self.workspace.leaderboard else "the other run"
+            self.compare_label.setText(f"Not compared: {which} has no leaderboard (emitted only with studio_mode=true).")
+            self.comparison.setVisible(False)
+            return []
+        rows = compare_leaderboards(self.workspace.leaderboard, other.leaderboard)
+        fmt = lambda v: "—" if v is None else f"{v:.3f}"
+        self.comparison.setRowCount(len(rows))
+        for i, r in enumerate(rows):
+            delta = "—" if r.cv_delta is None else f"{r.cv_delta:+.3f}"
+            texts = (r.task, r.name, "—" if r.base_rank is None else str(r.base_rank),
+                     "—" if r.other_rank is None else str(r.other_rank), fmt(r.base_cv), fmt(r.other_cv), delta,
+                     f"{fmt(r.base_test)} → {fmt(r.other_test)}", r.verdict)
+            for j, text in enumerate(texts):
+                self.comparison.setItem(i, j, QTableWidgetItem(text))
+        self.comparison.resizeColumnsToContents()
+        self.comparison.setVisible(True)
+        counts = {}
+        for r in rows:
+            counts[r.verdict] = counts.get(r.verdict, 0) + 1
+        self.compare_label.setText(
+            f"Compared with {label or 'the other run'}: "
+            + ", ".join(f"{counts[v]} {v}" for v in ("better", "worse", "within CV noise", "same", "no CV RMSE",
+                                                      "only in base", "only in other") if v in counts)
+            + ". Lower CV RMSE is better; a change within the larger CV standard deviation is not a gain.")
+        return rows
+
+    def comparison_rows(self) -> list:
+        """The comparison table's text, row by row (tests and accessibility)."""
+        return [[self.comparison.item(i, j).text() for j in range(self.comparison.columnCount())]
+                for i in range(self.comparison.rowCount())]
 
     def _select(self, row: int) -> None:
         if not 0 <= row < len(self.workspace.records):

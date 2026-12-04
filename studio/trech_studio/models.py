@@ -221,6 +221,14 @@ class Registry:
                     return checkpoint
         return None
 
+    def fingerprint(self) -> Tuple:
+        """What the Run summary's checkpoint links depend on: each checkpoint's id, role,
+        structure and file hashes (use counts and times are left out)."""
+        if self.error:
+            return ("error", self.error)
+        return tuple((c.id, c.role, c.structure_label, tuple(sorted(str(f.get("sha256")) for f in c.files)))
+                     for m in self.models for c in m.checkpoints)
+
     def checkpoint_for_sha256(self, sha256: Optional[str]) -> Optional[Tuple[Checkpoint, Dict[str, Any]]]:
         """The stored checkpoint and file whose recorded SHA-256 equals ``sha256`` (a run's
         loaded-model identity), or None. Matching is by bytes, never by name or path."""

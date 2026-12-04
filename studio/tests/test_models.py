@@ -431,3 +431,22 @@ def test_models_dock_shows_runs_recorded_from_provenance(workspace, tmp_path):
     assert panel.select(record["id"])
     assert f"Used by runs:\n  {run.resolve()}" in panel.details.toPlainText()
     panel.shutdown()
+
+
+def test_registry_changed_fires_only_when_checkpoints_change(tmp_path, monkeypatch):
+    monkeypatch.setattr(ModelsPanel, "refresh_registry", lambda self: None)
+    panel = ModelsPanel(REPO, tmp_path / "store", confirm=lambda *_: True, ml_root=tmp_path / "ml")
+    seen = []
+    panel.registry_changed.connect(seen.append)
+    registry = _comparison_registry()
+    panel.show_registry(registry)
+    assert len(seen) == 1
+    panel.show_registry(registry)
+    assert len(seen) == 1, "re-showing the same checkpoints is not a change"
+    used = parse_registry({"schema": "trech_model_registry_v1", "models": {"a": {"active": None, "checkpoints": [
+        dict(id=c.id, name="a", version=c.version, role=c.role, structure_id=c.structure_id, structure_label=c.structure_label,
+             files=list(c.files), use_count=9) for m in registry.models for c in m.checkpoints]}}})
+    panel.show_registry(used)
+    assert len(seen) == 1, "a use count is not a change the run summary depends on"
+    panel.show_registry(parse_registry({"schema": "trech_model_registry_v1", "models": {}}))
+    assert len(seen) == 2

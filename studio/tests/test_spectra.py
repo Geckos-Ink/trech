@@ -275,3 +275,45 @@ def test_geant4_input_lines_describe_the_live_probe():
     molecule = geant4_input_lines({"label": "benzene", "geant4_atomic_inputs": {"C": check, "H": dict(check, mean_excitation_energy_ev=19.2)}})
     assert [line.split(":")[0] for line in molecule] == ["C", "H"]
     assert geant4_input_lines({"label": "benzene"}) == []
+
+
+def _other_report():
+    """A second run: the cascade improves beyond CV noise, the mean baseline moves within it,
+    the atomic model is gone and a new molecular model appears."""
+    arch = lambda name, task, cv, std=0.01: {"name": name, "task": task, "family": "mlp", "note": "n", "exported": None,
+        "cv_rmse": {"mean": cv, "std": std}, "family_cv_rmse": None, "test": {"rmse": cv + 0.02}}
+    return SimpleNamespace(tag="spectrum_model_report", payload={
+        "ranking": {"molecular": ["molecular_mlp_cascade", "molecular_gnn", "molecular_mean"]},
+        "architectures": [arch("molecular_mean", "molecular", 0.255), arch("molecular_mlp_cascade", "molecular", 0.20),
+                          arch("molecular_gnn", "molecular", 0.24)]})
+
+
+def test_two_runs_leaderboards_compare_by_task_and_architecture():
+    from trech_studio.spectra import compare_leaderboards
+    base = build_spectrum_workspace([_record(), _report()]).leaderboard
+    other = build_spectrum_workspace([_record(), _other_report()]).leaderboard
+    rows = {(r.task, r.name): r for r in compare_leaderboards(base, other)}
+    cascade = rows[("molecular", "molecular_mlp_cascade")]
+    assert cascade.verdict == "better" and abs(cascade.cv_delta + 0.03) < 1e-12
+    assert cascade.base_rank == 1 and cascade.other_rank == 1
+    assert rows[("molecular", "molecular_mean")].verdict == "within CV noise", "0.005 is inside the 0.01 CV std"
+    assert rows[("molecular", "molecular_mean")].other_rank == 3
+    atomic = rows[("atomic", "atomic_mlp_tanh")]
+    assert atomic.verdict == "only in base" and atomic.other_cv is None
+    assert rows[("molecular", "molecular_gnn")].verdict == "only in other" and rows[("molecular", "molecular_gnn")].base_rank is None
+    assert list(rows)[-1] == ("molecular", "molecular_gnn"), "the other run's new rows come last"
+
+
+def test_spectra_panel_shows_a_two_run_comparison():
+    panel = SpectraPanel()
+    panel.show_run(SimpleNamespace(emits=[_record(), _report()]))
+    assert panel.comparison.isHidden()
+    assert panel.compare_with(SimpleNamespace(emits=[_record()]), "plain") == []
+    assert "the other run has no leaderboard" in panel.compare_label.text()
+    rows = panel.compare_with(SimpleNamespace(emits=[_record(), _other_report()]), "run B")
+    assert len(rows) == 4 and not panel.comparison.isHidden()
+    table = {(r[0], r[1]): r for r in panel.comparison_rows()}
+    assert table[("molecular", "molecular_mlp_cascade")][6] == "-0.030"
+    assert table[("molecular", "molecular_mlp_cascade")][8] == "better"
+    assert table[("atomic", "atomic_mlp_tanh")][5] == "—"
+    assert "Compared with run B: 1 better, 1 within CV noise, 1 only in base, 1 only in other" in panel.compare_label.text()

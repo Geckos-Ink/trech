@@ -121,7 +121,10 @@ per-output error; `stage_summaries` is the flat form tests assert on),
   trainer's `kind` (`ablation_text`; rows without one read as cascade rows), and the details pane
   lists each record's emitted `geant4_atomic_inputs` (`geant4_input_lines`). `engine/spectra.py` launches the Node pipeline (`TRECH_NODE` or PATH) via QProcess.
   The dock is visible when `is_spectrum_mode` sees the declared schema/extension, or when a loaded
-  run carries spectrum emits. `ScenarioOptions.set_value` flips `studio_mode` / `data_dir`. Tests:
+  run carries spectrum emits. `ScenarioOptions.set_value` flips `studio_mode` / `data_dir`.
+  Since 2026-12-04 `spectra.compare_leaderboards(base, other)` pairs two runs' rows by (task,
+  architecture) and `SpectraPanel.compare_with(result)` (the **Compare with run…** button) shows
+  ranks, CV RMSEs, delta and a verdict ("within CV noise" when |Δ| ≤ the larger CV std). Tests:
   `studio/tests/test_spectra.py`. Contract: [spectrum branch](../../scenarios/spectra/AGENTS.md).
 - **Model browser — Experimental (2026-11-18).** Models → *Browse all models (architectures
   and contexts)…* opens the non-modal `ui/model_browser.py` dialog. `engine/model_catalog.py`
@@ -160,6 +163,8 @@ per-output error; `stage_summaries` is the flat form tests assert on),
   metrics to `output.metric`, keeps one-sided metrics one-sided, judges direction by name (R²/
   accuracy up, RMSE/MAE/loss down, otherwise "direction unknown") and notes holdout or IO
   mismatches; `ModelsPanel.compare_base` holds the base id and drops it when the base is deleted.
+  `registry_changed` (2026-12-04) carries a new Registry whenever its `fingerprint()` changes;
+  the main window re-links the loaded run's Model artifacts rows from it.
   Since 2026-12-03 the details also list `Checkpoint.used_by_runs` (from the store's
   `used_by_runs[]`), and **Insert in scenario** goes through `CodeEditor.insert_model_entry`,
   which places the entry in a `models: [...]` array or refuses with a reason.
