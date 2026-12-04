@@ -81,9 +81,30 @@ encoding without a Geant4 run. It checks that the gradients give the requested F
 source reconstructs on its own pixel in 2D and 3D, and that an object on the scanner grid
 acquires exactly its FFT. It also checks that 3 %-weak gradients shrink the head by 3 %.
 
-## Not yet
+## Radial comparison
+
+Add `--radial-size 64` to the same command to acquire a second 2D image on an
+even grid. The driver rotates the readout gradient across evenly spaced angles,
+sampling each spoke through the echo at the centre of k-space. It calculates
+complex samples directly from the oversampled phantom. The reconstruction uses a
+density-compensated adjoint, which sums the samples back onto the image grid with
+weights proportional to radius away from the centre. This accounts for the wider
+spacing between spokes at higher spatial frequencies. [Sampling Density Compensation in MRI](https://doi.org/10.1002/%28SICI%291522-2594%28199901%2941%3A1%3C179%3A%3AAID-MRM25%3E3.0.CO%3B2-V)
+
+The run directory gains `mr_brain_radial.npz` with the complex samples, their
+`(kx, ky)` coordinates in cycles per metre, readout times, radial weights, the
+phantom and the reconstructed image. The `radial_comparison` block in
+`mr_brain_image.json` reports the grid, acquisition settings and correlation
+with the phantom. This is a proton-density comparison with uniform readout decay.
+The usual 2D and 3D Cartesian checks still grade the spin-warp output.
+
+The NumPy test checks an off-axis spoke against direct voxel sums, verifies that
+an off-centre point reconstructs on its own pixel and rebuilds the image from the
+saved radial data.
+
+## Remaining work
 
 The README brain GIF and the catalog thumbnail were rendered with the earlier FFT-of-phantom
 acquisition; recapturing them is a gated media task. T1/T2-weighted sequences (they need a
-Geant4-anchored relaxation proxy), non-Cartesian trajectories and real BrainWeb ingestion are
+Geant4-anchored relaxation proxy), 3D non-Cartesian acquisition and real BrainWeb ingestion are
 queued in the [resonance roadmap](../../AGENTS/scenarios/resonance/ROADMAP.md#priority-queue).

@@ -466,9 +466,16 @@ if (TRECH_ENABLE_GEANT4 AND Python3_Interpreter_FOUND)
   set_tests_properties(trech_beam_particle_refusal PROPERTIES TIMEOUT 400)
 endif()
 # Brain MRI driver: spin-warp gradient encoding (FOV from gradients, point-source registration,
-# FFT equivalence on grid, miscalibration rescale). numpy only, through TRECH_ML_PYTHON.
+# FFT equivalence on grid, miscalibration rescale) and 2D radial comparison. NumPy only.
 add_test(NAME trech_mr_brain_acquisition
   COMMAND ${TRECH_ML_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/test_mr_brain_acquisition.py)
+# Osmotic membrane harvest is a sideband of the authored reference and replays byte for byte.
+if (TRECH_ENABLE_GEANT4 AND Python3_Interpreter_FOUND)
+  add_test(NAME trech_osmotic_membrane_teacher
+    COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/test_osmotic_membrane_teacher.py"
+      "$<TARGET_FILE:trech>")
+  set_tests_properties(trech_osmotic_membrane_teacher PROPERTIES TIMEOUT 120)
+endif()
 # run.precisionTarget: a serial run stops once its event-deposit mean reaches a relative standard
 # error; strict replay, the CLI flag, unreachable/zero-deposit targets and the threads refusal.
 if (TRECH_ENABLE_GEANT4 AND Python3_Interpreter_FOUND)

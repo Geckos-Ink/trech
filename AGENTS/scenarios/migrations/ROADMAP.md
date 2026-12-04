@@ -22,7 +22,7 @@ dated record below, and queue its residuals in the same change.
 
 - **P1** · R3 · Row 2 — CNT material → device → circuit cascade (cheap deterministic scenarios with validation cases). ([detail](#scenario-migration-ledger--exact-authored-laws-and-learned-targets))
 - **P1** · R3 · Row 3 — magnetic-resonance forward dynamics. ([detail](#scenario-migration-ledger--exact-authored-laws-and-learned-targets))
-- **P1** · R3 · Row 6 remainder — osmosis membrane response: replace the authored `integrateMembrane` pressure/area/bending law with membrane-node operators (efflux promoted 2026-07-26; osmotic particle velocity response and channel passage promoted 2026-11-26). Granularity chosen 2026-11-28 from measured cost: one per-vertex `ctx.evolve` call per substep (the mesh volume/area/bending geometry stays declared machinery and supplies its inputs). Since 2026-12-03 those inputs run in the engine (0.33 ms per tick) and the JavaScript update an operator would replace costs about 0.5 ms per tick, so a per-substep operator (1.4–2.5 ms per tick) would now slow the run: the migration is for fidelity, and the granularity should be re-checked when the operator is trained. ([detail](#scenario-migration-ledger--exact-authored-laws-and-learned-targets))
+- **P1** · R3 · Row 6 remainder — osmosis membrane response: replace the authored `integrateMembrane` pressure/area/bending law with membrane-node operators (efflux promoted 2026-07-26; osmotic particle velocity response and channel passage promoted 2026-11-26). Granularity chosen 2026-11-28 from measured cost: one per-vertex `ctx.evolve` call per substep (the mesh volume/area/bending geometry stays declared machinery and supplies its inputs). Since 2026-12-03 those inputs run in the engine (0.33 ms per tick) and the JavaScript update an operator would replace costs about 0.5 ms per tick, so a per-substep operator (1.4–2.5 ms per tick) would now slow the run: the migration is for fidelity, and the granularity should be re-checked when the operator is trained. The opt-in teacher harvest landed 2026-12-04; fit on separate seed/condition runs and grade full membrane rollouts before promotion. ([detail](#scenario-migration-ledger--exact-authored-laws-and-learned-targets))
 - **P2** · R3 · Seed-averaged osmotic pair: `osmotic_operators_match_reference` grades one trajectory per side, so its water/shrink tolerances (10 molecules, 0.20) are set from a three-seed sweep. Over seeds 31073101/101/202 the operator's mean shrink was 0.43 against the reference's 0.49 (0.405/0.324/0.550 vs 0.423/0.500/0.557), a possible low bias from the motion operator's residual glucose drift (≈0.013). Grade the means over ≥8 seeds per side and tighten the tolerances. ([detail](#scenario-migration-ledger--exact-authored-laws-and-learned-targets))
 - **P2** · R2 · The osmotic operators take no particle-derived input: the bath runs on a 0 MeV geantino and the velocity and passage responses are distilled from the authored teacher alone. Condition them on Geant4-derived material facts, as the efflux crossing operator does with attenuation coefficients and event activation. ([detail](#scenario-migration-ledger--exact-authored-laws-and-learned-targets))
 - **P3** · R3 · The osmotic channel-passage operator's clamped verdict is inexact for 23 of 178,761 fresh rows more than 0.05 from the size threshold, all of them a very small (radius ≈0.2) wrong-polarity molecule in a very wide channel (≈1.15). No declared species is there; fix it before the queued pore-width runs reach that corner. ([detail](#scenario-migration-ledger--exact-authored-laws-and-learned-targets))
@@ -178,6 +178,15 @@ needs.
   bending term as an input at no extra cost. `test_triangle_mesh` checks the neighbour order,
   the exact match with a JavaScript-order loop, the half gradient against finite differences
   and the refusals.
+  **Membrane teacher harvest (2026-12-04).** The validation companion records each sampled
+  vertex's before state, geometry derivatives, bending input, unclamped rate and bounded
+  radius. It uses one batch per 20th tick with all six substeps and one in 23 vertices,
+  rotating the subset over time. CTest `trech_osmotic_membrane_teacher` checks exact emit
+  replay, the rate and clamp equations, both particle modes, and unchanged normal-path
+  emits. The 6,000-tick nominal run passes all nine scenario flags, and all 546 normal
+  emits match with or without the harvest. The standard trainer expands 300 batches into
+  50,244 rows covering all 642 vertices, with no dropped emits.
+  [User guide](../../../docs/scenarios/testscenario_osmotic-todo.md#harvesting-membrane-node-training-rows)
   Extend `efflux_first_order_kinetics` and `osmotic_shift_observed` with independent compound,
   concentration, temperature and pore-width runs; grade selectivity, clearance rate/half-life,
   flux direction, pressure delta, turgor/crenation and solute retention.

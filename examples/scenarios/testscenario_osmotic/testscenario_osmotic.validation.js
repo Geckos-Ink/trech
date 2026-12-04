@@ -40,6 +40,33 @@ TRECH_VALIDATIONS["testscenario_osmotic"] = {
 
 globalThis.TRECH_CHECKS = globalThis.TRECH_CHECKS || {};
 TRECH_CHECKS["testscenario_osmotic"] = Object.assign(TRECH_CHECKS["testscenario_osmotic"] || {}, {
+  membraneTeacher(ctx, tick, particleSource, settings, area0, pressureInside, pressureOutside) {
+    const tickStride = 20;
+    if ((tick - 1) % tickStride !== 0) return null;
+    const vertexStride = 23;
+    const dt = 1 / settings.membraneSubsteps;
+    const rows = [];
+    return (substep, area, before, after, dV, dA, bend, radialSteps) => {
+      // Rotate the vertex subset over time and substeps without consuming the run RNG.
+      const offset = ((tick - 1) / tickStride + substep) % vertexStride;
+      for (let i = offset; i < before.length; i += vertexStride) {
+        rows.push({
+          substep, vertex: i, area, rho: before[i], dvolume_drho: dV[i], darea_drho: dA[i],
+          bend: bend[i], d_rho_dt: radialSteps[i] / dt, rho_after: after[i]
+        });
+      }
+      if (substep + 1 === settings.membraneSubsteps) {
+        ctx.emit("osmotic_membrane_teacher", {
+          schema: "trech_osmotic_membrane_teacher_v1", reference_kind: "teacher",
+          particle_source: particleSource, tick, dt, rows, area0,
+          pressure_inside: pressureInside, pressure_outside: pressureOutside,
+          pressure_mobility: settings.membranePressureMobility, mobility: settings.membraneMobility,
+          area_stiffness: settings.membraneAreaStiffness, bend_stiffness: settings.membraneBendStiffness,
+          rho_min: settings.membraneRadiusMin, rho_max: settings.membraneRadiusMax
+        });
+      }
+    };
+  },
 "checks0": function(dimensionalExclusionHolds, earlyCrossoversObserved, macroscopicFluxObserved, membraneCrenationObserved, membraneStable, osmoticShiftObserved, polarityExclusionHolds, pressureResponseObserved, thermalEnergyBounded) { return {
         dimensional_exclusion_holds: dimensionalExclusionHolds,
         polarity_exclusion_holds: polarityExclusionHolds,

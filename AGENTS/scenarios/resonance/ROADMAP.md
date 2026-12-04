@@ -13,7 +13,7 @@ where they disagree. Keys and route steps: [priority keys](../../ROADMAP.md#prio
 dated record below, and queue its residuals in the same change.
 
 - **P1** · R3 · Magnetic-resonance forward dynamics migration (ledger row 3) and a proton density → image cascade (inference queue). (owned by the [scenarios/migrations queue](../migrations/ROADMAP.md#priority-queue))
-- **P3** · R2 · T1/T2-weighted sequences (needs a Geant4-anchored relaxation proxy), real BrainWeb ingestion, non-Cartesian trajectories. Spin-warp phase encoding landed 2026-11-28. ([detail](#magnetic-resonance-mrinmr-track--standing-objective))
+- **P3** · R2 · T1/T2-weighted sequences (needs a Geant4-anchored relaxation proxy), real BrainWeb ingestion, non-Cartesian trajectories. Spin-warp phase encoding landed 2026-11-28 and the 2D radial comparison 2026-12-04. 3D non-Cartesian acquisition remains open. ([detail](#magnetic-resonance-mrinmr-track--standing-objective))
 - **gated** · R6 · Recapture the README brain GIF and catalog thumbnail with the spin-warp acquisition (they still show the FFT-of-phantom pipeline). ([detail](#magnetic-resonance-mrinmr-track--standing-objective))
 
 ## Magnetic-resonance (MRI/NMR) track — standing objective
@@ -84,6 +84,12 @@ is used only to grade the gap-to-truth.
   `trech_mr_brain_acquisition`) checks the FOV, point-source registration in 2D/3D, exact FFT
   equivalence on grid and the 3% rescale. Guide: [docs/scenarios/magnetic_resonance_imaging.md](../../../docs/scenarios/magnetic_resonance_imaging.md).
   The committed README GIF/thumbnail were not recaptured (gated media).
+- **[2D radial comparison landed 2026-12-04]** `--radial-size 64` encodes the 2×-oversampled
+  phantom with 102 full spokes of 65 samples. The 64² image reconstructed with the
+  density-compensated direct adjoint has r = 0.933 against the scanner-grid phantom.
+  The run archives its samples and weights as `mr_brain_radial.npz`. The radial arrays match
+  exactly on replay. The Cartesian outputs match when radial acquisition is enabled or disabled
+  and pass all nine checks. [Acquisition guide](../../../docs/scenarios/magnetic_resonance_imaging.md#radial-comparison)
 - **[optional future]** T1/T2-weighted sequences (relaxation contrast, needs a Geant4-anchored
-  relaxation proxy), non-Cartesian trajectories and real BrainWeb data ingestion remain open MRI
+  relaxation proxy), 3D non-Cartesian acquisition and real BrainWeb data ingestion remain open MRI
   extensions.

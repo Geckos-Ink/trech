@@ -30,7 +30,8 @@ Geant4-computed proton (1H) number density:
      reconstructed volume in 3D (the README medium).
 
   5. Write an mr_brain_image aggregate emit under build/dev/out_mr_brain for the validation
-     suite (plus a 2D validation figure in the run directory).
+     suite (plus a 2D validation figure in the run directory). With --radial-size, also run
+     a 2D radial comparison and save its raw samples and image in a NumPy archive.
 
 Honest scope: the anatomy (which tissue sits where) is a digital phantom we define
 (BrainWeb-inspired); the per-tissue brightness is Geant4-derived; the imaging
@@ -76,6 +77,7 @@ TISSUE_MATERIAL = {
 # Proton gyromagnetic ratio / 2 pi (CODATA 2018), the one nuclear constant the encoding needs;
 # Stage 1 feeds the same constant and recovers it from the FID carrier.
 GAMMA_BAR_HZ_PER_T = 42.577_478_92e6
+RECEIVER_SEED = 20260705
 
 # The acquisition apparatus: a proton-density weighted spin-warp protocol. These are machine
 # settings, not tissue properties: the readout decay is one uniform T2* (field inhomogeneity)
@@ -301,7 +303,7 @@ def encoding_matrix(k_per_m: np.ndarray, positions_mm: np.ndarray) -> np.ndarray
 
 
 def acquire(rho: np.ndarray, fov_mm: float, n: int, protocol: dict = PROTOCOL,
-            gradient_scale: float = 1.0, seed: int = 20260705) -> np.ndarray:
+            gradient_scale: float = 1.0, seed: int = RECEIVER_SEED) -> np.ndarray:
     """Spin-warp acquisition of a 2D [y, x] or 3D [x, y, z] proton-density object.
 
     `rho` is sampled on scanner_axis(n, fov_mm, oversample) along every axis. 2D: x is read out
@@ -340,6 +342,84 @@ def reconstruct(k: np.ndarray) -> np.ndarray:
     recon = np.abs(np.fft.fftshift(np.fft.ifftn(np.fft.ifftshift(k))))
     m = recon.max()
     return recon / m if m > 0 else recon
+
+
+def radial_encoding(
+    n: int, fov_mm: float, protocol: dict = PROTOCOL
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, float]:
+    """Full spokes through the echo, with (kx, ky) in cycles per metre."""
+    if n < 8 or n % 2:
+        raise ValueError("radial grid size must be an even integer of at least 8")
+    if not np.isfinite(fov_mm) or fov_mm <= 0:
+        raise ValueError("radial field of view must be finite and positive")
+    echo_s = protocol["echo_time_ms"] * 1e-3
+    if echo_s < n / (2 * protocol["readout_bandwidth_hz"]):
+        raise ValueError("radial readout would start before excitation at this grid size")
+    enc = encoding(n, fov_mm, protocol)
+    # Use both Nyquist endpoints and round up to an even spoke count so x and y are sampled.
+    steps = np.arange(-n // 2, n // 2 + 1)
+    spokes = 2 * int(np.ceil(np.pi * n / 4))
+    angles = np.arange(spokes) * np.pi / spokes
+    directions = np.column_stack((np.cos(angles), np.sin(angles)))
+    k_step = GAMMA_BAR_HZ_PER_T * enc["gx_t_per_m"] * enc["dwell_s"]
+    kxy = directions[:, None, :] * (k_step * steps)[None, :, None]
+    weights = np.abs(steps).astype(float)
+    weights[n // 2] = 0.25  # integral of |r| over the central interval of width one
+    weights[[0, -1]] *= 0.5
+    times = echo_s + steps * enc["dwell_s"]
+    return kxy, weights, times, enc["gx_t_per_m"]
+
+
+def acquire_radial(rho: np.ndarray, axis_mm: np.ndarray, kxy: np.ndarray,
+                   times_s: np.ndarray, protocol: dict = PROTOCOL, seed: int = RECEIVER_SEED) -> np.ndarray:
+    """Acquire each radial sample by direct Fourier encoding of the [y, x] object."""
+    samples = np.empty(kxy.shape[:-1], dtype=complex)
+    for angle, spoke in enumerate(kxy):
+        ex = encoding_matrix(spoke[:, 0], axis_mm)
+        ey = encoding_matrix(spoke[:, 1], axis_mm)
+        samples[angle] = np.einsum("sx,sx->s", ey @ rho, ex)
+    samples *= np.exp(-times_s / (protocol["readout_decay_ms"] * 1e-3))
+    rng = np.random.default_rng(seed)
+    noise = protocol["noise_fraction"] * np.abs(samples).max()
+    return samples + noise * (rng.standard_normal(samples.shape) + 1j * rng.standard_normal(samples.shape))
+
+
+def reconstruct_radial(samples: np.ndarray, kxy: np.ndarray, weights: np.ndarray,
+                       axis_mm: np.ndarray) -> np.ndarray:
+    """Density-compensated adjoint on the scanner grid, returned as a normalised magnitude."""
+    image = np.zeros((axis_mm.size, axis_mm.size), dtype=complex)
+    for signal, spoke in zip(samples, kxy):
+        ex = encoding_matrix(spoke[:, 0], axis_mm).conj()
+        ey = encoding_matrix(spoke[:, 1], axis_mm).conj()
+        image += ey.T @ ((signal * weights)[:, None] * ex)
+    magnitude = np.abs(image)
+    peak = magnitude.max()
+    return magnitude / peak if peak > 0 else magnitude
+
+
+def radial_comparison(n: int, fov_mm: float, proton: dict, ref: float, archive: Path) -> dict:
+    kxy, weights, times, gradient = radial_encoding(n, fov_mm)
+    over = PROTOCOL["object_oversample"]
+    fine_axis = scanner_axis(n, fov_mm, over)
+    lab = build_phantom(n, fov_mm, axis=fine_axis)
+    rho = np.array([proton.get(LAB_TISSUE[i], 0.0) / ref for i in range(len(LAB))])[lab]
+    axis = scanner_axis(n, fov_mm)
+    samples = acquire_radial(rho, fine_axis, kxy, times)
+    recon = reconstruct_radial(samples, kxy, weights, axis)
+    truth = block_mean(rho, over)
+    np.savez_compressed(archive, reconstruction=recon, phantom=truth, axis_mm=axis,
+                        kxy_per_m=kxy, samples=samples, radial_weights=weights, readout_times_s=times)
+    return {
+        "role": "validation", "trajectory": "2D full radial spokes",
+        "reconstruction": "density-compensated direct adjoint", "grid": n, "object_grid": n * over,
+        "fov_mm": fov_mm, "spokes": int(kxy.shape[0]), "samples_per_spoke": int(kxy.shape[1]),
+        "readout_gradient_mt_per_m": gradient * 1e3, "gamma_bar_hz_per_t": GAMMA_BAR_HZ_PER_T,
+        "readout_bandwidth_hz": PROTOCOL["readout_bandwidth_hz"], "echo_time_ms": PROTOCOL["echo_time_ms"],
+        "readout_decay_ms": PROTOCOL["readout_decay_ms"], "noise_fraction": PROTOCOL["noise_fraction"],
+        "receiver_seed": RECEIVER_SEED,
+        "recon_phantom_corr": float(np.corrcoef(truth.ravel(), recon.ravel())[0, 1]),
+        "archive": archive.name,
+    }
 
 
 def block_mean(fine: np.ndarray, oversample: int) -> np.ndarray:
@@ -461,9 +541,15 @@ def main() -> int:
     ap.add_argument("--out-gif", type=Path, default=None,
                     help="3D volumetric acquisition GIF (needs pyvista); not rendered unless given")
     ap.add_argument("--n3d", type=int, default=112, help="volumetric phantom grid size")
+    ap.add_argument("--radial-size", type=int, help="also save a 2D radial comparison on an even grid (at least 8)")
     ap.add_argument("--strict-config", action=argparse.BooleanOptionalAction, default=True,
                     help="pass --strict-config to every trech run (default: on)")
     args = ap.parse_args()
+    if args.radial_size is not None:
+        try:
+            radial_encoding(args.radial_size, args.fov_mm)
+        except ValueError as exc:
+            ap.error(str(exc))
     RUN_FLAGS[:] = ["--strict-config"] if args.strict_config else []
 
     binary = args.binary.resolve()
@@ -632,6 +718,9 @@ def main() -> int:
         "tissues": tissues,
         "validation": validation,
     }
+    if args.radial_size is not None:
+        payload["radial_comparison"] = radial_comparison(
+            args.radial_size, args.fov_mm, proton, ref, out_run / "mr_brain_radial.npz")
     emit = {"hook": "driver", "tag": "mr_brain_image", "event_id": -1,
             "step_index": -1, "payload": payload}
     (out_run / "trech_hook_emits.jsonl").write_text(json.dumps(emit) + "\n")
@@ -646,6 +735,9 @@ def main() -> int:
     print(f"geometry: recon {recon_axes} vs object {truth_axes} (error {geometry_error:.3f} mm, "
           f"control {control_error:.3f} mm, tolerance {0.5 * pixel_mm:.3f} mm)")
     print(f"validation = {validation}")
+    if "radial_comparison" in payload:
+        radial = payload["radial_comparison"]
+        print(f"radial fidelity r = {radial['recon_phantom_corr']:.4f}; archive {out_run / radial['archive']}")
     return 0
 
 

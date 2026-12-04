@@ -43,6 +43,30 @@ does not cross, and pressure scoring. The retired laws are `reference*` function
 byte for byte. **The membrane's response is still the authored `integrateMembrane` law on both
 paths**: the pressure, area and bending terms that shrink and fold the cell.
 
+### Harvesting membrane-node training rows
+
+Enable the membrane teacher to record the inputs and update of the authored
+pressure, area and bending law at each sampled substep.
+
+```sh
+build/dev/trech run examples/scenarios/testscenario_osmotic/testscenario_osmotic.js \
+  --param harvest_membrane_teacher=true --output build/osmotic_teacher
+```
+
+The `osmotic_membrane_teacher` emit records one batch every 20 ticks, starting at
+tick 1. It samples roughly one in 23 vertices at each of the six substeps, rotating
+the selection without using the scenario RNG. Each row gives the radius fraction
+`rho`, the current area, the mesh volume and area derivatives, the bending term,
+the unclamped rate `d_rho_dt` per tick and the radius `rho_after` after the bound.
+Pressure on both sides, the reference area, mobilities, stiffnesses, substep duration
+and radius bounds are shared by all rows in the batch.
+
+Use the standard trainer's `--source hook_emits --tag osmotic_membrane_teacher --expand rows`
+arguments to merge the shared inputs into each row. Split by complete runs and use
+different seeds for fitting and validation. Provenance records the harvest flag.
+The samples come from the authored teacher, and the same law continues to move the
+membrane during the run. [Trainer guide](../../tools/torch/README.md)
+
 ### Cost of a membrane operator (2026-11-28)
 
 The membrane is the next law to become an engine operator, and it is the run's hot path, so its

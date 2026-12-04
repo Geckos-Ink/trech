@@ -1657,7 +1657,7 @@ Comparison/teacher models off the normal path: 5 (hand-authored response surface
 - Authored residual still forcing behaviour: pressure-driven area-conserving membrane response (integrateMembrane) is still authored on both paths
 - Ledger note: The default physics_source=operator runs a distilled micro ctx.evolve particle velocity response and a ctx.react channel-passage operator that infers which molecules cross from their size/polarity and the channel's declared width/polarity; the retired Langevin refresh and passage rule are reference* and reachable only with physics_source=reference. Free flight, bath walls and membrane reflection are numerical machinery.
 - Inference sites: 2 (`evolve` 1, `react` 1) · law-shaped math: 0 · inference share: 100%
-- Embedded coefficients: 13 in 1004 code lines (1.3/100) · top-level literals: 32 · geometry math: 19
+- Embedded coefficients: 13 in 1016 code lines (1.3/100) · top-level literals: 32 · geometry math: 19
 - Geant4 fact reads: 0 · seeded RNG draws: 5 · hooks: yes
 - Comparison-only (excluded): functions `referenceApplyLangevinThermostat`, `referenceChannelPasses`, `referenceStepParticle`
 - Utility/data includes (not counted): `js/trech_helpers.js`, `js/trech_math.js`, `js/trech_random.js`, `js/trech_material_facts.js`

@@ -19,3 +19,9 @@ the 2×-oversampled object under Gx and stepped Gy (3D: Gy, Gz) with γ̄ = 42.5
 block and the `geometry_from_gradients` / `miscalibration_detected` flags grade the encoding;
 `tests/test_mr_brain_acquisition.py` checks it without Geant4. User guide:
 [docs/scenarios/magnetic_resonance_imaging.md](../../../docs/scenarios/magnetic_resonance_imaging.md).
+
+The Stage 4 driver also supports `--radial-size` (2026-12-04). It uses the Geant4-derived proton
+densities in a second 2D acquisition made of full radial spokes. The density-compensated adjoint
+uses the sampled coordinates directly. The optional `radial_comparison` reports what was acquired,
+and `mr_brain_radial.npz` holds the complex data, coordinates, weights, phantom and reconstruction.
+The acquisition test checks an off-axis spoke, point registration and replay from the archive.

@@ -58,6 +58,7 @@ const units = helpers.units;
 const geometry = helpers.geometry;
 
 const physicsSource = TRECH_PARAMETER("physics_source");
+const harvestMembraneTeacher = TRECH_PARAMETER("harvest_membrane_teacher");
 const MEMBRANE_TRACE = TRECH_TRACE.channel("osmotic_membrane");
 const THERMOSTAT_MODEL = "osmotic_thermostat_operator";
 const CROSSING_MODEL = "osmotic_crossing_operator";
@@ -197,6 +198,7 @@ const cfg = {
     maxEmitPayloadBytes: 262144
   }
 };
+if (harvestMembraneTeacher) cfg.hooks.inputs = { harvest_membrane_teacher: true };
 
 // --- Species table and channel structure ------------------------------------
 // polarity: +1 == the channel's polarity; -1 == wrong polarity. Which species
@@ -335,7 +337,7 @@ function membraneGeometry(membrane, dV, dA) {
   return TRECH_MESH_GEOMETRY(membrane.meshId, membrane.rho, dV, dA);
 }
 
-function integrateMembrane(membrane, pressureInside, pressureOutside) {
+function integrateMembrane(membrane, pressureInside, pressureOutside, observeSubstep) {
   TRECH_TRACE.authored("testscenario_osmotic.integrateMembrane");  // residual authored law (migration ledger)
   const n = membrane.n;
   const dV = new Float64Array(n), dA = new Float64Array(n);
@@ -347,6 +349,7 @@ function integrateMembrane(membrane, pressureInside, pressureOutside) {
   const pressureDrive = SCENARIO.membranePressureMobility * (pressureInside - pressureOutside);
   const rho = membrane.rho;
   const bend = new Float64Array(n);
+  const radialSteps = observeSubstep ? new Float64Array(n) : null;
   for (let s = 0; s < SCENARIO.membraneSubsteps; s += 1) {
     // Timed separately in a debug trace (osmotic_membrane): the mesh geometry an operator would
     // still need as its inputs, versus the update an operator would replace.
@@ -358,12 +361,16 @@ function integrateMembrane(membrane, pressureInside, pressureOutside) {
     // sum_j lap_j^2 (own term + each neighbour's term). The engine's neighbour lists are the
     // ones buildIcosphere builds, in the same order, so it matches the former loop bit for bit.
     MEMBRANE_TRACE.span("membraneBending", () => TRECH_MESH_UMBRELLA(membrane.meshId, rho, null, bend));
+    const before = observeSubstep ? rho.slice() : null;
     for (let i = 0; i < n; i += 1) {
       const grad = cV * dV[i] + cA * dA[i] + 2.0 * kB * bend[i];
-      rho[i] -= mobility * grad / SCENARIO.membraneSubsteps;
+      const step = mobility * grad / SCENARIO.membraneSubsteps;
+      rho[i] -= step;
       if (rho[i] < rhoMin) { rho[i] = rhoMin; membrane.clampHits += 1; }
       else if (rho[i] > rhoMax) { rho[i] = rhoMax; membrane.clampHits += 1; }
+      if (radialSteps) radialSteps[i] = -step;
     }
+    if (observeSubstep) observeSubstep(s, geo.area, before, rho, dV, dA, bend, radialSteps);
   }
   const geo = membraneGeometry(membrane, null, null);
   membrane.volume = geo.volume;
@@ -896,8 +903,13 @@ globalThis.TRECH_HOOKS = {
     // the moving wall sweeps past are carried with it.
     // The span only times the authored law in a debug trace (category osmotic_membrane); it never
     // changes the call or its result. It is the cost baseline for the queued membrane operator.
-    MEMBRANE_TRACE.span("integrateMembrane",
-                        () => integrateMembrane(state.membrane, state.pressureInsideEMA, state.pressureOutsideEMA));
+    const observeSubstep = harvestMembraneTeacher
+      ? TRECH_CHECKS.testscenario_osmotic.membraneTeacher(
+          ctx, tick, physicsSource, SCENARIO, state.membrane.area0,
+          state.pressureInsideEMA, state.pressureOutsideEMA)
+      : null;
+    MEMBRANE_TRACE.span("integrateMembrane", () =>
+      integrateMembrane(state.membrane, state.pressureInsideEMA, state.pressureOutsideEMA, observeSubstep));
     if (state.membrane.meanRadius < state.minMembraneMeanRadius) {
       state.minMembraneMeanRadius = state.membrane.meanRadius;
     }

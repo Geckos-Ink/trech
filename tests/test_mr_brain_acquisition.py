@@ -14,6 +14,7 @@ the protocol implies. These checks need only numpy (no Geant4 run):
 from __future__ import annotations
 
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -77,6 +78,55 @@ class AcquisitionTests(unittest.TestCase):
         np.testing.assert_allclose(fine.reshape(8, 4).mean(axis=1), axis)
         block = mr.block_mean(np.arange(16.0).reshape(4, 4), 2)
         np.testing.assert_allclose(block, [[2.5, 4.5], [10.5, 12.5]])
+
+    def test_radial_spokes_match_direct_voxel_sums(self):
+        n, fov = 16, 48.0
+        axis = mr.scanner_axis(n, fov)
+        kxy, weights, times, gradient = mr.radial_encoding(n, fov, QUIET)
+        centre = n // 2
+        self.assertAlmostEqual(mr.GAMMA_BAR_HZ_PER_T * gradient / QUIET["readout_bandwidth_hz"]
+                               * fov * 1e-3, 1.0)
+        np.testing.assert_array_equal(kxy[:, centre], 0.0)
+        self.assertGreater(weights[centre], 0)
+        self.assertLess(weights[centre], weights[centre + 1])
+        self.assertGreater(abs(kxy[1, 0, 0] * kxy[1, 0, 1]), 0)
+        rho = np.arange(n * n, dtype=float).reshape(n, n) / (n * n)
+        signal = mr.acquire_radial(rho, axis, kxy, times, QUIET)
+        kx, ky = kxy[1, 3]
+        expected = np.sum(rho * np.exp(-2j * np.pi * 1e-3 * (kx * axis[None, :] + ky * axis[:, None])))
+        np.testing.assert_allclose(signal[1, 3], expected, atol=1e-12)
+        np.testing.assert_allclose(signal[:, centre], rho.sum(), atol=1e-12)
+
+    def test_radial_adjoint_registers_asymmetric_point_and_empty_image(self):
+        n, fov = 24, 64.0
+        axis = mr.scanner_axis(n, fov)
+        kxy, weights, times, _ = mr.radial_encoding(n, fov, QUIET)
+        rho = np.zeros((n, n))
+        rho[5, 17] = 1.0
+        signal = mr.acquire_radial(rho, axis, kxy, times, QUIET)
+        recon = mr.reconstruct_radial(signal, kxy, weights, axis)
+        self.assertEqual(np.unravel_index(recon.argmax(), recon.shape), (5, 17))
+        np.testing.assert_array_equal(mr.reconstruct_radial(signal * 0, kxy, weights, axis), 0.0)
+
+    def test_radial_protocol_refuses_invalid_grid(self):
+        with self.assertRaisesRegex(ValueError, "even integer"):
+            mr.radial_encoding(17, 180.)
+        with self.assertRaisesRegex(ValueError, "before excitation"):
+            mr.radial_encoding(628, 180.)
+
+    def test_radial_comparison_archives_samples_and_phantom(self):
+        proton = dict(csf=1., fat=.96, grey=.84, muscle=.68, white=.67, skull=.14, air=.001)
+        with tempfile.TemporaryDirectory() as output:
+            path = Path(output) / "radial.npz"
+            comparison = mr.radial_comparison(64, 180.0, proton, 1.0, path)
+            self.assertEqual(comparison["role"], "validation")
+            self.assertGreater(comparison["recon_phantom_corr"], .90)
+            with np.load(path) as arrays:
+                self.assertEqual(arrays["reconstruction"].shape, (64, 64))
+                self.assertEqual(arrays["samples"].shape, arrays["kxy_per_m"].shape[:-1])
+                actual = mr.reconstruct_radial(arrays["samples"], arrays["kxy_per_m"],
+                                                arrays["radial_weights"], arrays["axis_mm"])
+                np.testing.assert_array_equal(arrays["reconstruction"], actual)
 
 
 if __name__ == "__main__":
