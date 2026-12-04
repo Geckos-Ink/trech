@@ -752,6 +752,35 @@
           "projection.missing_reference"
         ]
       }
+    },
+    {
+      "id": "field.neighbour_set_conservation",
+      "role": "method_property",
+      "statement": "The neighbour-set field operator pools antisymmetric pair functions over each cell's face neighbours with symmetric conductances and applies one readout to every cell, so the volume-weighted increments of a closed field sum to zero for any readout. Its four pair functions are antisymmetric. A cell that scales its own pooled terms (a relaxing cell's phi) can change the total.",
+      "lean": {
+        "file": "formal/Trech/Methods/NeighbourSet.lean",
+        "declarations": [
+          "Trech.Methods.NeighbourSet.basis_antisymm",
+          "Trech.Methods.NeighbourSet.absBasis_antisymm",
+          "Trech.Methods.NeighbourSet.pooled_total_zero",
+          "Trech.Methods.NeighbourSet.pooled_flux_total_zero",
+          "Trech.Methods.NeighbourSet.scaled_can_change_total"
+        ]
+      },
+      "classic": [
+        {
+          "path": "src/ml/FieldMethods.cpp",
+          "cites": "Trech.Methods.NeighbourSet"
+        }
+      ],
+      "conformance": {
+        "test": "tests/test_formal_laws.cpp",
+        "checks": [
+          "neighbour_set.closed_total",
+          "neighbour_set.swap_antisymmetric",
+          "neighbour_set.relaxing_negative_control"
+        ]
+      }
     }
   ]
 }

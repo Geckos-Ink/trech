@@ -14,14 +14,23 @@ where they disagree. Keys and route steps: [priority keys](../../ROADMAP.md#prio
 [implementation route](../../ROADMAP.md#implementation-route). When an item lands, delete it here, add a
 dated record below, and queue its residuals in the same change.
 
-- **P1** · R3 · Make the arbitration beat the best full-coverage single method in every phase, not only overall. The lamp now wins overall (0.100 vs 0.127 K) and in its first and last windows, but only ties conduction in the middle window (0.099 vs 0.100 K, oracle 0.020 K). The furnace's heating window only ties persistence (48.8 vs 49.0 K, oracle 24.0 K). Candidates: per-domain policies instead of one global policy; the learned operator's abstention (it covers 49 % of furnace cells while heating); and the blind first informative call, where only the median prior is possible. ([detail](AGENTS.md#recorded-arbitration-on-the-lava-lamp-default-600-s-2026-11-19))
+- **P1** · R3 · Make the arbitration beat the best full-coverage single method in every phase, not only overall. The lamp wins overall (0.1007 vs 0.127 K) and in its last window, but in the middle window it keeps the learned operator (0.098 K) while `neighbour_set_operator` predicts every cell at 0.034 K (oracle 0.011 K, 2026-12-04). The furnace's heating window (44.9 K) now loses to the set operator (17.4 K, oracle 12.7 K). Candidates: per-domain policies instead of one global policy; the learned operator's abstention (it covers 49–54 % of furnace cells while heating); evidence gathered before a learned method had a law; and the blind first informative call, where only the median prior is possible. ([detail](AGENTS.md#neighbour-set-operator-on-the-lamp-and-the-furnace-2026-12-04))
 - **P2** · R3 · Open question: should continuum fields emerge from the engine? Scenarios no longer declare fields (2026-11-20); only validation companions do, to grade. If fields should emerge, the engine would derive them from the declared materials, composition and structure: the region and cells from geometry volumes (the canonical config carries their shapes, placements and materials), the transport properties from the cascade over the Geant4 base, and the exchanges from contacts and conditions. The validation declarations would then grade that emergent field. Decide with the owner first. ([detail](AGENTS.md#points-to-keep-stable))
 - **P2** · R4 · Held-out grading on the scenarios. Export and frozen restore now exist (`export_state`, `options.warm_start`, 2026-11-20). Run the lamp (heater 318 K) and the furnace (1820 K) from a state exported on their default conditions as the gate-2 evidence. ([detail](#promotion-gates))
 - **P2** · R4 · The `learned_operator` forgets (default `DomainLearner` forgetting), so an exported state covers only the late phase it saw last. Deployed frozen on its own regime, it predicted 14% of cells in the opening window, against 51% while it was learning; it abstained on the rest. Its law is time-invariant by design (`tendencyPredictor` off), so give it a stationary reservoir. That changes the pinned lamp and furnace records, which must be re-pinned in the same change. ([detail](AGENTS.md#cross-run-state-2026-11-20))
 - **P2** · R4 · Teacher-only grading. On the lamp and the furnace, the reference is the scenario's own authored column or operator output. The `learned_operator`'s wins (0.067 K lamp, 2.3 K furnace on its cells) therefore measure how well it distils that teacher, not physical accuracy. The summary labels them since 2026-12-03 (`reference_kind: "teacher"`, `independent_anchor: false`, [record](#2026-12-03--convective-walls-and-the-reference-kind)). Remaining: add a teacher-free score next to them: twin self-consistency for every method, or a Geant4/measured anchor where one exists. Gate 4 (independent anchor) still blocks adoption until then. ([detail](AGENTS.md#recorded-arbitration-on-the-lava-lamp-default-600-s-2026-11-19))
 - **P2** · R4 · Twin evidence is biased high. The self-consistency twin is coarser than the main lattice (`twin_ratio` default 1.5, `FieldMethods.hpp`), so the twin-vs-main difference overstates the main lattice's own error. Where no reference exists, that biases the arbiter against the lattice methods. Estimate the main lattice's error instead, for example with a Richardson-style correction from two twin ratios or a finer twin on a sub-window, and check on the lamp that the corrected estimate tracks the reference-graded error. ([detail](AGENTS.md#recorded-arbitration-on-the-lava-lamp-default-600-s-2026-11-19))
-- **P2** · R2 · The furnace's declared diffusivity, the cascade `conduction_coefficient` (0.0185 s⁻¹ per face) times pitch², makes the conductive lattice 74–85 K off in every window. The run's own illustrative pair law is 0.004 s⁻¹ for batch|batch. Either the cascade output or the declaration mapping is wrong; the engine's verdict says the declared property does not describe the charge. Reconcile them, and the floor/roof coupling declared at the same coefficient. ([detail](AGENTS.md#recorded-arbitration-on-the-glass-furnace-default-150-ticks-2026-11-19))
-- **P2** · R3 · More registered methods: a free-surface lattice, a set-network learned operator over each cell's neighbours, and offline-trained surrogate checkpoints registered as field methods. The registry takes each as one `registerFieldMethod` call. (`lattice_dirichlet` landed 2026-11-28.) ([detail](AGENTS.md#points-to-keep-stable))
+- **P2** · R2 · The furnace's declared diffusivity, the cascade `conduction_coefficient` (0.0185 s⁻¹ per face) times pitch², makes the conductive lattice 74–85 K off in every window. The run's own illustrative pair law is 0.004 s⁻¹ for batch|batch. Either the cascade output or the declaration mapping is wrong; the engine's verdict says the declared property does not describe the charge. Reconcile them, and the floor/roof coupling declared at the same coefficient. Since 2026-12-04 the engine measures it: `neighbour_set_operator` infers 1.5 mm²/s from the run's own field (pair law × pitch² = 1.6 mm²/s, declared 7.4 mm²/s) and an exchange weight of 0.57 on the declared floor/roof rate. ([detail](AGENTS.md#recorded-arbitration-on-the-glass-furnace-default-150-ticks-2026-11-19))
+- **P2** · R3 · More registered methods: a free-surface lattice and offline-trained surrogate checkpoints registered as field methods. The registry takes each as one `registerFieldMethod` call. (`lattice_dirichlet` landed 2026-11-28; the neighbour-set operator 2026-12-04.) ([detail](AGENTS.md#points-to-keep-stable))
+- **P2** · R3 · Neighbour-set operator depth (landed 2026-12-04 with one global linear readout over a fixed pair basis):
+  - a trained set encoder (a `generic_surrogate_v3` DeepSets/MPNN over the neighbour set) in place of the fixed antisymmetric basis, keeping the pair exchange antisymmetric so the total is still kept;
+  - per-domain readouts that stay conservative (one law per link, shared by its two cells), so the furnace's post-heating windows (12–14 K with one law) can be followed;
+  - a sub-stepped (integrated) readout for intervals whose diffusion number exceeds about ½ (furnace about 2.7 per tick), fitted through the rollout rather than one interval at a time; the range bound is the only guard today and never acted on the recorded runs;
+  - cylinder `side` walls are not attached to any cell (`walls_not_represented`).
+
+  ([detail](#2026-12-04--neighbour-set-operator))
+- **P2** · R4 · Stale evidence for learned methods in a frozen arbiter. A restored arbiter's evidence for a method comes from the exporting run, including calls before that method had a law. In `trech_field_evolution_cross_run` the frozen arbiter therefore cannot use `neighbour_set_operator` in the opening window, which it predicts well from call 1 once restored: frozen 0.162 vs learning from scratch 0.160 on its own regime, and 0.141 against an oracle of 0.069 on the held-out regime. Discount or re-grade evidence gathered before a learned method's first fit, and re-tighten the cross-run checks (re-pinned 2026-12-04). ([detail](#2026-12-04--neighbour-set-operator))
+- **P3** · R4 · The arbitration context carries no exchange rate. On the cross-run held-out regime the reference's explicit exchange step (rate · dt = 1) pins the exchange cell to its target every call, where persistence is exact. The restored evidence favours the set operator in that context, so the frozen last window rose from 0.0019 to 0.0169 when it was registered. Add the per-interval exchange fraction (rate × interval) to the context so a pinned cell is a context of its own. ([detail](#2026-12-04--neighbour-set-operator))
 - **P2** · R5 · Declared walls on a real system: `lattice_dirichlet` is graded only on the exact two-wall conduction solution in `trech_field_evolution`; no validation companion declares `boundary.walls`. Declare the furnace's floor and roof (or the lamp's heater plate) where the authored model holds a face, and record whether `lattice_dirichlet` wins those cells over the exchange-driven lattices. A wall value must be a declared condition of the system, never a fitted number. ([detail](#2026-11-28--dirichlet-walls-from-declared-boundary-values))
 - **P3** · R5 · Heated-floor convection in 3D: the convective lattice's held walls are graded only by conduction (no body force) in `trech_field_evolution_walls` and by the D2Q9 core lattice's Rayleigh–Bénard onset in `trech_lattice_continuum`. Grade a 3D heated-floor box through `FieldEvolution` above and below its onset (the critical Rayleigh number of a finite box with no-slip side walls is higher than 1708 and needs a published reference), in its own CTest entry, since the Mach-bounded timestep makes it slow. ([detail](#2026-12-03--held-walls-at-a-bounded-scalar-relaxation-and-a-split-test))
 - **P2** · R3 · Declare continuum fields in more scenarios:
@@ -37,6 +46,52 @@ dated record below, and queue its residuals in the same change.
 - **P3** · R6 · Studio: show the per-cell selection, method fields, coverage, policies and per-method error domains from the `field_evolution` emits. ([detail](AGENTS.md#source-map))
 - **P3** · R5 · Measure the residual after overlap nudging on non-aligned grids in the lamp and furnace, including the convective twin, and compare it with their graded one-step error before changing the correction. ([detail](#overlap-projection-and-nudging))
 - **gated** · Adoption (owner): once the gates below pass, decide whether a scenario such as the lamp adopts the engine's arbitrated `field` instead of its authored column, retiring the column to a validation reference through the [migration ledger](../../scenarios/migrations/ROADMAP.md). ([detail](#promotion-gates))
+
+## 2026-12-04 — Neighbour-set operator
+
+- [x] `neighbour_set_operator` registered in `FieldMethods.cpp` (one `registerFieldMethod`
+  entry). Each cell's face neighbours, plus any declared wall it touches, form a set. Four
+  antisymmetric pair terms (d, d·m, d·m², d·|d|) are summed with the face conductances, scaled
+  by interval/V and, on a relaxing cell, by φ(rate·interval) = (1 − e^(−x))/x. One ridge
+  readout over them and the exchange and load drives is shared by every cell, refitted after
+  each graded call from cumulative statistics. The nonlinear terms enter through the domain
+  learner's BIC gate. Predictions stay within the range of the field, its targets and its walls
+  before loads. Exported state `trech_neighbour_set_operator_v1`.
+- [x] Lean pair `Trech.Methods.NeighbourSet` (formal roadmap): a closed field keeps its
+  volume-weighted total; a relaxing cell's φ breaks it.
+- [x] `trech_field_evolution_neighbour_set` (new CTest entry, about 10 s):
+  - on level-dependent conduction κ(T) = κ₀(1 + T), declared at the cold κ₀, it infers
+    κ = 1.48·10⁻⁶ m²/s (true 1.5·10⁻⁶) and a slope of 0.95·10⁻⁶ (true 1.0·10⁻⁶);
+  - it keeps a closed field's total to 2·10⁻¹⁴ relative;
+  - it beats the conductive lattice 300-fold (2·10⁻⁵ against 5.9·10⁻³) and the learned
+    operator in the last window;
+  - restored frozen on a held-out profile, it keeps its weights and still beats the lattice
+    by 80×;
+  - an over-diffusive restored law is bounded on a spike;
+  - a system without shared faces excludes it.
+  The core and wall cases now also check that it corrects a declared exchange the reference
+  does not follow (0.015 against 0.123 for the lattice) and that it takes declared walls into
+  its sets (0.0012 on the held-wall solution, as `lattice_dirichlet`).
+- [x] Development measurements:
+  - Without wall members it scored 1.58 on the held-wall case.
+  - With exchange and load fixed at unit weight it was 19 K off on the furnace's late windows.
+  - Without the BIC gate (ridge 10⁻⁸) it predicted thousands of kelvin on the furnace's
+    heating front, and 1.56 K in the lamp's first window.
+- [x] Lamp and furnace default runs against a same-day baseline:
+  [lattice handbook](AGENTS.md#neighbour-set-operator-on-the-lamp-and-the-furnace-2026-12-04).
+  The furnace run's arbitrated error drops from 28.0 to 25.8 K and its oracle from 13.8 to
+  7.3 K. The lamp's run figure is unchanged (0.1007 against 0.1001 K), with its last window
+  better (0.0070 against 0.0085 K).
+- [x] Cross-run checks re-pinned, because the new candidate moves the oracle and the
+  learning-from-scratch run.
+  - Same regime: frozen beats learning from scratch in the last window (0.0026 against
+    0.0053) and is within 5 % over the run. It was required to win the opening window too
+    (now 0.162 against 0.160).
+  - Held out: frozen is no worse than learning from scratch and beats both lattices in the
+    opening window. It was required to stay within 1.15× the oracle, which dropped from 0.130
+    to 0.069 while the frozen window improved from 0.142 to 0.141.
+  - The two arbiter limits this exposed are queued above: stale evidence for methods that
+    learned during the exporting run, and no exchange rate in the context.
 
 ## 2026-12-03 — The on/off invariant, automated
 

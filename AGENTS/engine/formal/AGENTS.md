@@ -6,13 +6,13 @@ Related owners: [Builds and dependencies](../../tooling/dependencies/AGENTS.md) 
 
 Read the root principles and the parent handbook first; then open only the subcategory relevant to the task. Source paths and shell commands in code spans/blocks are repository-relative unless stated otherwise; Markdown links resolve from this file.
 
-**Maturity (2026-12-04): thirty-seven law pairs, 214 proofs verified. Lean stays optional.** The pairs
+**Maturity (2026-12-04): thirty-eight law pairs, 219 proofs verified. Lean stays optional.** The pairs
 ([`formal/laws.json`](../../../formal/laws.json)) are Compton kinematics, the Compton relation
-from four-momentum conservation, the energy balance of a recorded step, Beer–Lambert attenuation, lattice mass conservation, the flow lattice's Guo body force, its moving walls, the convective coupling's mean-reference buoyancy and its step order, the lattice's stop on a nonphysical cell, the moment tables of its four velocity sets, its relaxation rates, the field methods' timestep choice and overlap projection, scalar-lattice conservation, the scalar lattice's Dirichlet walls, its relaxation source and its advection flux, `ctx.react` step
+from four-momentum conservation, the energy balance of a recorded step, Beer–Lambert attenuation, lattice mass conservation, the flow lattice's Guo body force, its moving walls, the convective coupling's mean-reference buoyancy and its step order, the lattice's stop on a nonphysical cell, the moment tables of its four velocity sets, its relaxation rates, the field methods' timestep choice and overlap projection, the neighbour-set operator's pair conservation, scalar-lattice conservation, the scalar lattice's Dirichlet walls, its relaxation source and its advection flux, `ctx.react` step
 probabilities and declared count conservation, antisymmetric `ctx.interact` exchange, the bounded explicit step of `ctx.evolve` and `ctx.interact`, the order independence of set networks, the coverage of `ctx.lift`'s absent slots, learned models' `exp`/`sigmoid` output transforms, `ctx.lift` group assembly, its recursion to any depth and its lineage flags, the domain learner's split score, the
 method arbiter's proper squared score and its decayed prequential scores, stage order inside a `ctx.evolve` band, `ctx.learnDomains` routing and its `withhold_extrapolated` gate, the registration order of `ctx.cascade`, the pruned joint-coverage scan of learned models, and their per-feature domain verdict and occupancy bin. Their classic C++/JS code is
 checked against each Lean statement by `trech_formal_laws`, and the pair links by
-`trech_formal_law_pairs` (both in the normal suite, no Lean needed). The 214 Lean theorems
+`trech_formal_law_pairs` (both in the normal suite, no Lean needed). The 219 Lean theorems
 compile with Lean `v4.37.0-rc2` and Mathlib `f32678fb` and depend only on the standard
 axioms (`propext`, `Classical.choice`, `Quot.sound`), checked by the opt-in
 `trech_formal_lean_build`. The count proof uses mathematical integers. The exchange proof uses
@@ -283,6 +283,12 @@ conservation, exponential attenuation from a constant interaction rate, energy c
   same residual, the projected field cell reaches its reference in real arithmetic. A shared
   lattice cell can blend different residuals. The registered conductive method is checked on
   aligned and staggered grids, including an unchanged reference and a missing observation.
+- **Neighbour-set conservation needs a shared, unscaled readout.** `Trech.Methods.NeighbourSet`
+  holds when the conductances are symmetric, every pair function is antisymmetric and one
+  readout serves every cell. `neighbour_set_operator` keeps all three on interior pairs; a
+  declared wall, an exchange or a load is a source, and a relaxing cell's φ scaling of its own
+  pooled terms breaks the cancellation (`scaled_can_change_total`). A per-domain readout would
+  need the same weights on both sides of each pair to stay conservative.
 - **Hypothesis checks matter as much as invariants.** `relaxTRT_sum_eq` assumes `∑ feq = ∑ f`,
   which the classic kernel gets from the velocity-set moments; `stream_sum_eq` assumes `src` is a
   bijection, which moving-wall and anti-bounce-back links break (they are not conservative by

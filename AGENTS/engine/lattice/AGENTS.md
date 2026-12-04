@@ -34,6 +34,13 @@ statistics favour it.
      [`LatticeContinuum`](../../../include/trech/core/LatticeContinuum.hpp) and its kernel
      [`LatticeKinetic`](../../../include/trech/core/LatticeKinetic.hpp);
    - `learned_operator`;
+   - `neighbour_set_operator` (2026-12-04): an order-free operator over each cell's face
+     neighbours and touched declared walls. Four antisymmetric pair terms are sum-pooled with
+     the face conductances (scaled by φ(rate·interval) on relaxing cells). One ridge readout
+     over them and the exchange and load drives is shared by every cell, with the nonlinear
+     terms behind the learner's BIC gate. It keeps a closed field's total
+     (`Trech.Methods.NeighbourSet`), bounds predictions by the field's range, infers a
+     diffusivity, and abstains before its first fit or when remote;
    - `persistence`.
 
    A new method, whether an algorithm (another lattice, a free-surface or a non-fluid solver)
@@ -62,7 +69,8 @@ statistics favour it.
    - **Context.** The method-independent drives (diffusive, exchange and load drives, recent
      change, level, exposure, all in field-span units) plus the descriptors candidates
      contribute (lattice-local Mach, Reynolds and Péclet numbers, scalar step, curvature and
-     wall distance; the learned operator's remoteness).
+     wall distance; the learned operator's remoteness; the neighbour-set operator's remoteness
+     and conductance-weighted neighbour contrast).
    - **Error learning.** One `DomainLearner` per method learns its log error from the cells it
      predicted, before the call is learned.
    - **Two policies.** The learned per-domain selection leaves the recent leader only when the
@@ -76,14 +84,17 @@ statistics favour it.
    - lattices nudge their scalar by overlap-weighted residuals and keep their flow. Aligned
      grids recover the reference means up to rounding. Shared lattice cells can blend
      different residuals and leave a mismatch. A matching reference requires no update.
-   - the learned operator learns the transition.
+   - the learned operator and the neighbour-set operator learn the transition.
 
    Each method competes one interval ahead. A free-running method has a different horizon from
    a one-step method.
 5. **Failures and abstention are evidence.** A diverging lattice is marked `failed` with a
-   reason and then predicts its last valid state. The learned operator abstains (NaN) where its
-   input is far from the support of its law. Nothing is clipped, the scenario never aborts, and
-   the arbiter routes to the methods that do predict.
+   reason and then predicts its last valid state. The learned operators abstain (NaN) where
+   their input is far from the support of their law. The only bound is the neighbour-set
+   operator's maximum principle (a transport-and-relaxation step stays within the range of the
+   field, its exchange targets and its walls, before loads), reported as `bounded_share`, and
+   it has not acted on the recorded runs. The scenario never aborts, and the arbiter routes to
+   the methods that do predict.
 6. **Self-consistency without a reference.** A coarser twin of the convective lattice
    (`twin_ratio`) gives local error evidence. A second learner predicts it prequentially; this
    is reported, and is the signal available when no reference exists.
@@ -120,7 +131,7 @@ statistics favour it.
 | --- | --- | --- |
 | Kernel | [`LatticeKinetic.hpp`](../../../include/trech/core/LatticeKinetic.hpp) · [`.cpp`](../../../src/core/LatticeKinetic.cpp) | TRT collide-and-stream with Guo forcing; scalar advection–diffusion with a relaxation source; per-cell force fields; scalar-only advance. |
 | Lattice | [`LatticeContinuum.hpp`](../../../include/trech/core/LatticeContinuum.hpp) · [`.cpp`](../../../src/core/LatticeContinuum.cpp) | D2Q9/D3Q19 flow and D2Q5/D3Q7 scalar; domain compaction, bounce-back and moving walls, Dirichlet links, Boussinesq coupling (mean reference), `addScalar`, sampling, local descriptors, staggered fraction; `lawChecks()`: the Lean pair's hypotheses (velocity moments, `opp` involution, streaming bijection) checked once per build and traced under `formal`, observation only. |
-| Methods and registry | [`FieldMethods.hpp`](../../../include/trech/ml/FieldMethods.hpp) · [`.cpp`](../../../src/ml/FieldMethods.cpp) | `FieldMethod`, `FieldSystem` (face adjacency, span, context names), `registerFieldMethod`. Built-ins: lattice methods (overlap mapping, twin, descriptors), `learned_operator` (affine domain laws over the context, abstains when remote), `persistence`. |
+| Methods and registry | [`FieldMethods.hpp`](../../../include/trech/ml/FieldMethods.hpp) · [`.cpp`](../../../src/ml/FieldMethods.cpp) | `FieldMethod`, `FieldSystem` (face adjacency, span, context names), `registerFieldMethod`. Built-ins: lattice methods (overlap mapping, twin, descriptors), `learned_operator` (affine domain laws over the context, abstains when remote), `neighbour_set_operator` (`NeighbourSetMethod`: pooled antisymmetric pair basis, shared ridge readout, BIC-gated nonlinear terms, range bound; Lean pair `Trech.Methods.NeighbourSet`), `persistence`. |
 | Arbiter | [`MethodArbiter.hpp`](../../../include/trech/ml/MethodArbiter.hpp) · [`.cpp`](../../../src/ml/MethodArbiter.cpp) | Domain-free; one error learner per method, policies, prior, phases. Owned with the [inference handbook](../inference/AGENTS.md). |
 | Field evolution | [`FieldEvolution.hpp`](../../../include/trech/ml/FieldEvolution.hpp) · [`.cpp`](../../../src/ml/FieldEvolution.cpp) | Builds the system and every registered method, computes the context, runs the arbiter, reports. |
 | Hook | `jsHookEvolveField` in [`JsRuntime.cpp`](../../../src/js/JsRuntime.cpp) | `ctx.evolveField`, predictive only, persistent by name. Contract in [scenario hooks](../../../docs/engine/scenario_hooks.md#engine-field-evolution); emits in [output schema](../../../docs/engine/output_schema.md#engine-field-evolution-emits). |
@@ -213,11 +224,43 @@ Earlier development findings (the free-running confrontation, 4/6 mm spatial con
 staggered-mode defect and the superseded 2026-11-18 record) are in the
 [roadmap history](ROADMAP.md#2026-11-18--lattice-module-native-kernel-and-lava-lamp-companion).
 
+## Neighbour-set operator on the lamp and the furnace (2026-12-04)
+
+Default runs (lamp 600 s, furnace 150 ticks) under the same pinned budget as the records
+above, against a same-day baseline: the same tree with the method left out of the registry
+("before"). Every other method's own figures are identical in both. The furnace's learned
+operator is at 2.75 K in both, not the 2.33 K of the 2026-11-19 record, so that record is not
+the baseline here. Both references are the scenarios' own outputs (`teacher`).
+
+| Run | Inferred κ (declared) | Exchange weight | Set operator RMSE by window | Best lattice by window | Arbitrated by window (before) | Run arbitrated (before) | Oracle (before) |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Lamp | 14.1 mm²/s (18.1) | 0.81 | 0.234 / **0.034** / **0.016** K | 0.174 / 0.100 / 0.089 K | 0.145 (0.143) / 0.098 (0.099) / **0.0070** (0.0085) K | 0.1007 (0.100) K | 0.061 (0.075) K |
+| Furnace | 1.5 mm²/s (7.4) | 0.57 | **17.4** / 13.8 / 12.3 K | 84.5 / 75.8 / 74.6 K | **44.9** (48.7) / **0.41** (0.71) / 0.0050 (0.0050) K | **25.8** (28.0) K | 7.3 (13.8) K |
+
+Reading:
+
+- On the lamp the set operator is the best full-coverage method in the middle and last
+  windows. In the middle window the arbitration ignores it: 0.098 K against its 0.034 K, so
+  the per-phase P1 item now fails by a factor of three there.
+- On the furnace it is the best full-coverage method while the charge heats. It lowers that
+  window's arbitrated error by 3.8 K and the run's by 2.2 K, and the middle window's from
+  0.71 to 0.41 K. The set operator is not selected in the middle window, so that gain comes
+  from how the arbiter now divides the cells between the learned operator and persistence. After
+  heating, one global law cannot follow the per-material operators (12–14 K), and the
+  arbitration routes to the learned operator.
+- The inferred κ is a measurement on the teacher. The furnace's 1.5 mm²/s agrees with its own
+  batch|batch pair law (0.004 s⁻¹ × 20² mm² = 1.6 mm²/s), not with the declared cascade value,
+  which supports the queued diffusivity finding. The lamp's BIC gate kept the law linear.
+- The range bound never acted (`bounded_share` 0 on both). An earlier draft without the BIC
+  gate and with a 10⁻⁸ ridge fitted large cancelling nonlinear weights on the furnace's
+  heating front and predicted thousands of kelvin.
+
 ## Cross-run state (2026-11-20)
 
 `FieldEvolution::exportState`/`restore` (`trech_field_evolution_v1`) carry the `MethodArbiter`
-state and each candidate's `FieldMethod::exportState`. Only `learned_operator` overrides it (its
-`DomainLearner`). Lattice physical state and the twin's diagnostic learner are not carried. A
+state and each candidate's `FieldMethod::exportState`. `learned_operator` (its `DomainLearner`)
+and `neighbour_set_operator` (its least-squares statistics and fitted ranges,
+`trech_neighbour_set_operator_v1`, since 2026-12-04) override it. Lattice physical state and the twin's diagnostic learner are not carried. A
 pending restore is applied when the system is built on the first step. A mismatch in cells,
 candidates or context features throws and resets the build, and the JS host then drops the
 just-created field. Frozen: the arbiter and the learned operator select, predict and grade, but

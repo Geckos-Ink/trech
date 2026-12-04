@@ -3,6 +3,7 @@
 #include "trech/core/LatticeContinuum.hpp"
 #include "trech/ml/ComputeBudget.hpp"
 #include "trech/ml/DomainLearner.hpp"
+#include "trech/ml/LeastSquaresStatistics.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -535,6 +536,373 @@ class LearnedOperatorMethod final : public FieldMethod {
   bool frozen_ = false;
 };
 
+// Order-free (set) operator over each cell's face neighbours, learned from observed transitions.
+// Encoder: a fixed basis of pair functions a_k(u_i, u_j) of two values in span units, each
+// antisymmetric (a_k(u_i, u_j) = -a_k(u_j, u_i)), sum-pooled over the cell's neighbour set with
+// the face conductances G_ij and scaled by interval / V_i. A declared wall the cell touches is a
+// member of its set too, at the wall's value, with conductance face area / half the cell's
+// thickness. On a cell with a declared exchange rate r the pooled terms are scaled by
+// phi(r * interval) = (1 - e^(-r interval)) / (r interval), the exact one-step response of a
+// relaxing cell to a constant transport (an exponential integrator), so the exchange damps the
+// transport it competes with. Readout: one linear law over the pooled terms and the call's
+// exchange and load drives, shared by every cell and fitted online by ridge regression on
+// cumulative (unforgotten) sufficient statistics. The linear terms (difference, exchange, load)
+// are always in the law; each nonlinear pair term enters only while the BIC gate of the domain
+// learner accepts it (Trech.Methods.LeastSquares.bicGate_iff), so a law fitted on a nearly
+// uniform field stays linear. Learning the drive weights lets the operator correct a declared
+// exchange that does not describe the observed field. Because the readout is shared, the flux
+// a cell receives from a neighbour is exactly the flux that neighbour loses (where neither
+// relaxes; phi scales each side otherwise), so the pair part keeps the volume-weighted total
+// (Trech.Methods.NeighbourSet.pooled_flux_total_zero) and only walls, exchanges and loads change
+// it. A prediction never leaves the range of the field, its exchange targets and its walls
+// before the load is added: the maximum principle of transport with relaxation sources, which a
+// one-step law over a long interval can otherwise break on a steep front (`bounded_share`).
+// Its first weight is an effective diffusivity in mm^2/s and the next two its dependence on the
+// pair's mean level: the operator infers transport from the observed field rather than from the
+// declared property. It learns from the call's reference, so on a teacher reference it distils
+// the teacher. Before a law exists, or far outside the range of the rows it was fitted on
+// (remoteness > 1), it abstains for the cell.
+const std::vector<std::string> kPairBasis = {"difference", "difference_x_level", "difference_x_level_sq",
+                                             "difference_x_abs_difference"};
+const std::vector<std::string> kSetDrives = {"exchange_drive", "load_drive"};
+
+class NeighbourSetMethod final : public FieldMethod {
+ public:
+  NeighbourSetMethod() : FieldMethod("neighbour_set_operator") {}
+
+  static std::vector<std::string> featureNames() {
+    auto out = kPairBasis;
+    out.insert(out.end(), kSetDrives.begin(), kSetDrives.end());
+    return out;
+  }
+
+  std::string build(const FieldSystem& sys, const FieldEvolutionInput&) override {
+    sys_ = &sys;
+    std::size_t links = 0;
+    for (const auto& l : sys.links) links += l.size();
+    for (const auto& name : kSetDrives) {
+      const auto it = std::find(sys.contextNames.begin(), sys.contextNames.end(), name);
+      if (it == sys.contextNames.end()) return "the call context has no " + name;
+      driveColumn_.push_back(static_cast<std::size_t>(it - sys.contextNames.begin()));
+    }
+    buildWalls();
+    std::size_t wallLinks = 0;
+    for (const auto& w : walls_) wallLinks += w.size();
+    if (!links && !wallLinks)
+      return "no two declared cells share a face and none touches a declared wall (an empty neighbour set everywhere)";
+    const std::size_t P = featureNames().size();
+    gram_.assign(P * P, 0.0); moment_.assign(P, 0.0); weights_.assign(P, 0.0); active_.assign(P, false);
+    lo_.assign(P, std::numeric_limits<double>::infinity()); hi_.assign(P, -std::numeric_limits<double>::infinity());
+    remoteness_.assign(sys.cells(), 10.0); contrast_.assign(sys.cells(), 0.0);
+    return {};
+  }
+
+  std::vector<std::string> descriptorNames() const override { return {"remoteness", "neighbour_contrast"}; }
+  std::vector<double> descriptors() const override {
+    std::vector<double> out;
+    out.reserve(2 * remoteness_.size());
+    for (std::size_t c = 0; c < remoteness_.size(); ++c) { out.push_back(remoteness_[c]); out.push_back(contrast_[c]); }
+    return out;
+  }
+
+  void advance(const FieldCall& call) override {
+    const std::size_t C = sys_->cells(), P = featureNames().size(), load = P - 1;
+    start_ = call.state;
+    pooled(call);
+    // The range a transport-and-relaxation step cannot leave: field values, exchange targets
+    // and wall values (span units).
+    double lo = std::numeric_limits<double>::infinity(), hi = -lo;
+    auto include = [&](double v) { if (std::isfinite(v)) { lo = std::min(lo, v); hi = std::max(hi, v); } };
+    for (std::size_t c = 0; c < C; ++c) {
+      include((call.state[c] - sys_->offset) / sys_->span);
+      if (c < call.input.rate.size() && call.input.rate[c] > 0)
+        include(((c < call.input.target.size() ? call.input.target[c] : sys_->offset) - sys_->offset) / sys_->span);
+    }
+    for (const auto& w : sys_->region.walls) include((w.value - sys_->offset) / sys_->span);
+    field_.assign(C, kNaN);
+    predicted_ = abstained_ = bounded_ = 0;
+    ++calls_;
+    for (std::size_t c = 0; c < C; ++c) {
+      const double* x = &features_[c * P];
+      remoteness_[c] = fitted_ ? std::min(remoteness(x), 10.0) : 10.0;
+      if (!fitted_ || !std::isfinite(start_[c])) continue;
+      if (remoteness_[c] > 1.0) { ++abstained_; continue; }
+      const double u = (start_[c] - sys_->offset) / sys_->span;
+      double moved = u;
+      for (std::size_t k = 0; k < load; ++k) moved += weights_[k] * x[k];
+      const double kept = std::clamp(moved, lo, hi);
+      if (kept != moved) ++bounded_;
+      field_[c] = sys_->offset + sys_->span * (kept + weights_[load] * x[load]);
+      ++predicted_;
+    }
+    predictedTotal_ += predicted_; abstainedTotal_ += abstained_; boundedTotal_ += bounded_;
+  }
+
+  std::vector<double> prediction() const override { return field_; }
+
+  void observe(const FieldCall&, const std::vector<double>& reference) override {
+    if (frozen_) return;  // deployed: predicts from what it learned, learns nothing
+    const std::size_t C = sys_->cells(), P = featureNames().size();
+    std::size_t added = 0;
+    for (std::size_t c = 0; c < C; ++c) {
+      if (!std::isfinite(reference[c]) || !std::isfinite(start_[c])) continue;
+      const double* x = &features_[c * P];
+      bool finite = true;
+      for (std::size_t k = 0; k < P; ++k) finite = finite && std::isfinite(x[k]);
+      if (!finite) continue;
+      const double y = (reference[c] - start_[c]) / sys_->span;
+      for (std::size_t a = 0; a < P; ++a) {
+        moment_[a] += x[a] * y;
+        for (std::size_t b = 0; b < P; ++b) gram_[a * P + b] += x[a] * x[b];
+        lo_[a] = std::min(lo_[a], x[a]); hi_[a] = std::max(hi_[a], x[a]);
+      }
+      targetSq_ += y * y;
+      ++rows_; ++added;
+    }
+    if (added && rows_ >= minRows()) fit();
+  }
+
+  nlohmann::json exportState(bool) const override {
+    return {{"format", "trech_neighbour_set_operator_v1"}, {"features", featureNames()}, {"gram", gram_},
+            {"moment", moment_}, {"target_sq", targetSq_}, {"rows", rows_}, {"lo", jsonRange(lo_)}, {"hi", jsonRange(hi_)}};
+  }
+
+  void restoreState(const nlohmann::json& state, bool frozen) override {
+    if (!state.is_object() || state.value("format", "") != "trech_neighbour_set_operator_v1")
+      throw std::invalid_argument("neighbour_set_operator state: expected format trech_neighbour_set_operator_v1");
+    if (state.at("features").get<std::vector<std::string>>() != featureNames())
+      throw std::invalid_argument("neighbour_set_operator state: its pair basis or drives differ from this engine's");
+    const std::size_t P = featureNames().size();
+    auto gram = state.at("gram").get<std::vector<double>>();
+    auto moment = state.at("moment").get<std::vector<double>>();
+    auto lo = rangeFromJson(state.at("lo"), std::numeric_limits<double>::infinity());
+    auto hi = rangeFromJson(state.at("hi"), -std::numeric_limits<double>::infinity());
+    if (gram.size() != P * P || moment.size() != P || lo.size() != P || hi.size() != P)
+      throw std::invalid_argument("neighbour_set_operator state: statistics of the wrong size");
+    gram_ = std::move(gram); moment_ = std::move(moment); lo_ = std::move(lo); hi_ = std::move(hi);
+    targetSq_ = state.at("target_sq").get<double>();
+    rows_ = state.at("rows").get<std::size_t>();
+    frozen_ = frozen;
+    fitted_ = false;
+    if (rows_ >= minRows()) fit();
+  }
+
+  nlohmann::json report() const override {
+    const double C = static_cast<double>(sys_->cells());
+    return {{"family", "learned"}, {"law_share", C > 0 ? static_cast<double>(predicted_) / C : 0.0},
+            {"abstained_share", C > 0 ? static_cast<double>(abstained_) / C : 0.0},
+            {"bounded_share", C > 0 ? static_cast<double>(bounded_) / C : 0.0}, {"rows", rows_},
+            {"fit_rmse", fitRmse_ * sys_->span}};
+  }
+
+  nlohmann::json summary() const override {
+    const double cellCalls = static_cast<double>(sys_->cells()) * static_cast<double>(calls_);
+    const auto names = featureNames();
+    nlohmann::json weights = nlohmann::json::object();
+    for (std::size_t k = 0; k < names.size(); ++k)
+      weights[names[k]] = fitted_ && used_[k] ? nlohmann::json(weights_[k]) : nlohmann::json(nullptr);
+    std::size_t wallMembers = 0;
+    for (const auto& w : walls_) wallMembers += w.size();
+    nlohmann::json out = {
+        {"family", "learned"},
+        {"encoder", "antisymmetric pair basis, conductance-weighted sum over face neighbours and touched declared walls"},
+        {"readout", "one ridge-fitted linear law shared by every cell; nonlinear pair terms behind a BIC gate"},
+        {"features", names}, {"fitted", fitted_}, {"rows", rows_}, {"weights", weights},
+        {"fit_rmse", fitRmse_ * sys_->span}, {"wall_members", wallMembers}, {"walls_not_represented", unrepresented_},
+        {"law_share", cellCalls > 0 ? static_cast<double>(predictedTotal_) / cellCalls : 0.0},
+        {"abstained_share", cellCalls > 0 ? static_cast<double>(abstainedTotal_) / cellCalls : 0.0},
+        {"bounded_share", cellCalls > 0 ? static_cast<double>(boundedTotal_) / cellCalls : 0.0},
+        {"target", "increment over the call interval / field span"}};
+    // The pair weights read as an effective diffusivity kappa(v) = k0 + k1 (v - offset) + k2 (v - offset)^2
+    // (v: the pair's mean value), next to the declared one: inferred from the observed field.
+    if (fitted_) {
+      const double s = sys_->span;
+      out["inferred_transport"] = {
+          {"diffusivity_at_offset_m2_s", weights_[0] * 1e-6},
+          {"diffusivity_slope_m2_s_per_unit", weights_[1] * 1e-6 / s},
+          {"diffusivity_curvature_m2_s_per_unit2", weights_[2] * 1e-6 / (s * s)},
+          {"field_offset", sys_->offset},
+          {"declared_diffusivity_m2_s", sys_->properties.diffusivityM2S},
+          {"exchange_weight", used_[4] ? nlohmann::json(weights_[4]) : nlohmann::json(nullptr)}};
+    }
+    if (frozen_) out["frozen"] = true;
+    return out;
+  }
+
+ private:
+  struct WallMember { double conductanceMm, value; };
+
+  std::size_t minRows() const { return std::max<std::size_t>(sys_->options.minElements, 4 * featureNames().size()); }
+
+  // The declared walls each cell touches (planar faces only: box faces, cylinder caps).
+  void buildWalls() {
+    const auto& r = sys_->region;
+    walls_.assign(sys_->cells(), {});
+    for (const auto& w : r.walls) {
+      if (w.face == "side") { unrepresented_.push_back(w.face); continue; }  // curved: not a cell face
+      const std::size_t axis = w.face[0] == 'x' ? 0 : w.face[0] == 'y' ? 1 : 2;
+      const bool upper = w.face[1] == '+';
+      const double plane = !upper ? 0.0 : (r.shape == "cylinder" ? r.lengthMm : r.sizeMm[axis]);
+      const double tol = 1e-9 * std::max(1.0, std::abs(plane));
+      const double u = (w.value - sys_->offset) / sys_->span;
+      for (std::size_t c = 0; c < sys_->cells(); ++c) {
+        const double at = upper ? sys_->cellMax[c][axis] : sys_->cellMin[c][axis];
+        if (std::abs(at - plane) > tol) continue;
+        const std::size_t a = (axis + 1) % 3, b = (axis + 2) % 3;
+        const double area = (sys_->cellMax[c][a] - sys_->cellMin[c][a]) * (sys_->cellMax[c][b] - sys_->cellMin[c][b]);
+        const double half = 0.5 * (sys_->cellMax[c][axis] - sys_->cellMin[c][axis]);
+        walls_[c].push_back({area / half, u});
+      }
+    }
+  }
+
+  // Per cell: the pooled pair basis (interval * phi / V_i * sum over the set of G_ij a_k) and
+  // the call's exchange and load drives (span units, from the call context).
+  void pooled(const FieldCall& call) {
+    const std::size_t C = sys_->cells(), P = featureNames().size(), K = kPairBasis.size(), F = sys_->contextNames.size();
+    const double interval = std::max(0.0, call.input.timeS - call.previousTimeS), inv = 1.0 / sys_->span;
+    features_.assign(C * P, 0.0);
+    for (std::size_t c = 0; c < C; ++c) {
+      double* row = &features_[c * P];
+      const double ui = (call.state[c] - sys_->offset) * inv;
+      double g = 0, spread = 0;
+      auto member = [&](double conductance, double uj) {
+        const double d = uj - ui, m = 0.5 * (ui + uj);
+        row[0] += conductance * d; row[1] += conductance * d * m;
+        row[2] += conductance * d * m * m; row[3] += conductance * d * std::abs(d);
+        g += conductance; spread += conductance * std::abs(d);
+      };
+      for (const auto& l : sys_->links[c]) member(l.conductanceMm, (call.state[l.other] - sys_->offset) * inv);
+      for (const auto& w : walls_[c]) member(w.conductanceMm, w.value);
+      // A cell relaxing toward its exchange target at rate r damps whatever transport reaches it
+      // during the interval: for a constant transport J, du/dt = J + r (target - u) gives the
+      // exchange drive plus J * interval * phi(r * interval), phi(x) = (1 - e^-x) / x (phi(0) = 1).
+      const double rate = c < call.input.rate.size() && call.input.rate[c] > 0 ? call.input.rate[c] : 0.0;
+      const double x = rate * interval, phi = x > 1e-12 ? -std::expm1(-x) / x : 1.0;
+      for (std::size_t k = 0; k < K; ++k) row[k] *= interval * phi / sys_->volumeMm3[c];
+      for (std::size_t k = 0; k < kSetDrives.size(); ++k) row[K + k] = call.context[c * F + driveColumn_[k]];
+      contrast_[c] = g > 0 ? spread / g : 0.0;
+    }
+  }
+
+  // How far a row lies outside the per-feature range of the fitted rows, in range widths
+  // (features the law uses only).
+  double remoteness(const double* x) const {
+    double r = 0;
+    for (std::size_t k = 0; k < lo_.size(); ++k) {
+      if (!used_[k]) continue;
+      if (!std::isfinite(x[k])) return 10.0;
+      const double width = std::max(hi_[k] - lo_[k], 1e-300);
+      r = std::max(r, std::max(x[k] - hi_[k], lo_[k] - x[k]) / width);
+    }
+    return std::max(0.0, r);
+  }
+
+  // Ridge on the standardised Gram matrix of the columns in `set` (unit diagonal plus 1e-6),
+  // Cholesky in a fixed order: deterministic. Returns false when the system is singular;
+  // `beta` receives the weights (zero outside `set`) and `sse` the in-sample squared error
+  // from the statistics (Trech.Methods.LeastSquares.sse_eq_stat).
+  bool solve(const std::vector<std::size_t>& set, std::vector<double>& beta, double& sse) const {
+    const std::size_t P = featureNames().size(), n = set.size();
+    beta.assign(P, 0.0);
+    sse = targetSq_;
+    if (!n) return true;
+    std::vector<double> L(n * n, 0.0), z(n, 0.0), scale(n, 0.0);
+    for (std::size_t a = 0; a < n; ++a) scale[a] = std::sqrt(gram_[set[a] * P + set[a]]);
+    for (std::size_t a = 0; a < n; ++a)
+      for (std::size_t b = 0; b < n; ++b)
+        L[a * n + b] = gram_[set[a] * P + set[b]] / (scale[a] * scale[b]) + (a == b ? 1e-6 : 0.0);
+    for (std::size_t j = 0; j < n; ++j) {
+      double d = L[j * n + j];
+      for (std::size_t k = 0; k < j; ++k) d -= L[j * n + k] * L[j * n + k];
+      if (!(d > 0)) return false;
+      L[j * n + j] = std::sqrt(d);
+      for (std::size_t i = j + 1; i < n; ++i) {
+        double s = L[i * n + j];
+        for (std::size_t k = 0; k < j; ++k) s -= L[i * n + k] * L[j * n + k];
+        L[i * n + j] = s / L[j * n + j];
+      }
+    }
+    for (std::size_t i = 0; i < n; ++i) {  // forward: L t = D^-1 b
+      double s = moment_[set[i]] / scale[i];
+      for (std::size_t k = 0; k < i; ++k) s -= L[i * n + k] * z[k];
+      z[i] = s / L[i * n + i];
+    }
+    for (std::size_t ii = n; ii-- > 0;) {  // back: L^T z = t
+      double s = z[ii];
+      for (std::size_t k = ii + 1; k < n; ++k) s -= L[k * n + ii] * z[k];
+      z[ii] = s / L[ii * n + ii];
+    }
+    for (std::size_t i = 0; i < n; ++i) beta[set[i]] = z[i] / scale[i];
+    for (std::size_t a = 0; a < P; ++a) {
+      sse -= 2 * beta[a] * moment_[a];
+      for (std::size_t b = 0; b < P; ++b) sse += beta[a] * gram_[a * P + b] * beta[b];
+    }
+    sse = std::max(sse, 0.0);
+    return true;
+  }
+
+  // The linear terms (difference, exchange, load) whenever a row excited them; then, greedily,
+  // the nonlinear pair term whose addition the BIC gate accepts with the largest error drop.
+  void fit() {
+    const std::size_t P = featureNames().size();
+    for (std::size_t k = 0; k < P; ++k) active_[k] = gram_[k * P + k] > 1e-300;
+    std::vector<std::size_t> set;
+    for (std::size_t k : {std::size_t{0}, std::size_t{4}, std::size_t{5}}) if (active_[k]) set.push_back(k);
+    std::vector<double> beta;
+    double sse = 0;
+    fitted_ = false;
+    if (set.empty() || !solve(set, beta, sse)) return;
+    const double n = static_cast<double>(rows_), penalty = std::log(std::max(2.0, n));
+    for (;;) {
+      std::size_t best = P;
+      double bestSse = sse;
+      std::vector<double> bestBeta;
+      for (std::size_t k = 1; k <= 3; ++k) {
+        if (!active_[k] || std::find(set.begin(), set.end(), k) != set.end()) continue;
+        auto trial = set;
+        trial.push_back(k);
+        std::vector<double> b;
+        double e = 0;
+        if (!solve(trial, b, e)) continue;
+        if (sse > 0 && bicSplitAccepted(n, e, sse, penalty) && e < bestSse) { best = k; bestSse = e; bestBeta = b; }
+      }
+      if (best == P) break;
+      set.push_back(best);
+      sse = bestSse; beta = bestBeta;
+    }
+    weights_ = beta;
+    used_.assign(P, false);
+    for (std::size_t k : set) used_[k] = true;
+    fitRmse_ = std::sqrt(sse / std::max(1.0, n));
+    fitted_ = true;
+  }
+
+  static nlohmann::json jsonRange(const std::vector<double>& v) {
+    nlohmann::json out = nlohmann::json::array();
+    for (double x : v) out.push_back(std::isfinite(x) ? nlohmann::json(x) : nlohmann::json(nullptr));
+    return out;
+  }
+  static std::vector<double> rangeFromJson(const nlohmann::json& j, double empty) {
+    std::vector<double> out;
+    for (const auto& x : j) out.push_back(x.is_null() ? empty : x.get<double>());
+    return out;
+  }
+
+  const FieldSystem* sys_ = nullptr;
+  std::vector<std::size_t> driveColumn_;
+  std::vector<std::vector<WallMember>> walls_;
+  std::vector<std::string> unrepresented_;
+  std::vector<double> gram_, moment_, weights_, lo_, hi_;
+  std::vector<bool> active_, used_ = std::vector<bool>(6, false);
+  double targetSq_ = 0.0, fitRmse_ = kNaN;
+  std::size_t rows_ = 0;
+  bool fitted_ = false, frozen_ = false;
+  std::vector<double> start_, features_, field_, remoteness_, contrast_;
+  std::size_t predicted_ = 0, abstained_ = 0, bounded_ = 0, predictedTotal_ = 0, abstainedTotal_ = 0,
+              boundedTotal_ = 0, calls_ = 0;
+};
+
 std::vector<FieldMethodEntry>& registry() {
   static std::vector<FieldMethodEntry> entries = {
       {"lattice_convective", "lattice",
@@ -550,6 +918,12 @@ std::vector<FieldMethodEntry>& registry() {
       {"learned_operator", "learned",
        "online domain-learned local operator over the method-independent call context (increment per interval)",
        [] { return std::make_unique<LearnedOperatorMethod>(); }},
+      {"neighbour_set_operator", "learned",
+       "order-free operator over each cell's face neighbours and touched declared walls: antisymmetric pair "
+       "basis sum-pooled with the face conductances, one ridge-fitted readout over it and the exchange and load "
+       "drives, shared by every cell (conservative pair exchange; inferred level-dependent diffusivity; "
+       "nonlinear terms behind a BIC gate; bounded by the field's range)",
+       [] { return std::make_unique<NeighbourSetMethod>(); }},
       {"persistence", "baseline", "the last observed state",
        [] { return std::make_unique<PersistenceMethod>(); }},
   };

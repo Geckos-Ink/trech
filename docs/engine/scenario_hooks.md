@@ -165,7 +165,8 @@ Every call carries `time_s` and may carry:
 - `report: "summary"`;
 - `export_state: true` (plus `export_rows: true` for the learners' buffered rows), to return the
   learned state as `state` (`trech_field_evolution_v1`: the arbiter, each candidate's learned
-  state — today the `learned_operator`'s learner — the candidate list and the context features).
+  state — today the `learned_operator`'s learner and the `neighbour_set_operator`'s least-squares
+  statistics — the candidate list and the context features).
 
 On the first call the engine builds every method of its field-method registry
 (`trech::ml::fieldMethodRegistry`, [`FieldMethods.hpp`](../../include/trech/ml/FieldMethods.hpp))
@@ -186,6 +187,14 @@ methods are:
 - `learned_operator`: an online domain-learned local operator over the call context. It learns
   each cell's increment per interval from the observed transitions. It predicts persistence
   before it has a law, and abstains (no prediction) where it is far from its learned support;
+- `neighbour_set_operator`: one learned transport law over each cell's set of face neighbours
+  (plus any declared wall it touches): four antisymmetric pair terms summed with the face
+  conductances, and one ridge-fitted readout over them and the call's exchange and load
+  drives, shared by every cell. A closed field keeps its volume-weighted total, a prediction
+  stays inside the range of the field, its targets and its walls before the load, and the
+  summary reports the diffusivity it infers next to the declared one. It abstains before its
+  first fit and far outside its fitted rows, and is excluded when no cell has a neighbour or a
+  wall. Its learned statistics are part of an exported state;
 - `persistence`: the last observed state.
 
 A method registered later (an algorithm or a learned model) joins with no change to the hook or

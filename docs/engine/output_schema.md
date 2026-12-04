@@ -1290,7 +1290,15 @@ The final record adds `summary`:
 - `learned_selection_share` and `learned_policy_share`;
 - `final_domains`: each method's error domains;
 - `phases`: three consecutive windows with the same per-method figures;
-- for the convective lattice, the `twin` lattice and the `self_consistency_series`.
+- for the convective lattice, the `twin` lattice and the `self_consistency_series`;
+- for `neighbour_set_operator` (since 2026-12-04): `fitted`, `rows`, `weights` (one per
+  `features` entry; null for a term the law does not use), `fit_rmse` (field units),
+  `law_share`, `abstained_share`, `bounded_share` (predictions held inside the field's range),
+  `wall_members`, `walls_not_represented` (declared faces it cannot attach to a cell, such as a
+  cylinder's `side`) and `inferred_transport`: `diffusivity_at_offset_m2_s`, its slope and
+  curvature per field unit about `field_offset`, `exchange_weight` and the
+  `declared_diffusivity_m2_s` for comparison. Each step record's `methods.neighbour_set_operator`
+  carries `law_share`, `abstained_share`, `bounded_share`, `rows` and `fit_rmse`.
 
 ## Spectrum prediction emits
 

@@ -26,6 +26,7 @@ Contract: [formal-laws handbook](../AGENTS/engine/formal/AGENTS.md).
 | [`Trech/Methods/Splitting.lean`](Trech/Methods/Splitting.lean) | `Trech.Methods.Splitting` | [`LatticeKinetic.cpp`](../src/core/LatticeKinetic.cpp) (`advanceLattice`, the step order of the convective coupling) |
 | [`Trech/Methods/Stop.lean`](Trech/Methods/Stop.lean) | `Trech.Methods.Stop` | [`LatticeKinetic.cpp`](../src/core/LatticeKinetic.cpp) (`advanceLattice`, the stop on a nonphysical cell) |
 | [`Trech/Methods/Projection.lean`](Trech/Methods/Projection.lean) | `Trech.Methods.Projection` | [`FieldMethods.cpp`](../src/ml/FieldMethods.cpp) (overlap-weighted projection and reference nudging) |
+| [`Trech/Methods/NeighbourSet.lean`](Trech/Methods/NeighbourSet.lean) | `Trech.Methods.NeighbourSet` | [`FieldMethods.cpp`](../src/ml/FieldMethods.cpp) (`neighbour_set_operator`: antisymmetric pair pooling, conservative shared readout) |
 | [`Trech/Methods/Timestep.lean`](Trech/Methods/Timestep.lean) | `Trech.Methods.Timestep` | [`FieldMethods.cpp`](../src/ml/FieldMethods.cpp) (`buildLattice`, the timestep of the lattice field methods) |
 | [`Trech/Methods/Rates.lean`](Trech/Methods/Rates.lean) | `Trech.Methods.Rates` | [`LatticeContinuum.cpp`](../src/core/LatticeContinuum.cpp) (`Lattice::Lattice`, the TRT relaxation rates) |
 | [`Trech/Methods/VelocitySets.lean`](Trech/Methods/VelocitySets.lean) | `Trech.Methods.VelocitySets` | [`LatticeContinuum.cpp`](../src/core/LatticeContinuum.cpp) (`sets`, the four velocity tables and their moments) |
@@ -45,7 +46,7 @@ Contract: [formal-laws handbook](../AGENTS/engine/formal/AGENTS.md).
 exist and cite each other; `tests/test_formal_laws.cpp` runs the classic code against each
 statement. Neither needs Lean.
 
-**Status (2026-12-04): all 214 theorems compile and use only the standard axioms**
+**Status (2026-12-04): all 219 theorems compile and use only the standard axioms**
 (`propext`, `Classical.choice`, `Quot.sound`), with Lean `v4.37.0-rc2` and Mathlib
 `f32678fb`, on macOS arm64. Transition counts are proved over mathematical integers.
 Checks for real-valued proofs state a tolerance where the classic results round.

@@ -49,6 +49,31 @@ flowchart LR
 | `lattice_dirichlet` | The same lattice with the declared `boundary.walls` held at their values. It is a candidate only when walls are declared. The walls are the only place the field gains or loses its total, and a channel between two walls settles on the exact linear profile between their values (the [Dirichlet-wall law](formal_laws.md)). |
 | `lattice_convective` | Couples D3Q19 flow and D3Q7 scalar transport with buoyancy. Each step adds exactly the buoyancy force's momentum to a cell and no mass (the [Guo-force law](formal_laws.md)), and the temperature is carried at the flow's velocity (the [advection-flux law](formal_laws.md)). The buoyancy is measured about the instantaneous mean temperature, so it sums to zero and a uniformly warming region gains no momentum from it (the [mean-buoyancy law](formal_laws.md)). Each step updates flow and temperature simultaneously from the start-of-step state, so their order does not matter (the [step-order law](formal_laws.md)). When walls are declared, its temperature lattice and its twin hold them by the same links as `lattice_dirichlet`, with a timestep short enough to place them as exactly (it then matches `lattice_dirichlet` on the two-wall conduction test), so a heated floor under a cooled roof can drive convection. Between such walls a still layer starts to roll at the Rayleigh number linear stability predicts: the lattice test finds the onset at Ra 1714 against 1708.5. Here Ra = g·β·ΔT·H³/(ν·κ) compares buoyancy with viscous and thermal damping across a layer of height H. If a cell reaches a non-positive density, a non-finite momentum or a non-finite temperature, the lattice stops before that step changes anything and the method drops out of the arbitration with a reason naming the failing step and the time of the last completed one, for example `lattice diverged (nonphysical state) in step 154 of 400, after t = 12.3 s` (the [stop law](formal_laws.md)). |
 | `learned_operator` | Learns cell increments from earlier transitions. It can abstain when a cell's context is outside its support. |
+| `neighbour_set_operator` | Learns one transport law from earlier transitions and applies it to every cell's set of face neighbours. For each neighbour it forms four pair terms from the two values: their difference *d*, *d* times their mean, *d* times the mean squared, and *d*·\|*d*\|. Each term is weighted by the shared face's conductance (area over centre distance) and summed over the set, so the order of the neighbours never matters. A declared wall the cell touches joins the set at the wall's value. One linear readout over these sums and the call's exchange and load drives is fitted by ridge regression. The mean-dependent and \|*d*\| terms enter only when a BIC test says they reduce the error enough. Because every cell uses the same law and every pair term changes sign when the two cells swap, what one cell gains its neighbour loses: a closed field keeps its volume-weighted total (the [neighbour-set law](formal_laws.md)). The fitted first weight is an effective diffusivity, reported in `inferred_transport` next to the declared one. A prediction never leaves the range of the field, its exchange targets and its walls before the load is added. It abstains before its first fit and where a cell is far outside the rows it was fitted on. |
+
+<details>
+<summary>What the neighbour-set operator infers: lamp and furnace, 2026-12-04</summary>
+
+The operator reads its transport from the observed field rather than from the declared
+property, so its weights are a measurement. Both runs below used the default settings and a
+pinned compute budget.
+
+| Run | Declared diffusivity | Inferred diffusivity | Exchange weight | Its RMSE, last window | Best lattice, last window |
+| --- | --- | --- | --- | --- | --- |
+| Lava lamp (600 s) | 18.1 mm²/s | 14.1 mm²/s | 0.81 | 0.016 K | 0.089 K |
+| Glass furnace (150 ticks) | 7.4 mm²/s | 1.5 mm²/s | 0.57 | 12.3 K | 74.6 K |
+
+An exchange weight below 1 means the reference relaxes more weakly than the declared rate.
+The furnace's inferred 1.5 mm²/s agrees with the run's own pair conduction law
+(0.004 s⁻¹ × 20² mm² ≈ 1.6 mm²/s), not with the declared value. That is evidence for the
+queued finding that the furnace declares the wrong diffusivity. Both references are the
+scenarios' own outputs (`reference_kind: "teacher"`), so these values describe the teacher.
+They are not measured material properties. The furnace's later windows still show 12–14 K
+error: one global law cannot follow the per-material operators after heating, and the
+arbitration selects other methods there. The full record is in the
+[lattice handbook](../../AGENTS/engine/lattice/AGENTS.md#neighbour-set-operator-on-the-lamp-and-the-furnace-2026-12-04).
+
+</details>
 
 <details>
 <summary>Run a short lamp case and inspect its field output</summary>

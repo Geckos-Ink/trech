@@ -14,6 +14,7 @@
 #include "trech/ml/DecayedScore.hpp"
 #include "trech/ml/DiscreteTransition.hpp"
 #include "trech/ml/DomainLearner.hpp"
+#include "trech/ml/FieldEvolution.hpp"
 #include "trech/ml/FieldMethods.hpp"
 #include "trech/ml/GenericSurrogate.hpp"
 #include "trech/ml/GroupHierarchy.hpp"
@@ -1085,6 +1086,82 @@ void projectionPairs() {
                                     4e-15, 0.0));
     }
   }
+}
+
+// Trech.Methods.NeighbourSet on the registered neighbour_set_operator, driven directly with a
+// restored law that uses all four pair functions (weights 5, 3, -2, 1; drives 0). On an
+// irregular four-cell network with symmetric conductances the volume-weighted increments of a
+// closed field cancel; swapping two equal cells' values negates the increment; a relaxing cell
+// (phi < 1 on its own pooled terms) breaks the total.
+void neighbourSetPairs() {
+  using namespace trech::ml;
+  const auto& registry = fieldMethodRegistry();
+  const auto entry = std::find_if(registry.begin(), registry.end(), [](const auto& candidate) {
+    return candidate.name == "neighbour_set_operator";
+  });
+  if (entry == registry.end()) throw std::runtime_error("no neighbour_set_operator field method");
+  const std::size_t P = 6;
+  std::vector<double> gram(P * P, 0.0), moment(P, 0.0);
+  for (std::size_t k = 0; k < P; ++k) gram[k * P + k] = 1.0;
+  const double w[4] = {5.0, 3.0, -2.0, 1.0};
+  double sq = 1e-6;
+  for (std::size_t k = 0; k < 4; ++k) { moment[k] = w[k]; sq += w[k] * w[k]; }
+  nlohmann::json lo = nlohmann::json::array(), hi = nlohmann::json::array();
+  for (std::size_t k = 0; k < P; ++k) { lo.push_back(-1e9); hi.push_back(1e9); }
+  const nlohmann::json law = {{"format", "trech_neighbour_set_operator_v1"},
+                              {"features", {"difference", "difference_x_level", "difference_x_level_sq",
+                                            "difference_x_abs_difference", "exchange_drive", "load_drive"}},
+                              {"gram", gram}, {"moment", moment}, {"target_sq", sq}, {"rows", 100},
+                              {"lo", lo}, {"hi", hi}};
+  // Increments (field units) of one call over 1 s; `rate` relaxes cells toward their own value.
+  auto increments = [&](const std::vector<std::vector<FieldSystem::Link>>& links, const std::vector<double>& volume,
+                        const std::vector<double>& state, const std::vector<double>& rate) {
+    FieldSystem sys;
+    sys.region.sizeMm = {10, 10, 10};
+    for (std::size_t c = 0; c < state.size(); ++c) { sys.cellMin.push_back({0, 0, 0}); sys.cellMax.push_back({1, 1, 1}); }
+    sys.initial = state;
+    sys.options.minElements = 16;
+    sys.offset = 0.25; sys.span = 2.0;
+    sys.links = links;
+    sys.volumeMm3 = volume;
+    sys.exposedFraction.assign(state.size(), 0.5);
+    sys.contextNames = FieldEvolution::contextNames();
+    auto method = entry->make();
+    const FieldEvolutionInput first;
+    if (!method->build(sys, first).empty()) throw std::runtime_error("neighbour_set_operator refused a network");
+    method->restoreState(law, true);
+    FieldEvolutionInput in;
+    in.timeS = 1.0;
+    in.rate = rate;
+    in.target = state;  // relaxing toward its own value: no exchange drive, only the phi damping
+    const std::vector<double> context(state.size() * sys.contextNames.size(), 0.0);
+    method->advance(FieldCall{in, 0.0, state, context});
+    auto field = method->prediction();
+    if (method->report().at("bounded_share").get<double>() != 0.0) throw std::runtime_error("neighbour set: bound acted");
+    for (std::size_t c = 0; c < field.size(); ++c) field[c] -= state[c];
+    return field;
+  };
+  const std::vector<std::vector<FieldSystem::Link>> network = {
+      {{1, 7.0}, {2, 1.25}}, {{0, 7.0}, {2, 3.5}}, {{1, 3.5}, {0, 1.25}, {3, 9.0}}, {{2, 9.0}}};
+  const std::vector<double> volume = {800, 1200, 500, 2000}, state = {0.9, -0.3, 0.55, 0.1};
+  auto relativeTotal = [&](const std::vector<double>& delta) {
+    double total = 0, moved = 0;
+    for (std::size_t c = 0; c < delta.size(); ++c) { total += volume[c] * delta[c]; moved += volume[c] * std::abs(delta[c]); }
+    return total / moved;
+  };
+  const auto closed = increments(network, volume, state, {});
+  expect(formal::checkAgreement("neighbour_set.closed_total", "Trech.Methods.NeighbourSet.pooled_flux_total_zero",
+                                {relativeTotal(closed)}, {0.0}, 1e-14, 0.0));
+  const std::vector<std::vector<FieldSystem::Link>> pair = {{{1, 4.0}}, {{0, 4.0}}};
+  const auto forward = increments(pair, {1000, 1000}, {0.8, -0.4}, {});
+  const auto swapped = increments(pair, {1000, 1000}, {-0.4, 0.8}, {});
+  expect(formal::checkAgreement("neighbour_set.swap_antisymmetric", "Trech.Methods.NeighbourSet.basis_antisymm",
+                                {forward[0], forward[1]}, {-swapped[0], -swapped[1]}, 1e-15, 1e-14));
+  const auto relaxing = increments(network, volume, state, {0.7, 0.0, 0.0, 0.0});
+  expect(formal::checkAgreement("neighbour_set.relaxing_negative_control",
+                                "Trech.Methods.NeighbourSet.scaled_can_change_total", {relativeTotal(relaxing)}, {0.0},
+                                1e-14, 0.0),
+         false);
 }
 
 void stopPairs() {
@@ -3628,6 +3705,7 @@ int main(int argc, char** argv) {
     ratePairs();
     timestepPairs();
     projectionPairs();
+    neighbourSetPairs();
     wallPairs();
     transitionPairs();
     transitionConservation();
