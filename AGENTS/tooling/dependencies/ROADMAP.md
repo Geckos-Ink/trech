@@ -18,6 +18,11 @@ dated record below, and queue its residuals in the same change.
 - **gated** · R5 · Rebuild/install Geant4 11.5 and rebuild TRECH, then CTest and physics regression; then a real `TRECH_ENABLE_DNA_CHEM` build, G4EMLOW 9.0 and the revalidation list (heavy build: needs an explicit go-ahead). ([detail](#dependency-checkout-refresh--2026-10-27))
 - **gated** · R7 · From-source V8: run `scripts/build_v8.sh` for the pinned `thirds/v8` (heavy: several GB of dependencies and a long compile; needs an explicit go-ahead), then configure with `TRECH_V8_BUILD_DIR` and rerun the V8 CTest set. Only Homebrew V8 15.9.128.11 is validated. ([detail](#v8-for-the-javascript-backend--2026-11-21))
 
+## Lean toolchain refresh (2026-12-04)
+
+- [x] The Lean and Mathlib reference pins now use the prebuilt `v4.37.0-rc2` toolchain
+  and matching Mathlib cache. [Formal audit](../../engine/formal/ROADMAP.md#overlap-projection-2026-12-04)
+
 ## V8 for the JavaScript backend — 2026-11-21
 
 - [x] `brew install v8` (bottle 15.9.128.11, no compile) on macOS arm64; `cmake/TrechV8.cmake`

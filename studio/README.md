@@ -681,10 +681,10 @@ identical. Set `TRECH_STUDIO_STREAM_EMITS_BYTES` to change the threshold (0 stre
 As before, emits appended after the output was opened appear when it is reopened.
 
 **Particle playbacks from a streamed run load frames on demand.** When the emits stream from
-disk, a fluid or material-frame playback keeps only each frame's time, point count and a few
-flags. The viewport rebuilds the frame it shows from its emit and keeps the last 8 built
-frames, so scrubbing back over them costs nothing. The frames are equal in every value to the
-ones built in memory. Example: a 285 MB run of 300 frames with 20,000 particles each peaks at
+disk, fluid, material and electronic probability playbacks index each frame's time, point
+count and a few flags. Studio rebuilds the frame it shows from its emit and caches the eight
+most recently used frames. Rebuilt frames have the same values as frames loaded in memory.
+For a fluid playback, a 285 MB run of 300 frames with 20,000 particles each peaks at
 90 MB instead of 2.7 GB; each newly shown frame takes about 21 ms to rebuild, so scrubbing
 quickly through a very large run can lag slightly behind the cursor.
 

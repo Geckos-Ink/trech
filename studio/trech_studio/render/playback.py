@@ -809,7 +809,7 @@ def build_playback(trajectories: Optional[Sequence[Any]] = None,
     spatially. Returns :data:`EMPTY` when a run has neither.
     """
     from .probability import build_probability_playback
-    pb = build_probability_playback(list(emits or []), quantum_view)
+    pb = build_probability_playback(emits or (), quantum_view)
     if not pb.is_empty:
         return pb
     pb = build_trajectory_playback(list(trajectories or []), max_segments=max_segments)

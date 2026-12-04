@@ -105,7 +105,10 @@ executing it; normalized scene/field contents enter `hooks.inputs`, config hash 
 Studio stages large overrides as immutable content-addressed JSON files under its output root,
 avoiding OS argument limits and preventing an edited draft from changing an already-started run.
 Scene grids still load in memory; aggregate scenes can exceed the current 8 MiB Chemistry emit guardrail,
-which reports dropped emits. Large-scene streaming/chunking remains roadmap work.
+which reports dropped emits. When the run's emit file streams from disk, Studio keeps
+metadata and the eight most recently used electronic frames, including their density grids,
+signed amplitudes and samples. See the [Studio playback guide](../../studio/README.md).
+Streaming large authored scenes is tracked in the [Chemistry roadmap](../../AGENTS/studio/chemistry/ROADMAP.md#priority-queue).
 
 ## Included independent quantum comparison
 
@@ -259,8 +262,8 @@ transfer. Open-shell fragment comparisons remain unavailable.
 The GPU uses maximum-scaled float16 textures and linear sampling, 128 ray samples, a disclosed
 log color window and display alpha. These choices preserve the source arrays and engine
 statistics, but image quality/opacity is not a physics convergence claim. Original values remain
-available in the section inspector. Chemistry's explicit record budget is now 8 MiB; overall
-multi-frame memory and streaming remain bounded-workbench limitations.
+available in the section inspector. Chemistry's explicit record budget is 8 MiB. Authored
+scenes and nuclear ensembles still load in memory.
 
 Reproducible captures use the same controls:
 

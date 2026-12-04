@@ -722,6 +722,36 @@
         {"path": "src/ml/DomainLearner.cpp", "cites": "Trech.Methods.LeastSquares"}
       ],
       "conformance": {"test": "tests/test_formal_laws.cpp", "checks": ["least_squares.sse_from_statistics", "least_squares.statistics_add", "least_squares.split_le_parent", "least_squares.split_le_parent_ridge", "least_squares.bic_gate_threshold", "least_squares.bic_gate_rejects"]}
+    },
+    {
+      "id": "lattice.overlap_projection",
+      "role": "method_property",
+      "statement": "Adding a lattice correction shifts each projected field by its overlap-weighted mean. A field reaches the reference when every contributing lattice cell receives its residual. Zero residuals yield zero corrections. A lattice cell shared across fields can blend corrections and leave a residual.",
+      "lean": {
+        "file": "formal/Trech/Methods/Projection.lean",
+        "declarations": [
+          "Trech.Methods.Projection.project_add",
+          "Trech.Methods.Projection.correction_zero",
+          "Trech.Methods.Projection.nudgedMean_eq_reference",
+          "Trech.Methods.Projection.overlap_can_miss"
+        ]
+      },
+      "classic": [
+        {
+          "path": "src/ml/FieldMethods.cpp",
+          "cites": "Trech.Methods.Projection"
+        }
+      ],
+      "conformance": {
+        "test": "tests/test_formal_laws.cpp",
+        "checks": [
+          "projection.matched_noop",
+          "projection.aligned_exact",
+          "projection.overlap_blend",
+          "projection.overlap_negative_control",
+          "projection.missing_reference"
+        ]
+      }
     }
   ]
 }

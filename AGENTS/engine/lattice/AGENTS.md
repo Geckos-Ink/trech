@@ -72,12 +72,14 @@ statistics favour it.
    - **Prior.** Before any evidence, the lower median of distinct candidate predictions is used.
 
    No textbook threshold decides anything.
-4. **Same start, same horizon.** After grading, every method observes the reference:
-   - lattices are nudged to the reference cell means, keeping their sub-cell structure and flow;
+4. **Common reference, same horizon.** After grading, every method observes the reference:
+   - lattices nudge their scalar by overlap-weighted residuals and keep their flow. Aligned
+     grids recover the reference means up to rounding. Shared lattice cells can blend
+     different residuals and leave a mismatch. A matching reference requires no update.
    - the learned operator learns the transition.
 
-   Every method therefore competes one interval ahead from the same state. Never compare a
-   free-running method with a one-step method: persistence would always win.
+   Each method competes one interval ahead. A free-running method has a different horizon from
+   a one-step method.
 5. **Failures and abstention are evidence.** A diverging lattice is marked `failed` with a
    reason and then predicts its last valid state. The learned operator abstains (NaN) where its
    input is far from the support of its law. Nothing is clipped, the scenario never aborts, and

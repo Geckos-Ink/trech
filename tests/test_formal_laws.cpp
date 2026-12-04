@@ -1036,6 +1036,57 @@ void timestepPairs() {
                                 dLattice, 0.0, 1e-14));
 }
 
+void projectionPairs() {
+  using namespace trech::ml;
+  const auto& registry = fieldMethodRegistry();
+  const auto entry = std::find_if(registry.begin(), registry.end(), [](const auto& candidate) {
+    return candidate.name == "lattice_conductive";
+  });
+  if (entry == registry.end()) throw std::runtime_error("no lattice_conductive field method");
+
+  for (const double split : {1.0, 1.5}) {
+    FieldSystem system;
+    system.region.sizeMm = {3, 1, 1};
+    system.cellMin = {{0, 0, 0}, {split, 0, 0}};
+    system.cellMax = {{split, 1, 1}, {3, 1, 1}};
+    system.initial = {12, 12};
+    system.offset = 12;
+    system.options.cellMm = 1.0;
+    system.properties.diffusivityM2S = 1e-6;
+    const FieldEvolutionInput input;
+    const std::vector<double> context;
+    const FieldCall call{input, 0, system.initial, context};
+    auto method = entry->make();
+    const auto reason = method->build(system, input);
+    if (!reason.empty()) throw std::runtime_error(reason);
+    const auto initial = method->prediction();
+    method->observe(call, initial);
+    expect(formal::checkAgreement("projection.matched_noop", "Trech.Methods.Projection.correction_zero",
+                                  method->prediction(), initial, 0.0, 0.0));
+
+    const std::vector<double> reference{initial[0] + 2.0, initial[1]};
+    method->observe(call, reference);
+    if (split == 1.0) {
+      expect(formal::checkAgreement("projection.aligned_exact", "Trech.Methods.Projection.nudgedMean_eq_reference",
+                                    method->prediction(), reference, 4e-15, 0.0));
+    } else {
+      // The three lattice cells receive corrections 2, 1, 0. The output weights on
+      // each shared half cell are 1/3, so both field cells retain a residual of 1/3.
+      expect(formal::checkAgreement("projection.overlap_blend", "Trech.Methods.Projection.project_add",
+                                    method->prediction(), {initial[0] + 5.0 / 3.0, initial[1] + 1.0 / 3.0},
+                                    4e-15, 0.0));
+      expect(formal::checkAgreement("projection.overlap_negative_control", "Trech.Methods.Projection.overlap_can_miss",
+                                    method->prediction(), reference, 4e-15, 0.0), false);
+      const auto blended = method->prediction();
+      const double missing = std::numeric_limits<double>::quiet_NaN();
+      method->observe(call, {blended[0] + 2.0, missing});
+      expect(formal::checkAgreement("projection.missing_reference", "Trech.Methods.Projection.project_add",
+                                    method->prediction(), {blended[0] + 2.0, blended[1] + 2.0 / 3.0},
+                                    4e-15, 0.0));
+    }
+  }
+}
+
 void stopPairs() {
   // Trech.Methods.Stop on the classic advanceLattice: a coupled box driven unstable (strong
   // buoyancy, flow tau 0.51) stops at a nonphysical cell. The stop keeps the populations of the
@@ -3576,6 +3627,7 @@ int main(int argc, char** argv) {
     velocitySetPairs();
     ratePairs();
     timestepPairs();
+    projectionPairs();
     wallPairs();
     transitionPairs();
     transitionConservation();

@@ -69,6 +69,7 @@ int gravityAxis(const FieldProperties& p, double& magnitude) {
   return axis;
 }
 
+// Trech.Methods.Projection: each declared cell's scalar is the overlap-weighted mean.
 std::vector<double> fieldOf(const FieldSystem& sys, LatticeRun& m) {
   const auto& T = m.lattice->scalarValues();
   std::vector<double> sum(sys.cells(), 0.0);
@@ -236,20 +237,28 @@ void advanceLattice(const FieldSystem& sys, LatticeRun& m, const FieldEvolutionI
   m.lastField = fieldOf(sys, m);
 }
 
-// Nudge the lattice to the reference cell means; sub-cell structure and flow are kept.
+// Trech.Methods.Projection: nudge by the overlap-weighted residual. Aligned cells reach the
+// reference mean; a lattice cell shared across field cells can blend different residuals.
 void synchronise(const FieldSystem& sys, LatticeRun& m, const std::vector<double>& reference) {
   if (!m.available || m.failed) return;
-  const auto current = fieldOf(sys, m);
+  // lastField is refreshed at build, after an advance and after any scalar correction.
+  std::vector<double> residual(sys.cells(), kNaN);
+  for (std::size_t c = 0; c < sys.cells(); ++c)
+    if (std::isfinite(reference[c]) && std::isfinite(m.lastField[c]))
+      residual[c] = reference[c] - m.lastField[c];
   std::vector<double> delta(m.toField.size(), 0.0);
+  bool changed = false;
   for (std::size_t i = 0; i < m.toField.size(); ++i) {
     double w = 0, d = 0;
     for (const auto& [c, v] : m.toField[i]) {
-      const auto cc = static_cast<std::size_t>(c);
-      if (!std::isfinite(reference[cc]) || !std::isfinite(current[cc])) continue;
-      w += v; d += v * (reference[cc] - current[cc]);
+      const double r = residual[static_cast<std::size_t>(c)];
+      if (std::isnan(r)) continue;
+      w += v; d += v * r;
     }
-    delta[i] = w > 0 ? d / w : 0.0;
+    if (w > 0) delta[i] = d / w;
+    changed |= delta[i] != 0.0;
   }
+  if (!changed) return;
   m.lattice->addScalar(delta);
   m.lastField = fieldOf(sys, m);
 }

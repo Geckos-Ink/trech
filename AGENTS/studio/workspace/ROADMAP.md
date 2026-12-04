@@ -21,7 +21,7 @@ dated record below, and queue its residuals in the same change.
 - **P2** · R6 · Detected-domains view, by current scenario: show each routed `ctx.evolve`/`ctx.react` call's rival sets (members, elements covered/uncovered/overlapping, measured vs default domain) and its unnamed groups (id, path, size) over time, link a group's path to the model browser, and colour the viewport's elements by group id. Needs the engine to record routing summaries in run outputs ([inference queue](../../engine/inference/ROADMAP.md#priority-queue)). ([detail](#model-browser-2026-11-18))
 - **P2** · R6 · Models dock: per-candidate search report (the model browser shows `trech arch` searches since 2026-12-02). ([detail](#models-dock-2026-11-10))
 - **P3** · R6 · Code editor ignored-key residuals: the line is matched by key name, so a key built at run time (computed name, spread, `Object.assign`) is listed without a line, and two equally near same-named keys under one parent take the first; an engine-reported source position would make it exact. ([detail](#ignored-config-keys-in-the-code-editor-2026-12-02))
-- **P3** · R4 · Measured VRAM (GPU pass timestamps landed 2026-11-30); out-of-core playback frames for runs below the 64 MB streaming threshold and for probability/trajectory playbacks (streamed fluid and material frames landed 2026-11-30), background prefetch of the next frames, and worker-thread surface extraction; convergence control beyond the event-deposit precision target (other tallies and model-error targets, which need engine error estimates for them). ([detail](#adaptive-precision-and-resources))
+- **P3** · R4 · Measured VRAM (GPU pass timestamps landed 2026-11-30); out-of-core playback frames for runs below the 64 MB streaming threshold and for nuclear-ensemble and trajectory playbacks (streamed fluid and material frames landed 2026-11-30, electronic probability frames 2026-12-04), background prefetch of the next frames, and worker-thread surface extraction; convergence control beyond the event-deposit precision target (other tallies and model-error targets, which need engine error estimates for them). ([detail](#adaptive-precision-and-resources))
 - **gated** · R6 · Native screenshots of the Models and Spectra docks (media gates). ([detail](#models-dock-2026-11-10))
 
 <a name="run-summary-row-filter-2026-12-04"></a>
@@ -95,8 +95,15 @@ dated record below, and queue its residuals in the same change.
   from 2,749 MB to 90 MB and opening from 9.6 s to 7.0 s; a sequential scrub rebuilds each
   frame in about 21 ms. Frames equal the in-memory ones value for value
   (`test_streamed_playback.py`). Studio pytest 410/410, also with streaming forced on every file.
-- [ ] Residual: probability and trajectory playbacks still build in memory, as do runs below the
-  streaming threshold; a frame is rebuilt on the UI thread (no background prefetch); worker-thread
+- [x] (2026-12-04) Streamed electronic probability playback scans `quantum_frame` emits
+  without caching their payloads. Structures, density grids, signed amplitudes and sampled
+  positions share the eight-frame cache. The test scrubs out of order, reloads evicted frames
+  and clears the previous field at a missing observation. On an 89 MiB synthetic run of
+  70 density and amplitude grids (40³ each), peak RSS fell from 457 MiB to 84 MiB over a full
+  scrub. Both paths produced the same array hash. Studio pytest passed 443 checks with normal
+  and forced streaming, and all six adapter-dependent checks passed on host Metal.
+- [ ] Residual: nuclear-ensemble and trajectory playbacks still build in memory, as do runs
+  below the streaming threshold; a frame is rebuilt on the UI thread (no background prefetch); worker-thread
   surface extraction is still missing and surface neck construction can still require quadratic
   temporary memory. Trajectory budget changes apply on reopening output.
 - [x] (2026-11-28) Automatic convergence control on the engine's own sampling error: the dock's

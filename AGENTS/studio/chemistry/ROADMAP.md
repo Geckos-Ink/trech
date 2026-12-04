@@ -14,7 +14,7 @@ where they disagree. Keys and route steps: [priority keys](../../ROADMAP.md#prio
 [implementation route](../../ROADMAP.md#implementation-route). When an item lands, delete it here, add a
 dated record below, and queue its residuals in the same change.
 
-- **P2** · R6 · Large plan/output streaming and payload-cap feedback; fields and emits stay in memory. ([detail](#chemistry-workspace--initial-implementation))
+- **P2** · R6 · Large plan streaming and payload-cap feedback. Streamed electronic playback uses a bounded frame cache. Provenance scenes, nuclear configurations and runs below the emit threshold still load in memory. ([detail](#chemistry-workspace--initial-implementation))
 - **P2** · R6 · Asynchronous engine discovery and capability/version metadata (probes are synchronous, 3 s each). ([detail](#readable-quantum-states-and-nuclear-grouping-2026-10-28))
 - **P3** · R6 · Direct 3D atom/bond and nucleus picking, multiple simultaneous overlays, bond-order glyphs, import/export, chemistry project persistence. ([detail](#chemistry-workspace--initial-implementation))
 - **P3** · R6 · Reaction timeline/species views once the engine emits validated atomistic dynamics (blocked on engine work). ([detail](#chemistry-workspace--initial-implementation))

@@ -3,7 +3,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Sequence
 import numpy as np
-from .playback import ParticleFrame, Playback
+from .playback import (ParticleFrame, Playback, _collect_frames, _read_payload,
+                       _streamed, frame_metas)
 
 
 @dataclass
@@ -25,7 +26,12 @@ class ScalarDensity:
 
 
 def _quantum(emits):
-    return [e.payload for e in emits if getattr(e, "tag", "") == "quantum_frame" and isinstance(e.payload, dict)]
+    streamed = _streamed(emits)
+    for emit in emits:
+        if getattr(emit, "tag", "") == "quantum_frame":
+            payload = _read_payload(emit, streamed)
+            if isinstance(payload, dict):
+                yield payload
 
 
 def probability_views(emits: Sequence[Any]) -> list[tuple[str, str]]:
@@ -44,10 +50,11 @@ def probability_views(emits: Sequence[Any]) -> list[tuple[str, str]]:
             views.append(("density:" + f["id"], label + " · explore field"))
             if f.get("samples"):
                 views.append(("samples:" + f["id"], label + " probability samples"))
+    streamed = _streamed(emits)
     for emit in emits:
         if getattr(emit, "tag", "") != "chemistry_nuclear_ensemble":
             continue
-        for ensemble in emit.payload.get("ensembles", []):
+        for ensemble in _read_payload(emit, streamed).get("ensembles", []):
             data = ensemble["data"]
             if not data.get("available"):
                 continue
@@ -88,9 +95,9 @@ def _nuclear_guides(statistics):
 
 
 def build_probability_playback(emits: Sequence[Any], view: str | None = None) -> Playback:
-    quantum = _quantum(emits)
     if view is None:
-        view = next((key for key, _ in probability_views(emits) if key.startswith("density:")), "structure")
+        view = next(("density:" + f["id"] for payload in _quantum(emits)
+                     for f in payload.get("fields", [])), "structure")
     frames = []
     unit = "angstrom"
     note = ""
@@ -98,10 +105,11 @@ def build_probability_playback(emits: Sequence[Any], view: str | None = None) ->
     source_tag = "quantum_frame"
     if view.startswith("nuclear:"):
         _, element, mass, component = view.split(":")
+        streamed = _streamed(emits)
         for emit in emits:
             if getattr(emit, "tag", "") != "chemistry_nuclear_ensemble":
                 continue
-            for ensemble in emit.payload.get("ensembles", []):
+            for ensemble in _read_payload(emit, streamed).get("ensembles", []):
                 data = ensemble["data"]
                 if ensemble["element"] != element or data["a"] != int(mass) or not data.get("available"):
                     continue
@@ -122,9 +130,14 @@ def build_probability_playback(emits: Sequence[Any], view: str | None = None) ->
                 break
             if frames:
                 break
+        metas = frame_metas(frames)
     else:
-        for payload in quantum:
+        def build(payload, _ordinal):
+            nonlocal clock, unit, note
+            if not isinstance(payload, dict):
+                return None
             clock = payload["time_kind"]
+            frame_note = ""
             positions, colors, radii, bonds = _background(payload["structure"])
             density = None
             details = {"kind": "electronic", "particle_inventory": payload.get("particle_inventory"),
@@ -138,22 +151,21 @@ def build_probability_playback(emits: Sequence[Any], view: str | None = None) ->
                 if field is None:
                     # Explicit missing frame clears the previous surface/cloud.
                     # Skipping it would hold stale probability as if still recorded.
-                    frames.append(ParticleFrame(time=float(payload["cursor"]), positions=positions, colors=colors,
+                    return ParticleFrame(time=float(payload["cursor"]), positions=positions, colors=colors,
                         radii=radii, bonds=bonds, tag="quantum_frame", physical_time_s=payload.get("physical_time_s"),
-                        phase="Probability field unavailable at this recorded frame"))
-                    continue
+                        phase="Probability field unavailable at this recorded frame")
                 unit = field["length_unit"]
                 details["selected_field"] = {k: field[k] for k in ("id", "orbital", "sampling_note", "isovalue", "density_unit") if k in field}
                 if unit != "angstrom":
                     positions, colors, radii, bonds = _background({}) # nuclear and molecular scales stay separate
-                note = field["source"]["kind"] + ": " + field["source"]["method"] + "; owners: " + ", ".join(field["owner_ids"])
+                frame_note = field["source"]["kind"] + ": " + field["source"]["method"] + "; owners: " + ", ".join(field["owner_ids"])
                 if kind == "density":
                     g = field["grid"]
                     values = np.asarray(g["values"], np.float32).reshape(g["shape"])
                     if np.any(~np.isfinite(values)) or (np.any(values < 0) and field.get("quantity") != "density_difference"):
                         raise ValueError("invalid recorded density field")
                     density = ScalarDensity(values, np.asarray(g["origin"], np.float32), float(g["spacing"]),
-                        float(field["isovalue"]), field["density_unit"], note)
+                        float(field["isovalue"]), field["density_unit"], frame_note)
                     density.statistics = field.get("statistics")
                     density.energy_components = field.get("energy_components")
                     density.quantity = field.get("quantity", "orbital_probability" if field.get("orbital") else "number_density")
@@ -177,14 +189,17 @@ def build_probability_playback(emits: Sequence[Any], view: str | None = None) ->
                     positions = np.concatenate((positions, points))
                     colors = np.concatenate((colors, np.tile([.3, .68, 1, .25], (len(points), 1)).astype(np.float32)))
                     radii = np.concatenate((radii, np.full(len(points), .025 if unit == "angstrom" else .12, np.float32)))
-                    note += "; " + field["sampling_note"]
-            frames.append(ParticleFrame(time=float(payload["cursor"]), positions=positions, colors=colors,
+                    frame_note += "; " + field["sampling_note"]
+                note = frame_note
+            return ParticleFrame(time=float(payload["cursor"]), positions=positions, colors=colors,
                 radii=radii, bonds=bonds, density=density, tag="quantum_frame",
-                physical_time_s=payload.get("physical_time_s"), phase=note or "Authored molecular structures", details=details))
-    if not frames:
+                physical_time_s=payload.get("physical_time_s"), phase=frame_note or "Authored molecular structures", details=details)
+
+        frames, metas = _collect_frames(emits, source_tag, build)
+    if not metas:
         return Playback()
-    times = np.asarray([f.time for f in frames], np.float64)
-    physical = [f.physical_time_s for f in frames if f.physical_time_s is not None]
+    times = np.asarray([m.time for m in metas], np.float64)
+    physical = [m.physical_time_s for m in metas if m.physical_time_s is not None]
     return Playback(kind="particles", unit="s" if clock == "physical" else "parameter" if clock == "parameter_scan" else "ensemble sample" if clock == "ensemble_index" else "snapshot",
         t_min=float(times[0]), t_max=float(times[-1]), frames=frames, frame_times=times,
         source_tag=source_tag, length_unit=unit, label=view + " · " + note,

@@ -8,6 +8,7 @@ import pytest
 from trech_studio.engine.outputs import EMITS_FILE, load_run_result
 from trech_studio.render.playback import (FrameSequence, build_material_frame_playback,
                                           build_playback, frame_metas)
+from trech_studio.render.probability import probability_views
 
 
 def _line(event_id, payload, tag="material_frame"):
@@ -92,3 +93,45 @@ def test_opening_keeps_metadata_and_the_cache_stays_bounded(tmp_path):
 def test_small_runs_stay_in_memory(tmp_path):
     result = load_run_result(_write(tmp_path), stream_emits=False)
     assert isinstance(build_playback([], result.emits).frames, list)
+
+
+@pytest.mark.parametrize("view", [None, "structure", "samples:joint"])
+def test_streamed_probability_holds_recorded_frames_and_evicts_grids(tmp_path, view):
+    lines = []
+    for k in reversed(range(12)):
+        field = {"id": "joint", "particle": "electron", "owner_ids": ["one"],
+                 "source": {"kind": "reference", "method": f"grid {k}"},
+                 "length_unit": "angstrom", "density_unit": "electrons/angstrom^3",
+                 "grid": {"shape": [2, 2, 2], "origin": [0, 0, 0], "spacing": 1,
+                          "values": [0, 1, 0, 1, 0, 1, 0, k]},
+                 "amplitude": {"values": [-1, 1] * 4}, "isovalue": 0.5,
+                 "samples": [[k, 0, 0]], "sampling_note": "recorded positions"}
+        payload = {"time_kind": "physical", "cursor": k, "physical_time_s": k,
+                   "structure": {"atoms": [{"element": "H", "position": [0, 0, 0]}],
+                                 "molecule_ids": ["one"]},
+                   "fields": [] if k == 4 else [field]}
+        lines.append(_line(k, payload, tag="quantum_frame"))
+    (tmp_path / EMITS_FILE).write_text("\n".join(lines) + "\n", encoding="utf-8")
+    streamed = load_run_result(tmp_path, stream_emits=True).emits
+    eager = load_run_result(tmp_path, stream_emits=False).emits
+    assert probability_views(streamed) == probability_views(eager)
+    lazy_pb = build_playback([], streamed, quantum_view=view)
+    eager_pb = build_playback([], eager, quantum_view=view)
+    assert isinstance(lazy_pb.frames, FrameSequence)
+    assert lazy_pb.frames.loads == 0
+    assert frame_metas(lazy_pb.frames) == frame_metas(eager_pb.frames)
+    assert (lazy_pb.t_min, lazy_pb.t_max, lazy_pb.label) == (0, 11, eager_pb.label)
+    first = lazy_pb.frames[0]
+    for index, frame in enumerate(eager_pb.frames):
+        actual = lazy_pb.frames[index]
+        _same(actual, frame)
+        assert actual.details == frame.details
+        if frame.density is not None:
+            np.testing.assert_array_equal(actual.density.values, frame.density.values)
+            np.testing.assert_array_equal(actual.density.amplitude, frame.density.amplitude)
+    assert lazy_pb.frames[0] is not first
+    assert len(lazy_pb.frames._cache) == 8
+    assert len(streamed._cache) == 0
+    if view != "structure":
+        missing = lazy_pb.frames[lazy_pb.frame_index_at(4)]
+        assert missing.density is None and "unavailable" in missing.phase

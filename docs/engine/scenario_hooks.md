@@ -209,9 +209,10 @@ policies are scored on every graded call:
 The learned policy is applied only while it is better on both the decayed log-ratio and the
 decayed total squared error. Before any evidence separates the methods, the lower median of the
 candidates' distinct predictions is used. After grading, each method observes the reference:
-lattices are nudged to the reference cell means (sub-cell structure and flow kept), and the
-learned operator learns the transition. Every method therefore competes one interval ahead from
-the same state. Without a reference the arbitrated field becomes the state. A coarser twin
+lattices nudge their projected scalar toward the reference with overlap-weighted
+corrections and retain their flow. Aligned grids recover the reference means up to rounding.
+Shared lattice cells can blend corrections and leave a residual. The learned operator learns
+the transition. Without a reference the arbitrated field becomes the state. A coarser twin
 lattice supplies self-consistency evidence for the convective lattice.
 
 The result holds:

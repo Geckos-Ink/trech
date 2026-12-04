@@ -22,7 +22,8 @@ large-argument staging; `studio/trech_studio/ui/chemistry.py` edits scene JSON a
 `studio/trech_studio/render/probability.py` consumes `quantum_frame`/`chemistry_nuclear_ensemble` and preserves units,
 shared field owners, source and emitted clocks. Scalar grids feed `density_surface_mesh` directly,
 never Gaussian orbital guesses; missing fields clear the last surface rather than silently hold
-stale density. Transparent density overlays use a display palette and threshold, not material
+stale density. With streamed `quantum_frame` emits the electronic views keep frame metadata
+and rebuild from disk through the bounded `FrameSequence` cache. Transparent density overlays use a display palette and threshold, not material
 optics. Nuclear views are separate fm ensembles; timelines label ensemble/parameter clocks as
 nonphysical. Tests: `test_probability.py`, `test_chemistry.py`; contract: `docs/engine/output_schema.md`.
 

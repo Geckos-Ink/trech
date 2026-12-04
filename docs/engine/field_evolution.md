@@ -79,6 +79,12 @@ are recorded. Compare candidates on common cells as well as checking how many ce
 each covers. The oracle score uses the best prediction after seeing the answer and
 serves as a diagnostic.
 
+After grading, a lattice nudges its scalar toward the reference for the next interval.
+It projects fine lattice cells onto each declared cell by overlap volume, then distributes
+each reference residual back by that overlap. Aligned grids recover the reference means up
+to rounding. If a fine cell straddles the boundary between two declared cells, it can take a
+blend of their corrections and leave a residual. [Projection law](formal_laws.md)
+
 <details>
 <summary>What changes when there is no reference?</summary>
 

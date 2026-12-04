@@ -240,7 +240,10 @@ per-output error; `stage_summaries` is the flat form tests assert on),
   bound and sprite radius, capture's physical-clock pairs) read `frame_metas()` instead.
   In-memory emits still give a plain list. Frames are read-only: a change to one is lost on
   eviction. Measured: 285 MB, 300 × 20,000 points: peak RSS 2,749 → 90 MB, open 9.6 → 7.0 s,
-  21 ms per rebuilt frame. Tests: `studio/tests/test_streamed_playback.py`.
+  21 ms per rebuilt frame. Electron density, signed amplitudes, probability samples and
+  structure views use the same frame cache for streamed `quantum_frame` emits (2026-12-04).
+  Availability scanning and frame rebuilds bypass the emit payload cache. Tests:
+  `studio/tests/test_streamed_playback.py`.
 - **Event deposit distribution in Run summary (2026-11-09).** When a run's scores carry
   `system_event_edep_zero_fraction`, [`run_summary.py`](../../../studio/trech_studio/run_summary.py) adds a
   section that reads mean ± engine stderr, stddev, min/max, zero-deposit fraction and (only when

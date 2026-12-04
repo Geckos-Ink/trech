@@ -32,3 +32,4 @@ public import Trech.Methods.Stop
 public import Trech.Methods.VelocitySets
 public import Trech.Methods.Rates
 public import Trech.Methods.Timestep
+public import Trech.Methods.Projection

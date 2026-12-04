@@ -35,6 +35,7 @@ dated record below, and queue its residuals in the same change.
 - **P2** · R7 · Cost: the convective lattice dominates (3.9·10⁸ cell-steps on the lamp) yet is selected for 1–3 % of cells. Its free-fall timestep bound is ≈50× more conservative than the observed flow (Mach 0.0026). Add a deterministic, observed-Mach-controlled dt and kernel speed-ups (loop fusion, deterministic threading). Consider letting the arbiter's evidence pause a method that has not been selected for many calls, with a periodic probe. ([detail](AGENTS.md#recorded-arbitration-on-the-lava-lamp-default-600-s-2026-11-19))
 - **P2** · R5 · Temporal convergence of the convective lattice (Mach target 0.15 → 0.075) since the staggered-mode fix, and an independent 3D convection anchor with uncertainty at the lamp's aspect ratio. ([detail](#promotion-gates))
 - **P3** · R6 · Studio: show the per-cell selection, method fields, coverage, policies and per-method error domains from the `field_evolution` emits. ([detail](AGENTS.md#source-map))
+- **P3** · R5 · Measure the residual after overlap nudging on non-aligned grids in the lamp and furnace, including the convective twin, and compare it with their graded one-step error before changing the correction. ([detail](#overlap-projection-and-nudging))
 - **gated** · Adoption (owner): once the gates below pass, decide whether a scenario such as the lamp adopts the engine's arbitrated `field` instead of its authored column, retiring the column to a validation reference through the [migration ledger](../../scenarios/migrations/ROADMAP.md). ([detail](#promotion-gates))
 
 ## 2026-12-03 — The on/off invariant, automated
@@ -57,6 +58,13 @@ dated record below, and queue its residuals in the same change.
   43 s against 4 s and the lamp 117 s against 19 s (the arbitration's cost, queued under R7).
 - [x] `scripts/run_validation_suite.sh` gates on `trech_lattice_continuum` and every
   `trech_field_evolution*` entry before any scenario run (`SKIP_FIELD_GATE=1` skips it).
+
+## Overlap projection and nudging
+
+- [x] (2026-12-04) `synchronise` reuses the most recent projected field and skips a zero
+  correction. The formal-law conformance test exercises exact aligned projection, residual
+  blending across a staggered boundary, and partial references on the registered method.
+  [Overlap proof and conformance](../formal/ROADMAP.md#overlap-projection-2026-12-04).
 
 ## 2026-12-03 — Held walls at a bounded scalar relaxation, and a split test
 
