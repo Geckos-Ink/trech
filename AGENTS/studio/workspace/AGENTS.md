@@ -152,10 +152,13 @@ per-output error; `stage_summaries` is the flat form tests assert on),
   `logistic_stratifier_v1` files with the IO names `GenericSurrogate` assigns
   (`names_from = "engine loader"`). `ModelEntry.descriptor`/`readable_path` name the text file
   behind a binary module; **Reveal in folder** (`open -R`, `explorer /select,`, else the parent
-  folder) and **Open in editor** (`QDesktopServices`) are injectable for tests. Bare `.pt`
+  folder) and **Open in viewer** are injectable for tests. Since 2026-12-04 the default opener
+  is `ui/file_viewer.py` `FileViewer` (one per browser, `ModelBrowser.viewer`): read-only,
+  single-line JSON indented by `readable_text` (bytes unchanged), first `MAX_BYTES` (8 MB) of a
+  larger file, a wrapping find box, and **Open with system app** (`QDesktopServices`). Bare `.pt`
   modules (no twin, no sidecar) whose zip member list holds compiled `code/` are listed with
   `names_from = "positional"` and `POSITIONAL_NOTE`; `ModelEntry.has_text` disables **Open in
-  editor** for them; weights-only checkpoints and non-zip files are not listed (2026-12-02).
+  viewer** for them; weights-only checkpoints and non-zip files are not listed (2026-12-02).
   Tests: `studio/tests/test_model_catalog.py`.
 - **Models dock — Experimental (2026-11-10).** Pure `studio/trech_studio/models.py` parses
   `trech_model_registry_v1` / `trech_ml_inspection_v1`. Absent accuracy reads "no carried

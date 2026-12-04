@@ -20,7 +20,7 @@ dated record below, and queue its residuals in the same change.
 - **P2** · R2 · Register other loader formats in the trech-ml store (logistic stratifier, optics ridge, operator manifests). ([detail](#js-model-definitions-and-checkpoint-store-2026-11-10))
 - **P2** · R3 · Migrate scenarios that hand-write `models[]` paths onto definitions + `modelEntry` with committed fallbacks. ([detail](#js-model-definitions-and-checkpoint-store-2026-11-10))
 - **P2** · R3 · Next set-network users: efflux/foam parcel operators, an MPNN where neighbour-of-neighbour structure matters, a conservative set operator through `ctx.interact`. ([detail](#js-model-definitions-and-checkpoint-store-2026-11-10))
-- **P3** · R2 · Usage of committed checkpoint copies outside any store is journalled only when `TRECH_MODEL_STORE` is set; `train`/`register` do not apply the standing budget. ([detail](#js-model-definitions-and-checkpoint-store-2026-11-10))
+- **P3** · R2 · Usage of committed checkpoint copies outside any store is journalled only when `TRECH_MODEL_STORE` is set. ([detail](#js-model-definitions-and-checkpoint-store-2026-11-10))
 - **P2** · R2 · Particle-observer coverage holes and physical uncertainty calibration. (owned by the [engine/inference queue](../../engine/inference/ROADMAP.md#priority-queue))
 - **P2** · R2 · Make the synthetic hierarchy demo beat its additive baseline before trusting the trainer on Geant4 data: more systems, minibatching, block-level capacity/latent sweeps, and a structure search over levels. Today the system level loses 0.09 R² to adding up its own block predictions. ([detail](#recursive-group-hierarchies-2026-11-17))
 - **P2** · R2 · Hierarchy tooling parity with single models: TorchScript twins per level, `trech-ml` store registration and a JS `defineModel` hierarchy family, validator gates for chained-holdout reproduction and capacity coverage, and integrate the particle-hierarchy replay recipe into the recheck registry. ([detail](#recursive-group-hierarchies-2026-11-17))
@@ -116,8 +116,11 @@ dated record below, and queue its residuals in the same change.
   `test_checkpoint_management_through_the_cli`, and a real `spectrum_prediction` run: journalled,
   then `touch --run` reported "already recorded by the engine", and a `TRECH_MODEL_USAGE=0` run
   was counted by `touch` instead. The automatic budget after searches landed the same day.
-  Residual: committed copies need `TRECH_MODEL_STORE`; `train`/`register` do not apply the
-  budget.
+  Residual: committed copies need `TRECH_MODEL_STORE`.
+- [x] `train` and `register` apply the standing budget too (2026-12-04), like `search`; every
+  command protects the checkpoints it just registered (`applyBudget({protect})`, prune reason
+  "just registered"), and `--no-budget` skips it. Test: Node
+  `trech-ml train and register enforce the standing budget and keep what they just registered`.
 - [ ] Migrate scenarios that hand-write `models[]` paths onto definitions + `modelEntry` with
   committed fallbacks, so retraining a stage is a definition edit rather than a path edit.
 

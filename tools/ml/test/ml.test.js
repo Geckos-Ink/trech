@@ -856,6 +856,39 @@ test('trech-ml budget sets, shows and clears the standing budget', () => {
   eq(cli('budget', '--clear'), { budget: null });
 });
 
+test('trech-ml train and register enforce the standing budget and keep what they just registered', () => {
+  const dir = tmp();
+  const storeDir = path.join(dir, 'store');
+  const cli = (...args) => spawnSync(process.execPath, [CLI, ...args, '--store', storeDir, '--root', dir, '--python', JSON.stringify(FAKE), '--json'],
+    { encoding: 'utf8', env: process.env });
+  const last = (out) => JSON.parse(out.stdout.trim().split('\n').pop());
+  // Two older versions, registered before any budget exists.
+  for (const bias of [0, 1]) {
+    const file = modelFile(dir, 'm' + bias + '.json', { plan: [[2, 1, 'none']] });
+    const model = JSON.parse(fs.readFileSync(file, 'utf8')); model.layers[0].bias = [bias]; fs.writeFileSync(file, JSON.stringify(model));
+    assert.equal(cli('register', file, '--name', 'reg', '--role', 'candidate').status, 0);
+  }
+  assert.equal(cli('budget', '--max-bytes', '1', '--keep-last', '0').status, 0);
+  // register: the new checkpoint is kept even with keep-last 0; the older candidates go.
+  const fresh = modelFile(dir, 'm2.json', { plan: [[2, 1, 'none']], note: 'new' });
+  const registered = last(cli('register', fresh, '--name', 'reg', '--role', 'candidate'));
+  eq(registered.budget.removed.sort(), ['reg@v1', 'reg@v2']);
+  assert.equal(registered.budget.fits, false);
+  eq(new ModelStore(storeDir).read().models.reg.checkpoints.map((c) => c.id), [registered.id]);
+  // train: same rule, and its done event carries the budget.
+  const defs = write(dir, 't.model.js', `TRECH_ML.defineModel({name: "trn", inputs: ["a", "b"], outputs: ["y"],
+    structure: {family: "mlp", width: 8, depth: 2}, training: {runs: ["runs/train"], validationRuns: ["runs/valid"]}});`);
+  const trained = cli('train', defs);
+  assert.equal(trained.status, 0, trained.stderr);
+  const done = last(trained);
+  eq(done.budget.removed, [registered.id], 'the earlier register is now the older checkpoint');
+  const index = new ModelStore(storeDir).read();
+  eq(Object.values(index.models).flatMap((m) => m.checkpoints.map((c) => c.id)), done.checkpoints);
+  // --no-budget skips it.
+  const kept = last(cli('register', fresh, '--name', 'reg2', '--no-budget'));
+  assert.equal(kept.budget, null);
+});
+
 test('trech-ml search enforces the standing budget after registering its checkpoints', () => {
   const dir = tmp();
   const defs = write(dir, 'b.search.js', `

@@ -6,12 +6,12 @@
 //   trech-ml list [--sort uses|recent|name|size]   registered models with usage and disk size
 //   trech-ml show <name|id>                        every checkpoint of a model / one checkpoint
 //   trech-ml resolve <name> [--version N] [--definition file.js]
-//   trech-ml train <file.js> [--model name] [--role final|intermediate] [--activate] [--validate] [--dry-run]
+//   trech-ml train <file.js> [--model name] [--role final|intermediate] [--activate] [--validate] [--dry-run] [--no-budget]
 //   trech-ml search <file.js> [--search name] [--validate] [--dry-run] [--no-budget]
 //   trech-ml budget [--max-bytes 2G] [--unused-days D] [--roles r,...] [--keep-last 3] | budget --clear
-//                                                  standing disk budget, enforced after every search
+//                                                  standing disk budget, enforced after every train/register/search
 //   trech-ml validate <id|name> [--definition file.js [--model n]] [--test-run dir]... [--min-r2 R]
-//   trech-ml register <model.json> [--name n | --definition file.js --model n] [--pt model.pt] [--role r]
+//   trech-ml register <model.json> [--name n | --definition file.js --model n] [--pt model.pt] [--role r] [--no-budget]
 //   trech-ml touch --run <dir>... | touch <id>...  record usage (from run provenance SHA-256)
 //   trech-ml usage                       fold the engine's usage journal (usage.jsonl) into the index
 //   trech-ml pin|unpin|activate <id> ; deactivate <name>
@@ -127,6 +127,16 @@ async function main(argv) {
       : '[' + event.event + '] ' + (event.message || event.checkpoint || '')) + '\n');
   const orchestrator = new Orchestrator(store, { root, python: flags.python, emit });
 
+  // The store's standing budget (trech-ml budget) runs after every command that registers
+  // checkpoints (train, register, search), never deleting the ones the command just made.
+  const enforceBudget = (made) => {
+    const budget = flags['no-budget'] ? null : store.applyBudget({ protect: made });
+    const line = budget ? '\nbudget: deleted ' + budget.removed.length + ' checkpoint(s), freeing ' + human(budget.bytes_freed) +
+      '; store ' + human(budget.total_after) + (budget.fits === false ? ' (still over the size budget: the rest is pinned, active, newest or just registered)' : '') : '';
+    const summary = budget && { removed: budget.removed.map((c) => c.id), bytes_freed: budget.bytes_freed, total_after: budget.total_after, fits: budget.fits };
+    return { line, summary };
+  };
+
   switch (command) {
     case 'list': {
       if (store.pendingUsage()) store.ingestUsage();
@@ -173,9 +183,10 @@ async function main(argv) {
       }
       const records = [];
       for (const d of defs) records.push(await orchestrator.train(d, { role: flags.role || 'final', activate: !!flags.activate, validate: !!flags.validate, sourceFile: path.relative(root, path.resolve(file)) }));
-      if (json) emit({ event: 'done', checkpoints: records.map((r) => r.id), validation: records.map((r) => r.validation || null) });
+      const budget = enforceBudget(records.map((r) => r.id));
+      if (json) emit({ event: 'done', checkpoints: records.map((r) => r.id), validation: records.map((r) => r.validation || null), budget: budget.summary });
       else print(null, records.map((r) => (r.duplicate ? 'unchanged (identical bytes) ' : 'registered ') + r.id + '  ' + r.structure_label + '  ' + r.structure_id +
-        (r.validation ? '\n  validation ' + validationLine(r.validation) : '')).join('\n'));
+        (r.validation ? '\n  validation ' + validationLine(r.validation) : '')).join('\n') + budget.line);
       return records.some((r) => r.validation && r.validation.status === 'fail') ? 1 : 0;
     }
     case 'search': {
@@ -191,13 +202,9 @@ async function main(argv) {
       }
       const reports = [];
       for (const s of searches) reports.push(await orchestrator.search(loaded, s, { sourceFile: path.relative(root, path.resolve(file)), validate: !!flags.validate }));
-      // The store's standing budget (trech-ml budget) runs after the searches registered their checkpoints.
-      const budget = flags['no-budget'] ? null : store.applyBudget();
-      const budgetLine = budget ? '\nbudget: deleted ' + budget.removed.length + ' checkpoint(s), freeing ' + human(budget.bytes_freed) +
-        '; store ' + human(budget.total_after) + (budget.fits === false ? ' (still over the size budget: the rest is pinned, active or newest)' : '') : '';
+      const { line: budgetLine, summary: budgetSummary } = enforceBudget(reports.map((r) => r.best && r.best.checkpoint).filter(Boolean));
       if (json) emit({ event: 'done', reports: reports.map((r) => r.report), best: reports.map((r) => r.best && r.best.checkpoint),
-        validation: reports.map((r) => r.validation || null),
-        budget: budget && { removed: budget.removed.map((c) => c.id), bytes_freed: budget.bytes_freed, total_after: budget.total_after, fits: budget.fits } });
+        validation: reports.map((r) => r.validation || null), budget: budgetSummary });
       else print(null, reports.map((r) => r.name + ': best ' + (r.best ? r.best.checkpoint + ' ' + r.best.structure_label + ' (selection loss ' +
         r.best.selection_loss + (r.best.selection_loss_stderr !== null && r.best.selection_loss_stderr !== undefined ? ' ± ' + r.best.selection_loss_stderr.toPrecision(3) : '') +
         ', holdout ' + r.best.holdout_source + ')' : 'none') +
@@ -227,7 +234,8 @@ async function main(argv) {
       if (flags.pt) files.push({ format: 'torchscript', source: path.resolve(flags.pt) });
       const record = store.register({ name: flags.name || (definition && definition.name), definition, files, role: flags.role || 'final',
         holdoutSource: 'carried', sourceFile: flags.definition ? path.relative(root, path.resolve(flags.definition)) : path.relative(root, path.resolve(source)) });
-      print(record, (r) => (r.duplicate ? 'unchanged (identical bytes) ' : 'registered ') + r.id + '  ' + r.structure_label + '  ' + r.structure_id);
+      const budget = enforceBudget([record.id]);
+      print(Object.assign({}, record, { budget: budget.summary }), (r) => (r.duplicate ? 'unchanged (identical bytes) ' : 'registered ') + r.id + '  ' + r.structure_label + '  ' + r.structure_id + budget.line);
       return 0;
     }
     case 'usage': {
@@ -286,7 +294,7 @@ async function main(argv) {
       print({ budget: result }, (r) => r.budget ? 'budget: ' + [r.budget.max_bytes !== null ? 'at most ' + human(r.budget.max_bytes) : null,
         r.budget.unused_days !== null ? 'unused for ' + r.budget.unused_days + ' day(s) deleted' : null,
         r.budget.roles ? 'roles ' + r.budget.roles.join(',') : null, 'keep last ' + r.budget.keep_last].filter(Boolean).join('; ') +
-        ' (enforced after every search)' : 'no budget set');
+        ' (enforced after every train, register and search)' : 'no budget set');
       return 0;
     }
     case 'prune': {

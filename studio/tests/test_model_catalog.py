@@ -338,3 +338,38 @@ def test_bare_torchscript_modules_are_listed_as_positional_only(tmp_path):
                                      "output_features": ["y"]})
     named = {e.name: e for e in scan_models(repo, None).entries}["bare.pt"]
     assert named.names_from == "file" and named.descriptor == data / "bare.pt.io.json"
+
+
+def test_browser_opens_files_in_studios_read_only_viewer(tmp_path):
+    """2026-12-04: Open in viewer shows the file inside Studio, read-only; the system app is a button."""
+    from trech_studio.ui import file_viewer
+
+    repo = tmp_path / "repo"
+    model = repo / "data" / "m.json"
+    model.parent.mkdir(parents=True)
+    raw = json.dumps({"model": "generic_surrogate_v1", "input_features": ["t"], "output_features": ["y"],
+                      "input_mean": [0], "input_std": [1], "output_mean": [0], "output_std": [1],
+                      "layers": [{"weights": [[0.5]], "bias": [0], "activation": "none"}]})
+    model.write_text(raw)
+    browser = ModelBrowser(repo, None, settings=QSettings(str(tmp_path / "s.ini"), QSettings.IniFormat),
+                           pick_folder=lambda: None, reveal_file=lambda p: True)
+    assert browser.select(model) and browser.open_button.text() == "Open in viewer"
+    assert browser.open_selected()
+    viewer = browser.viewer
+    assert viewer is not None and viewer.path == model and viewer.text.isReadOnly()
+    assert '"input_features": [' in viewer.text.toPlainText(), "single-line JSON is indented for reading"
+    assert "file is unchanged" in viewer.note.text() and model.read_text() == raw
+    assert viewer.find("output_std") and viewer.text.textCursor().selectedText() == "output_std"
+    assert viewer.find("input_features"), "find wraps to the top"
+    assert not viewer.find("no such text")
+    external = []
+    viewer._open_external = lambda p: external.append(p) or True
+    viewer.external_button.click()
+    assert external == [model]
+    # The same viewer is reused; a large file shows its head only.
+    big = repo / "data" / "big.txt"
+    big.write_text("x" * 100 + "\n" + "y" * 100)
+    text, note = file_viewer.readable_text(big, max_bytes=50)
+    assert text == "x" * 50 and "shown" in note
+    assert viewer.show_file(big) and browser.viewer is viewer
+    assert not viewer.show_file(repo / "missing.json") and "cannot read" in viewer.note.text()

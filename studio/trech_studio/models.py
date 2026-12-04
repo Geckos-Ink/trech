@@ -205,7 +205,7 @@ class Registry:
     searches: Tuple[Dict[str, Any], ...] = ()
     updated_at: Optional[str] = None
     error: Optional[str] = None
-    # The store's standing disk budget (`trech-ml budget`), enforced after every search.
+    # The store's standing disk budget (`trech-ml budget`), enforced after every train, register and search.
     budget: Optional[Dict[str, Any]] = None
 
     def budget_summary(self) -> str:
@@ -220,7 +220,7 @@ class Registry:
         if b.get("roles"):
             parts.append("roles " + ",".join(map(str, b["roles"])))
         parts.append(f"keep last {b.get('keep_last', 3)}")
-        return "budget " + ", ".join(parts) + " (after every search)"
+        return "budget " + ", ".join(parts) + " (after every train, register and search)"
 
     @property
     def total_bytes(self) -> int:

@@ -335,9 +335,11 @@ every stored file. `gc` removes unowned directories and dead staging folders.
 
 **Standing budget (since 2026-12-04).** A search registers a checkpoint per kept candidate, so a
 store that runs many searches grows without anyone pruning it. `trech-ml budget` stores a disk
-policy in the store's index, and every `trech-ml search` applies it after registering its
-checkpoints, with the same protections as `prune` (pinned, active and the newest `--keep-last`
-`final`/`best` versions are never deleted). A budget needs a size, an age or both:
+policy in the store's index. Every `trech-ml search`, `train` and `register` applies it after
+registering its checkpoints, with the same protections as `prune`: pinned, active and the newest
+`--keep-last` `final`/`best` versions are never deleted. The checkpoints the command itself just
+registered are never deleted either, even with `--keep-last 0` or under a role filter. A budget
+needs a size, an age or both:
 
 ```bash
 node tools/ml/bin/trech-ml.cjs budget --max-bytes 500M --keep-last 2   # set (size)
@@ -346,10 +348,12 @@ node tools/ml/bin/trech-ml.cjs budget                                   # show
 node tools/ml/bin/trech-ml.cjs budget --clear                           # remove
 ```
 
-The search output ends with what the budget deleted and the store size after it. When the kept
-checkpoints alone exceed the size, it says the store is still over budget rather than deleting
-them. `search --no-budget` skips it for one search. Training (`train`) and imports (`register`)
-do not apply it; run `prune` for those. Studio's Models dock shows the budget on its store line.
+The command's output ends with what the budget deleted and the store size after it (the JSON
+`done` event of `search` and `train`, and the `register` record, carry it as `budget`). When the
+kept checkpoints alone exceed the size, it says the store is still over budget rather than
+deleting them. `--no-budget` skips it for one command. For example, with `budget --max-bytes 1
+--keep-last 0`, registering a third candidate of a model deletes the two older ones and keeps
+the new one. Studio's Models dock shows the budget on its store line.
 
 ## Using a stored checkpoint in a scenario
 

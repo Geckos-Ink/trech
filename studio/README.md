@@ -455,12 +455,16 @@ optics ridge (`ridge_optics_n_v1`) and the event stratifier (`logistic_stratifie
 two fixed formats the inputs and outputs shown are the names the engine's loader gives them
 (for example `refractive_index`), marked as such. A sidecar whose `model_sha256` does not match
 its module, or whose module is missing, is listed with the problem: the engine would refuse to
-load it. **Reveal in folder** shows the selected file in Finder or Explorer; **Open in editor**
-opens its readable file (the JSON, or a module's twin or sidecar) in your default application.
+load it. **Reveal in folder** shows the selected file in Finder or Explorer; **Open in viewer**
+shows its readable file (the JSON, or a module's twin or sidecar) in Studio's own read-only
+viewer (since 2026-12-04; it opened in your default application before). Stored checkpoints are
+hash-checked, so the viewer never changes a file: a single-line JSON weights file is shown
+indented, with a note that the file itself is unchanged, and a file over 8 MB shows its first
+8 MB. The viewer has a find box (Enter for the next match) and **Open with system app**.
 A bare TorchScript `.pt` module, with neither a twin nor a sidecar, is listed too (since
 2026-12-02) with its inputs and outputs marked *positional*: the engine runs it by position only,
 so named `ctx.predict` calls, cascades and operators cannot use it until you write a
-`trech_torchscript_io_v1` sidecar for it. **Open in editor** is disabled for it because the
+`trech_torchscript_io_v1` sidecar for it. **Open in viewer** is disabled for it because the
 module is binary. A `.pt` that is a weights-only `torch.save` checkpoint (no compiled code) is
 not a loadable module and is not listed.
 

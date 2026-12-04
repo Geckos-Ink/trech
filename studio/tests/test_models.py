@@ -466,7 +466,7 @@ def test_registry_changed_fires_only_when_checkpoints_change(tmp_path, monkeypat
 def test_store_budget_is_shown_in_the_dock(tmp_path, monkeypatch):
     registry = parse_registry({"schema": "trech_model_registry_v1", "models": {},
                                "budget": {"max_bytes": 2 * 1024 ** 3, "unused_days": None, "roles": ["candidate"], "keep_last": 2}})
-    assert registry.budget_summary() == "budget at most 2.0 GiB, roles candidate, keep last 2 (after every search)"
+    assert registry.budget_summary() == "budget at most 2.0 GiB, roles candidate, keep last 2 (after every train, register and search)"
     assert parse_registry({"schema": "trech_model_registry_v1", "models": {}}).budget_summary() == "no budget (prune by hand)"
     monkeypatch.setattr(ModelsPanel, "refresh_registry", lambda self: None)
     panel = ModelsPanel(REPO, tmp_path / "store", confirm=lambda *_: True, ml_root=tmp_path / "ml")

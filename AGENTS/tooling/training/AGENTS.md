@@ -181,8 +181,9 @@ Read the root principles and the parent handbook first; then open only the subca
 
 ### JS model definitions and checkpoint store — [`tools/ml/`](../../../tools/ml) · [`js/trech_ml.js`](../../../js/trech_ml.js) · [`ml/`](../../../ml)
 
-Store budget (2026-12-04): `index.json` may carry `budget`; `ModelStore.applyBudget()` prunes with
-it and `trech-ml search` calls it after registering (unless `--no-budget`). Per checkpoint the
+Store budget (2026-12-04): `index.json` may carry `budget`; `ModelStore.applyBudget({protect})`
+prunes with it, never deleting the `protect` ids, and `trech-ml search`, `train` and `register`
+call it after registering with their new checkpoint ids (unless `--no-budget`). Per checkpoint the
 index also keeps `used_by_runs[]` (≤ 20, newest last) since 2026-12-03.
 Engine usage journal (2026-12-04): after each successful run `src/core/ModelUsage.cpp`
 (called from `GeantRunner`) appends a `trech_model_usage_v1` line to `<store>/usage.jsonl` of

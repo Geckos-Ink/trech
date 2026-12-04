@@ -26,6 +26,7 @@ from PySide6.QtWidgets import (
 )
 
 from ..engine.model_catalog import CatalogScan, scan_models
+from .file_viewer import FileViewer
 from ..model_catalog import (
     GROUP_KEYS, GROUP_LABELS, ModelEntry, attach_run, entry_html, group_entries, matches_filter, parameters_text,
 )
@@ -68,7 +69,9 @@ class ModelBrowser(QDialog):
         self.store = Path(store) if store is not None else None
         self._settings = settings if settings is not None else QSettings("TRECH", "Studio")
         self._pick_folder = pick_folder or self._ask_folder
-        self._open_file = open_file or open_in_default_app
+        # Files open in Studio's own read-only viewer; it offers the system app from there.
+        self.viewer: Optional[FileViewer] = None
+        self._open_file = open_file or self.show_in_viewer
         self._reveal_file = reveal_file or reveal_in_file_manager
         self._manifest = None
         self.scan = CatalogScan()
@@ -103,7 +106,7 @@ class ModelBrowser(QDialog):
         self.status = QLabel()
         self.status.setWordWrap(True)
         self.reveal_button = QPushButton("Reveal in folder")
-        self.open_button = QPushButton("Open in editor")
+        self.open_button = QPushButton("Open in viewer")
         self.reveal_button.setEnabled(False)
         self.open_button.setEnabled(False)
         actions = QHBoxLayout()
@@ -245,6 +248,11 @@ class ModelBrowser(QDialog):
     def reveal_selected(self) -> bool:
         entry = self.selected_entry()
         return bool(entry is not None and self._reveal_file(entry.path if entry.path.exists() else entry.readable_path))
+
+    def show_in_viewer(self, path: Path) -> bool:
+        if self.viewer is None:
+            self.viewer = FileViewer(self, open_external=open_in_default_app)
+        return self.viewer.show_file(path)
 
     def open_selected(self) -> bool:
         entry = self.selected_entry()

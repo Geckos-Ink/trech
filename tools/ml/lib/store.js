@@ -519,7 +519,7 @@ class ModelStore {
   // it matches `roles` (if given) and has not been used/created for `unusedDays` (if given).
   // With `maxBytes`, deletable checkpoints are removed least-recently-used first only until the
   // store fits; otherwise every deletable checkpoint is removed.
-  prunePlan({ name = null, keepLast = 3, unusedDays = null, roles = null, maxBytes = null } = {}, index = this.read()) {
+  prunePlan({ name = null, keepLast = 3, unusedDays = null, roles = null, maxBytes = null, protect = [] } = {}, index = this.read()) {
     const now = this.now().getTime();
     const keep = [], candidates = [];
     let total = 0;
@@ -533,6 +533,7 @@ class ModelStore {
         const idleDays = (now - Date.parse(lastTouch)) / 86400000;
         let reason = null;
         if (c.pinned) reason = 'pinned';
+        else if (protect.includes(c.id)) reason = 'just registered';
         else if (entry.active === c.id) reason = 'active';
         else if (newest.includes(c.id)) reason = 'newest ' + keepLast;
         else if (roles && !roles.includes(c.role)) reason = 'role ' + c.role + ' not selected';
@@ -593,11 +594,12 @@ class ModelStore {
   }
 
   // Enforce the standing budget: prune with its policy (pinned, active and the newest `keep_last`
-  // final/best versions of each model are always kept). Null when no budget is set.
-  applyBudget() {
+  // final/best versions of each model are always kept, and so are the `protect` ids, the
+  // checkpoints the calling train/register/search just made). Null when no budget is set.
+  applyBudget({ protect = [] } = {}) {
     const b = this.budget();
     if (!b) return null;
-    return Object.assign(this.prune({ keepLast: b.keep_last, unusedDays: b.unused_days, roles: b.roles, maxBytes: b.max_bytes }),
+    return Object.assign(this.prune({ keepLast: b.keep_last, unusedDays: b.unused_days, roles: b.roles, maxBytes: b.max_bytes, protect }),
       { budget: b });
   }
 

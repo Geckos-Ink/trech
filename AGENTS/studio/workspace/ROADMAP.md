@@ -19,7 +19,6 @@ dated record below, and queue its residuals in the same change.
 - **P2** · R6 · 3D Scene layer: highlight overlaps and re-parented/skipped volumes; an Outliner node for the medium box; keep marks across applied drafts. ([detail](#geometry-resolution-in-run-summary-2026-11-09))
 - **P2** · R6 · Histograms as plotted charts (collapsible sections landed 2026-12-02; the filter matches row content across the tables since 2026-12-04). ([detail](#event-deposit-distribution-in-run-summary-2026-11-09))
 - **P2** · R6 · Detected-domains view, by current scenario: show each routed `ctx.evolve`/`ctx.react` call's rival sets (members, elements covered/uncovered/overlapping, measured vs default domain) and its unnamed groups (id, path, size) over time, link a group's path to the model browser, and colour the viewport's elements by group id. Needs the engine to record routing summaries in run outputs ([inference queue](../../engine/inference/ROADMAP.md#priority-queue)). ([detail](#model-browser-2026-11-18))
-- **P3** · R6 · Model browser residual: open a file in Studio's own editor rather than the system default. ([detail](#model-browser-formats-and-actions-2026-12-02))
 - **P2** · R6 · Models dock: per-candidate search report (the model browser shows `trech arch` searches since 2026-12-02). ([detail](#models-dock-2026-11-10))
 - **P3** · R6 · Code editor ignored-key residuals: the line is matched by key name, so a key built at run time (computed name, spread, `Object.assign`) is listed without a line, and two equally near same-named keys under one parent take the first; an engine-reported source position would make it exact. ([detail](#ignored-config-keys-in-the-code-editor-2026-12-02))
 - **P3** · R4 · Measured VRAM (GPU pass timestamps landed 2026-11-30); out-of-core playback frames for runs below the 64 MB streaming threshold and for probability/trajectory playbacks (streamed fluid and material frames landed 2026-11-30), background prefetch of the next frames, and worker-thread surface extraction; convergence control beyond the event-deposit precision target (other tallies and model-error targets, which need engine error estimates for them). ([detail](#adaptive-precision-and-resources))
@@ -264,6 +263,12 @@ dated record below, and queue its residuals in the same change.
   and evolved entries both show the seven candidates with the selected row marked.
 
 ## Model browser formats and actions (2026-12-02)
+
+- [x] Files open in Studio's own viewer (2026-12-04). **Open in viewer** (was **Open in editor**,
+  which handed the file to the system's default app) shows it in a read-only `FileViewer`:
+  registered checkpoints are hash-checked by the store, so Studio never edits them. Single-line
+  JSON weights are indented for reading, files over 8 MB show their head, a find box wraps, and
+  **Open with system app** remains. Test: `test_browser_opens_files_in_studios_read_only_viewer`.
 
 - [x] The browser now lists TorchScript modules known only by their `.pt.io.json` sidecar (IO
   names, bands and holdout from the sidecar; skipped when an evolved `.arch.json` twin describes
