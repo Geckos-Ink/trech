@@ -423,10 +423,12 @@ the learned-inference counters including how many predictions ran outside their 
 domain. Studio computes nothing physical there.
 
 Each section's title is a button that collapses or expands it, and the filter box under the run
-header lists only the sections whose title contains its text. A run with many scored volumes
-writes three histograms per volume, so when a run has more than six histogram sections they start
-collapsed and the tables above stay in view; type a volume name, such as `slab`, to see only that
-volume's sections. A section you open or close keeps that state, and the filter keeps its text,
+header matches its text against section titles and, since 2026-12-04, row content (labels, values
+and notes). A section whose title matches shows all its rows; a section where only some rows
+match shows just those rows; the rest are hidden. A run with many scored volumes writes three
+histograms per volume, so when a run has more than six histogram sections they start collapsed
+and the tables above stay in view; type a volume name, such as `slab`, to see that volume's
+histogram sections and its row in every per-volume table. A section you open or close keeps that state, and the filter keeps its text,
 when you open another run in the same Studio session.
 
 The **Model artifacts** section displays the engine's scenario-model registry and separate

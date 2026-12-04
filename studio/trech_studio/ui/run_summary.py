@@ -36,7 +36,9 @@ class RunSummaryPanel(QScrollArea):
     """Scrollable, sectioned view of one run's provenance/scores.
 
     Each section has a header button that collapses or expands it, and the filter box above the
-    sections hides those whose title does not contain its text (case-insensitive). Collapse
+    sections matches its text (case-insensitive) against section titles and row content: a section
+    whose title matches shows every row, a section with matching rows shows only those rows, and
+    the rest are hidden. Collapse
     choices persist by section title while Studio runs, so reopening a run keeps them.
     """
 
@@ -50,6 +52,8 @@ class RunSummaryPanel(QScrollArea):
         self.setWidget(self._body)
         self._summary: Optional[RunSummary] = None
         self._sections: Dict[str, tuple] = {}     # title -> (container, header, body)
+        # title -> [(searchable text, widgets of that row)] for the row-content filter
+        self._rows: Dict[str, List[tuple]] = {}
         self._chosen: Dict[str, bool] = {}        # title -> collapsed, set by the user
         self.filter_edit: Optional[QLineEdit] = None
         self.show_message("No run loaded yet.")
@@ -66,6 +70,10 @@ class RunSummaryPanel(QScrollArea):
     def visible_section_titles(self) -> List[str]:
         """Titles the filter leaves listed (collapsed ones included)."""
         return [t for t, (box, _h, _b) in self._sections.items() if not box.isHidden()]
+
+    def visible_rows(self, title: str) -> List[str]:
+        """Searchable text of the rows the filter leaves listed in one section."""
+        return [text for text, widgets in self._rows.get(title, []) if not widgets[0].isHidden()]
 
     def is_collapsed(self, title: str) -> bool:
         return self._sections[title][2].isHidden()
@@ -103,7 +111,7 @@ class RunSummaryPanel(QScrollArea):
 
         self.filter_edit = QLineEdit(self._body)
         self.filter_edit.setObjectName("run_summary_filter")
-        self.filter_edit.setPlaceholderText("Filter sections by title (e.g. a volume name)…")
+        self.filter_edit.setPlaceholderText("Filter by section title or row content (e.g. a volume name)…")
         self.filter_edit.setClearButtonEnabled(True)
         self.filter_edit.textChanged.connect(self._apply_filter)
         self._layout.addWidget(self.filter_edit)
@@ -133,6 +141,7 @@ class RunSummaryPanel(QScrollArea):
             body_layout.setSpacing(6)
             if section.note:
                 body_layout.addWidget(self._note(section.note, parent=body))
+            row_index: List[tuple] = []
             for row in section.rows:
                 text = f"{_escape(row.label)}: <b>{_escape(row.value)}</b>"
                 widget = QLabel(text, body)
@@ -142,11 +151,16 @@ class RunSummaryPanel(QScrollArea):
                 if row.warn:
                     widget.setProperty("role", "warn")
                 body_layout.addWidget(widget)
+                widgets = [widget]
                 if row.note:
-                    body_layout.addWidget(self._note(row.note, indent=True, parent=body))
+                    note = self._note(row.note, indent=True, parent=body)
+                    body_layout.addWidget(note)
+                    widgets.append(note)
+                row_index.append((f"{row.label} {row.value} {row.note or ''}".lower(), widgets))
             box_layout.addWidget(body)
             self._layout.addWidget(box)
             self._sections[title_text] = (box, header, body)
+            self._rows[title_text] = row_index
             default = fold_histograms and is_histogram_section(title_text)
             self._apply_collapsed(title_text, self._chosen.get(title_text, default))
 
@@ -166,10 +180,19 @@ class RunSummaryPanel(QScrollArea):
     def _apply_filter(self, text: str) -> None:
         needle = text.strip().lower()
         for title, (box, _header, _body) in self._sections.items():
-            box.setHidden(bool(needle) and needle not in title.lower())
+            rows = self._rows.get(title, [])
+            whole = not needle or needle in title.lower()
+            matched = 0
+            for haystack, widgets in rows:
+                show = whole or needle in haystack
+                matched += show
+                for widget in widgets:
+                    widget.setHidden(not show)
+            box.setHidden(not whole and matched == 0)
 
     def _clear(self) -> None:
         self._sections = {}
+        self._rows = {}
         self.filter_edit = None
         while self._layout.count():
             item = self._layout.takeAt(0)

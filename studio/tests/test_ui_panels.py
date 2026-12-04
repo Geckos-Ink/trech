@@ -1171,3 +1171,28 @@ def test_run_summary_sections_collapse_and_filter() -> None:
     header = few._sections["Determinism & provenance"][1]
     header.click()
     assert few.is_collapsed("Determinism & provenance")
+
+
+def test_run_summary_filter_matches_row_content() -> None:
+    """A volume named only in table rows is found too; such a section lists only its matching rows."""
+    from trech_studio.run_summary import RunSummary, SummaryRow, SummarySection
+    sections = [
+        SummarySection("Per-volume deposit", [SummaryRow("slab", "0.28 MeV", "per event"),
+                                              SummaryRow("lens", "0.01 MeV")]),
+        SummarySection("Per-volume track length", [SummaryRow("lens", "4.2 mm"),
+                                                   SummaryRow("cup", "0.0 mm", "never hit · slab neighbour")]),
+        SummarySection("Determinism & provenance", [SummaryRow("seed", "11")]),
+        SummarySection("Per-volume deposit histogram · slab", [SummaryRow("[0.1, 1) MeV", "3 ███")]),
+    ]
+    panel = RunSummaryPanel()
+    panel.show_summary(RunSummary(output_dir="/tmp/run", sections=sections))
+    panel.set_filter("slab")
+    assert panel.visible_section_titles() == ["Per-volume deposit", "Per-volume track length",
+                                              "Per-volume deposit histogram · slab"]
+    assert [t.split()[0] for t in panel.visible_rows("Per-volume deposit")] == ["slab"]
+    assert [t.split()[0] for t in panel.visible_rows("Per-volume track length")] == ["cup"], "a note matches too"
+    assert len(panel.visible_rows("Per-volume deposit histogram · slab")) == 1, "a title match lists every row"
+    panel.set_filter("mm")
+    assert panel.visible_section_titles() == ["Per-volume track length"]
+    panel.set_filter("")
+    assert len(panel.visible_section_titles()) == 4 and len(panel.visible_rows("Per-volume deposit")) == 2
