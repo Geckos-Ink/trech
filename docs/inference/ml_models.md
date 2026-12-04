@@ -274,7 +274,8 @@ deletion) and `checkpoints[]`. A checkpoint has:
   `size_bytes`;
 - usage: `created_at`, `last_used_at`, `use_count`, `pinned`, and `used_by_runs[]` of
   `{run, at}`: the run directories that loaded the checkpoint, newest last, at most 20 (since
-  2026-12-03; `trech-ml touch --run <dir>` adds them, a touch by id adds none);
+  2026-12-03; `trech-ml touch --run <dir>` and the engine's usage journal add them, a touch by id
+  adds none);
 - provenance: `definition {file, hash, imported}`, `metrics`, `holdout_source`,
   `trained_from`, `search`, `note`.
 
@@ -295,8 +296,34 @@ conflict** error; it is never loaded silently.
 
 **Usage** is counted from what the engine actually loaded. `trech-ml touch --run <dir>` matches the
 run's provenance `model_artifacts[].sha256` against stored files and counts each run once. Studio
-does this automatically after every successful run. Runs launched elsewhere count only when
-touched.
+does this automatically after every successful run.
+
+Runs launched elsewhere (a terminal, a script, CTest) are counted too, since 2026-12-04. After
+every successful run the engine reads the run_end provenance record it just wrote. For each
+loaded model it looks for the store that holds the file: the nearest parent directory whose
+`index.json` is a `trech_model_registry_v1` index. The store named by `TRECH_MODEL_STORE` is
+checked as well, which catches committed copies of stored checkpoints. The engine then appends
+one line to that store's **usage journal**, `<store>/usage.jsonl`:
+
+```json
+{"schema":"trech_model_usage_v1","run":"/abs/run/dir","config_hash":"53f3…","provenance_bytes":61063,
+ "at":"2026-12-04T03:00:21.349Z","nonce":"1b4c…","models":[{"name":"spectrum_atomic","sha256":"ad85…","path":"…"}]}
+```
+
+The engine never takes the store lock and never edits `index.json`. Every store write folds the
+journal into the index: `trech-ml list` and `trech-ml usage` do it, and Studio's Models dock
+does it whenever it refreshes. Each line counts once, because its nonce is remembered.
+
+A later `touch --run` for the same run is recognised and not counted again. The store matches
+the run on its directory, config hash and provenance size, and the CLI reports "already recorded
+by the engine". The journal sits in the store, not in the run's output directory, so run outputs
+stay byte-reproducible. Recording is best effort: a write error never fails a run. Set
+`TRECH_MODEL_USAGE=0` (or `off`) to turn it off for a run.
+
+For example, after `trech run examples/scenarios/spectrum_prediction/spectrum_prediction.js
+--output out/s1` with `TRECH_MODEL_STORE=build/model_store`, run `trech-ml usage`. It prints
+`engine journal: 1 run(s) recorded; used spectrum_atomic@v1`, and that checkpoint's
+`used_by_runs` now names `out/s1`.
 
 **Disk space.** `trech-ml prune` never deletes pinned or active checkpoints, nor the newest
 `--keep-last` (default 3) `final`/`best` versions of each model. Optional filters are `--roles`
@@ -418,5 +445,6 @@ needs `numpy`, and `torch` for MLPs. `tools/torch` is put on `PYTHONPATH`.
   (their harvest commands were not recorded and the glass scenario has since gone 3D), so their
   re-checks grade the committed models on fresh points of the CURRENT scenarios, with no holdout
   reproduction.
-- Usage is recorded only for runs that are touched (Studio does it automatically); the engine
-  itself does not write to the store.
+- The engine journals usage only for models it can tie to a store: a file inside one, or any file
+  when `TRECH_MODEL_STORE` names the store. A committed copy run without that variable is not
+  counted. A lab kernel's `BeamOn` batches each journal a line.

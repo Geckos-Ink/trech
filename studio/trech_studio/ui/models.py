@@ -482,6 +482,7 @@ class ModelsPanel(QWidget):
     # ---- registry -----------------------------------------------------------------------------
 
     def refresh_registry(self) -> None:
+        self.ingest_engine_usage()
         self.show_registry(bridge.read_registry(self.store))
         index = self.store / "index.json"
         if index.exists() and str(index) not in self.watcher.files():
@@ -717,6 +718,22 @@ class ModelsPanel(QWidget):
         self._log(f"sent modelEntry for {c.id} to {Path(source).name}" + (" (+ TRECH_INCLUDE of trech_ml.js)" if include else "")
                   + "; the console says where it was inserted (unsaved) or why it was not")
         return True
+
+    def ingest_engine_usage(self) -> Optional[str]:
+        """Count runs the engine journalled outside Studio (``trech-ml usage``), when any are pending."""
+        if not (self.store / "index.json").exists() or not bridge.pending_usage(self.store):
+            return None
+        try:
+            stats = bridge.run_cli(self.repo_root, "usage", store=self.store)
+        except bridge.CliError as error:
+            message = f"engine usage journal not read: {error}"
+        else:
+            runs = stats.get("runs", 0) if isinstance(stats, dict) else 0
+            touched = stats.get("touched", []) if isinstance(stats, dict) else []
+            message = (f"engine journal: {runs} run(s) outside Studio counted"
+                       + (f"; used {', '.join(touched)}" if touched else "; no registered checkpoint matched"))
+        self._log(message)
+        return message
 
     def record_run_usage(self, output_dir: Path) -> Optional[str]:
         """After a TRECH run: count registered checkpoints the engine actually loaded (by SHA-256)."""

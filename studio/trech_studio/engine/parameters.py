@@ -10,8 +10,9 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 import json
 from pathlib import Path
+import re
 import subprocess
-from typing import Any, Dict, List, Optional
+from typing import Any, Callable, Dict, Iterable, List, Optional
 
 from .locator import EngineLocation
 
@@ -138,3 +139,56 @@ def inspect_scenario(
         )
         raise RuntimeError(detail)
     return inspection_from_json(completed.stdout)
+
+
+_REJECTED_OVERRIDE = re.compile(r"TRECH_VALUE '([^']+)' override ([^\n]+)")
+
+
+@dataclass(frozen=True)
+class DroppedOverride:
+    """A carried-over option value the scenario's new declarations no longer accept."""
+
+    id: str
+    value: str  # the command-line JSON text that was rejected
+    reason: str  # the engine's words, e.g. "must be one of the declared choices"
+
+
+def rejected_override(message: str) -> Optional[tuple[str, str]]:
+    """The ``(id, reason)`` of the override an inspection error rejects, or None."""
+    match = _REJECTED_OVERRIDE.search(message)
+    return (match.group(1), match.group(2).strip()) if match else None
+
+
+def inspect_keeping_valid_overrides(
+    engine: EngineLocation,
+    experiment: Path,
+    parameter_args: List[str],
+    pinned: Iterable[str] = (),
+    inspect: Callable[..., ScenarioInspection] = None,
+) -> tuple[ScenarioInspection, List[DroppedOverride]]:
+    """Inspect with carried-over ``--param id=json`` overrides, dropping each one the engine rejects.
+
+    Choices and ranges may depend on other options: a scenario that lists its molecules from a
+    ``data_dir`` offers different choices once that directory changes, so a value chosen before
+    can become invalid. The engine names the rejected option; it is dropped (back to its
+    declared default) and inspection is retried. An option in ``pinned`` (the one the user just
+    changed) is never dropped: its rejection is raised as the error.
+    """
+    inspect = inspect or inspect_scenario
+    pinned = set(pinned)
+    args = list(parameter_args)
+    dropped: List[DroppedOverride] = []
+    while True:
+        try:
+            return inspect(engine, experiment, args), dropped
+        except RuntimeError as error:
+            rejected = rejected_override(str(error))
+            if rejected is None or rejected[0] in pinned:
+                raise
+            name, reason = rejected
+            position = next((i for i in range(0, len(args) - 1, 2)
+                             if args[i + 1].split("=", 1)[0] == name), None)
+            if position is None:
+                raise
+            dropped.append(DroppedOverride(name, args[position + 1].split("=", 1)[1], reason))
+            del args[position:position + 2]

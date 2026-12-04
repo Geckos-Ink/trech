@@ -94,7 +94,12 @@ extension (`studio_mode` of `spectrum_prediction.js`). The Spectra dock plots ea
 measured reference against the learned prediction on its own grid, with the engine's trust badges
 and the held-out/training split. It also lists the emitted architecture leaderboard and runs the
 Node.js training pipeline; **Use trained run** points `data_dir` at the new models, which are
-shown only after a TRECH run. **Compare with run…** on the Architectures tab pairs this run's
+shown only after a TRECH run. The molecule and element lists come from the dataset, so Studio
+re-inspects them from the new run and keeps your other selections. A selection the new dataset
+lacks returns to its default, and the dock says so: for example, `molecule "benzene" is not in
+the new dataset; reset to "naphthalene"`. The same rule applies whenever a re-inspection
+rejects a carried-over option in any scenario: only that option is reset, and the console names
+it. **Compare with run…** on the Architectures tab pairs this run's
 leaderboard with another run's output folder by task and architecture: each row shows both ranks,
 both CV RMSEs, the change and a verdict. Lower CV RMSE is better, but a change no larger than the
 larger of the two CV standard deviations reads "within CV noise", not as a gain; an architecture

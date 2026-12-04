@@ -34,7 +34,7 @@ from PySide6.QtWidgets import (
 
 from ..engine.locator import EngineLocation, locate_engine
 from ..engine.outputs import RunResult, load_run_result
-from ..engine.parameters import inspect_scenario
+from ..engine.parameters import inspect_keeping_valid_overrides, inspect_scenario
 from ..engine.chemistry import read_scene, write_scene, stage_scene_parameters
 from ..engine.runner import EngineRunner
 from ..engine.live_lab import LiveScenarioLab, describe_batch
@@ -93,6 +93,8 @@ class StudioWindow(QMainWindow):
     def __init__(self, settings: StudioSettings) -> None:
         super().__init__()
         self.settings = settings
+        # Options the last re-inspection reset because the new declarations rejected them.
+        self.dropped_overrides: list = []
         self.setWindowTitle("TRECH Studio")
         self.resize(1500, 950)
 
@@ -789,11 +791,23 @@ class StudioWindow(QMainWindow):
         if missing:
             self.spectra.status.setText(f"{data_dir} is not a complete spectrum run (missing {', '.join(missing)}); data_dir unchanged.")
             return
-        if not self._open_spectra():
+        # Keep the user's selections when the scenario is already open; reopening resets them.
+        experiment = self.code_editor.scenario_path()
+        already_open = (experiment is not None and experiment.resolve() == self._spectrum_scenario().resolve()
+                        and self.scenario_options.values().get("studio_mode") is True)
+        if not already_open and not self._open_spectra():
             return
         if self.scenario_options.set_value("data_dir", data_dir):
-            self._refresh_scenario_parameters(self._spectrum_scenario(), preserve_values=True)
-            self.spectra.status.setText(f"data_dir = {data_dir}. Run prediction to evaluate the trained models through TRECH.")
+            # The molecule/element choices come from the dataset: re-inspect, keeping only the
+            # selections the new dataset still offers.
+            if not self._refresh_scenario_parameters(self._spectrum_scenario(), preserve_values=True,
+                                                     pinned=("data_dir",)):
+                self.spectra.status.setText(f"data_dir = {data_dir} was rejected by the scenario; see the console.")
+                return
+            reset = "".join(f" {d.id} {d.value} is not in the new dataset; reset to "
+                            f"{json.dumps(self.scenario_options.values().get(d.id))}."
+                            for d in self.dropped_overrides)
+            self.spectra.status.setText(f"data_dir = {data_dir}.{reset} Run prediction to evaluate the trained models through TRECH.")
 
     def _set_density_display(self, display):
         if hasattr(self.viewport, "set_density_display"):
@@ -908,8 +922,14 @@ class StudioWindow(QMainWindow):
     def _apply_render_budget(self) -> None:
         self.viewport.set_render_budget(self.adaptive_controls.render_budget())
 
-    def _refresh_scenario_parameters(self, path: Path, preserve_values: bool = True) -> bool:
-        """Evaluate declarations through TRECH itself; never parse JavaScript in Studio."""
+    def _refresh_scenario_parameters(self, path: Path, preserve_values: bool = True,
+                                     pinned: tuple = ()) -> bool:
+        """Evaluate declarations through TRECH itself; never parse JavaScript in Studio.
+
+        Carried-over values the new declarations reject (a choice that left the list) are
+        dropped back to their defaults and listed in ``self.dropped_overrides``; an option in
+        ``pinned`` (the one just changed) is never dropped."""
+        self.dropped_overrides = []
         if not self._engine.available:
             self.scenario_options.show_error(
                 "The TRECH engine is unavailable, so custom scenario options cannot be inspected."
@@ -927,7 +947,11 @@ class StudioWindow(QMainWindow):
                     if value.split("=", 1)[0] in allowed:
                         args.extend((flag, value))
                 if args:
-                    inspection = inspect_scenario(self._engine, path, args)
+                    inspection, self.dropped_overrides = inspect_keeping_valid_overrides(
+                        self._engine, path, args, pinned=pinned, inspect=inspect_scenario)
+                    for dropped in self.dropped_overrides:
+                        self.console.log_stderr(f"option {dropped.id} = {dropped.value} {dropped.reason} after the "
+                                                f"change; reset to its default")
         except (OSError, RuntimeError, ValueError) as exc:
             if self.chemistry.run_button.isEnabled():
                 self.chemistry.status.setText(f"TRECH rejected the draft: {exc}")

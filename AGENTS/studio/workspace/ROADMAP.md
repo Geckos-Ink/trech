@@ -21,7 +21,6 @@ dated record below, and queue its residuals in the same change.
 - **P2** · R6 · Detected-domains view, by current scenario: show each routed `ctx.evolve`/`ctx.react` call's rival sets (members, elements covered/uncovered/overlapping, measured vs default domain) and its unnamed groups (id, path, size) over time, link a group's path to the model browser, and colour the viewport's elements by group id. Needs the engine to record routing summaries in run outputs ([inference queue](../../engine/inference/ROADMAP.md#priority-queue)). ([detail](#model-browser-2026-11-18))
 - **P3** · R6 · Model browser residual: open a file in Studio's own editor rather than the system default. ([detail](#model-browser-formats-and-actions-2026-12-02))
 - **P2** · R6 · Models dock: per-candidate search report (the model browser shows `trech arch` searches since 2026-12-02). ([detail](#models-dock-2026-11-10))
-- **P2** · R6 · Spectra: re-inspect target choices after **Use trained run** (two-run leaderboard comparison landed 2026-12-04). ([detail](#spectrum-prediction-extension-2026-11-07))
 - **P3** · R6 · Code editor ignored-key residuals: the line is matched by key name, so a key built at run time (computed name, spread, `Object.assign`) is listed without a line, and two equally near same-named keys under one parent take the first; an engine-reported source position would make it exact. ([detail](#ignored-config-keys-in-the-code-editor-2026-12-02))
 - **P3** · R4 · Measured VRAM (GPU pass timestamps landed 2026-11-30); out-of-core playback frames for runs below the 64 MB streaming threshold and for probability/trajectory playbacks (streamed fluid and material frames landed 2026-11-30), background prefetch of the next frames, and worker-thread surface extraction; convergence control beyond the event-deposit precision target (other tallies and model-error targets, which need engine error estimates for them). ([detail](#adaptive-precision-and-resources))
 - **gated** · R6 · Native screenshots of the Models and Spectra docks (media gates). ([detail](#models-dock-2026-11-10))
@@ -352,8 +351,15 @@ dated record below, and queue its residuals in the same change.
   RMSE columns, worst group, per-group tooltip) from the emitted `split_noise` block; values are
   parsed, never recomputed, molecular rows show "—", and a malformed group row rejects the
   report (2026-11-09). The two-run comparison landed 2026-12-04 (below).
-- [ ] Re-inspect target choices automatically after **Use trained run** when the new dataset
-  changes molecule/element lists.
+- [x] Re-inspect target choices after **Use trained run** (2026-12-04). The button no longer
+  reopens an already open scenario (which reset every option). It sets `data_dir`, re-inspects,
+  and drops only the carried-over selections the new dataset rejects, through the generic
+  `inspect_keeping_valid_overrides` (any scenario whose choices or ranges depend on another
+  option benefits). The status says which selection was reset and to what. Before, a dataset
+  without the selected molecule made inspection fail with "override must be one of the declared
+  choices". Tests: real-engine `test_window_spectra_mode_declares_runs_and_loads_engine_output`
+  (benzene removed, He kept, naphthalene default), unit test
+  `test_reinspection_drops_only_the_overrides_the_new_declarations_reject`.
 - [x] Compare two runs' leaderboards side by side (2026-12-04): **Compare with run…** on the
   Architectures tab, `spectra.compare_leaderboards` (pairs by task and architecture; per-task
   ranks; "better"/"worse" only beyond the larger CV std, else "within CV noise"; one-sided rows

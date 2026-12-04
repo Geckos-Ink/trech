@@ -184,6 +184,14 @@ Read the root principles and the parent handbook first; then open only the subca
 Store budget (2026-12-04): `index.json` may carry `budget`; `ModelStore.applyBudget()` prunes with
 it and `trech-ml search` calls it after registering (unless `--no-budget`). Per checkpoint the
 index also keeps `used_by_runs[]` (≤ 20, newest last) since 2026-12-03.
+Engine usage journal (2026-12-04): after each successful run `src/core/ModelUsage.cpp`
+(called from `GeantRunner`) appends a `trech_model_usage_v1` line to `<store>/usage.jsonl` of
+every store holding a loaded model (parent `index.json` walk, plus `TRECH_MODEL_STORE`;
+`TRECH_MODEL_USAGE=0` turns it off). `ModelStore.mutate` claims the journal by rename, folds it
+(nonce keys in `touched_runs`, `engine_runs[]` for matching), and deletes it after the index is
+written. `touchRun` passes `engineMatch {run (realpath), config_hash, provenance_bytes}` so a
+Studio touch of a journalled run is not counted twice. CLI `trech-ml usage`; `list` folds first.
+Studio's `ModelsPanel.ingest_engine_usage` runs on every registry refresh when lines are pending.
 
 Contract: [`docs/inference/ml_models.md`](../../../docs/inference/ml_models.md). `js/trech_ml.js` is host-neutral
 (QuickJS + Node). It provides `defineModel`/`defineSearch` validation, `structure_id` (FNV-1a-64

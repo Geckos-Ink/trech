@@ -20,7 +20,7 @@ dated record below, and queue its residuals in the same change.
 - **P2** · R2 · Register other loader formats in the trech-ml store (logistic stratifier, optics ridge, operator manifests). ([detail](#js-model-definitions-and-checkpoint-store-2026-11-10))
 - **P2** · R3 · Migrate scenarios that hand-write `models[]` paths onto definitions + `modelEntry` with committed fallbacks. ([detail](#js-model-definitions-and-checkpoint-store-2026-11-10))
 - **P2** · R3 · Next set-network users: efflux/foam parcel operators, an MPNN where neighbour-of-neighbour structure matters, a conservative set operator through `ctx.interact`. ([detail](#js-model-definitions-and-checkpoint-store-2026-11-10))
-- **P2** · R2 · Engine-side checkpoint usage recording (outside Studio); the automatic age/size budget after searches landed 2026-12-04. ([detail](#js-model-definitions-and-checkpoint-store-2026-11-10))
+- **P3** · R2 · Usage of committed checkpoint copies outside any store is journalled only when `TRECH_MODEL_STORE` is set; `train`/`register` do not apply the standing budget. ([detail](#js-model-definitions-and-checkpoint-store-2026-11-10))
 - **P2** · R2 · Particle-observer coverage holes and physical uncertainty calibration. (owned by the [engine/inference queue](../../engine/inference/ROADMAP.md#priority-queue))
 - **P2** · R2 · Make the synthetic hierarchy demo beat its additive baseline before trusting the trainer on Geant4 data: more systems, minibatching, block-level capacity/latent sweeps, and a structure search over levels. Today the system level loses 0.09 R² to adding up its own block predictions. ([detail](#recursive-group-hierarchies-2026-11-17))
 - **P2** · R2 · Hierarchy tooling parity with single models: TorchScript twins per level, `trech-ml` store registration and a JS `defineModel` hierarchy family, validator gates for chained-holdout reproduction and capacity coverage, and integrate the particle-hierarchy replay recipe into the recheck registry. ([detail](#recursive-group-hierarchies-2026-11-17))
@@ -106,8 +106,18 @@ dated record below, and queue its residuals in the same change.
     slots, and an MPNN where neighbour-of-neighbour structure matters (the glass teacher is
     pairwise-additive, so DeepSets suffices there). A conservative set operator (antisymmetric
     per-pair messages through `ctx.interact`) would remove the net-heat error.
-- [ ] Engine-side usage recording (runs outside Studio need `trech-ml touch --run`); an
-  optional age/size budget enforced automatically after searches.
+- [x] Engine-side usage recording (2026-12-04). After each successful run the engine appends a
+  `trech_model_usage_v1` line to `<store>/usage.jsonl` for every store holding a loaded model
+  (found by walking up to a registry `index.json`, or `TRECH_MODEL_STORE`); every store write
+  folds it in once per nonce, and `touch --run` recognises a journalled run (directory, config
+  hash, provenance size) instead of counting it twice. Checks: CTest `trech_model_usage` (store
+  discovery, the line, opt-out, unloaded/failed/outside-store runs), the Node journal test
+  (duplicates, malformed lines, crash leftovers, CLI `usage`/`list`), Studio
+  `test_checkpoint_management_through_the_cli`, and a real `spectrum_prediction` run: journalled,
+  then `touch --run` reported "already recorded by the engine", and a `TRECH_MODEL_USAGE=0` run
+  was counted by `touch` instead. The automatic budget after searches landed the same day.
+  Residual: committed copies need `TRECH_MODEL_STORE`; `train`/`register` do not apply the
+  budget.
 - [ ] Migrate scenarios that hand-write `models[]` paths onto definitions + `modelEntry` with
   committed fallbacks, so retraining a stage is a definition edit rather than a path edit.
 

@@ -279,3 +279,38 @@ def test_async_js_engine_probe_reports_without_blocking(tmp_path):
     seen.clear()
     probe.start(failing)
     assert "no JavaScript engine report" in _wait_for(probe, seen)[0].error
+
+
+def test_reinspection_drops_only_the_overrides_the_new_declarations_reject():
+    from trech_studio.engine.parameters import inspect_keeping_valid_overrides, rejected_override
+
+    message = "TRECH error: RangeError: TRECH_VALUE 'molecule' override must be one of the declared choices\n    at x"
+    assert rejected_override(message) == ("molecule", "must be one of the declared choices")
+    assert rejected_override("TRECH error: data_dir does not hold a dataset") is None
+    calls = []
+
+    def fake_inspect(engine, experiment, args):
+        calls.append(list(args))
+        for name, reason in (("molecule", "must be one of the declared choices"), ("count", "is below min")):
+            if any(a.startswith(name + "=") for a in args):
+                raise RuntimeError(f"TRECH error: RangeError: TRECH_VALUE '{name}' override {reason}")
+        return "inspection"
+
+    args = ["--param", 'data_dir="/new"', "--param", 'molecule="benzene"', "--param", "count=-1",
+            "--param", 'element="He"']
+    result, dropped = inspect_keeping_valid_overrides(None, Path("s.js"), args, pinned=("data_dir",), inspect=fake_inspect)
+    assert result == "inspection"
+    assert [(d.id, d.value, d.reason) for d in dropped] == [
+        ("molecule", '"benzene"', "must be one of the declared choices"), ("count", "-1", "is below min")]
+    assert calls[-1] == ["--param", 'data_dir="/new"', "--param", 'element="He"'], "valid overrides are kept"
+    assert args[3] == 'molecule="benzene"', "the caller's list is not modified"
+
+    def rejects_pinned(engine, experiment, args):
+        raise RuntimeError("TRECH_VALUE 'data_dir' override must be a string")
+
+    try:
+        inspect_keeping_valid_overrides(None, Path("s.js"), ['--param', 'data_dir=1'], pinned=("data_dir",), inspect=rejects_pinned)
+    except RuntimeError as error:
+        assert "data_dir" in str(error)
+    else:
+        raise AssertionError("a rejected pinned option must raise")

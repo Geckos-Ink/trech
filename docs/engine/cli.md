@@ -38,6 +38,12 @@ report's Lean identity and says whether the report matches the laws this binary 
 `TRECH_FORMAL_AUDIT` does the same when the flag is not given. The run never starts Lean, and
 the option changes no result and no config hash.
 
+After a successful run that loaded a checkpoint from a `trech-ml` model store, the engine appends
+one line to that store's usage journal (`<store>/usage.jsonl`), so the store counts the run as a
+use. It finds the store from the model file's location, or from `TRECH_MODEL_STORE`. Set
+`TRECH_MODEL_USAGE=0` to turn this off. The journal is outside the run's output directory and
+changes no result ([model usage](../inference/ml_models.md)).
+
 `--js-engine quickjs|v8` picks the JavaScript engine for every command (`run`, `inspect`, `lab`).
 Without it, the `TRECH_JS_ENGINE` environment variable decides, then the build default (QuickJS).
 V8 is available only in a binary built with `-DTRECH_ENABLE_V8=ON`; asking for it elsewhere fails

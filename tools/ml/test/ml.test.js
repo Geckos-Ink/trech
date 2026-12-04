@@ -328,6 +328,58 @@ test('usage comes from run provenance hashes and is counted once per run', () =>
   eq(runs.slice(-2), ['r20', 'r21']);
 });
 
+test('the engine usage journal counts runs outside Studio once, and a later touch --run matches it', () => {
+  const ml = library();
+  const dir = tmp();
+  const now = clock();
+  const store = new ModelStore(path.join(dir, 'store'), { now });
+  const def = ml.defineModel(Object.assign({}, BASE, { structure: { family: 'linear' } }));
+  const rec = store.register({ definition: def, files: [{ format: 'generic_surrogate', source: modelFile(dir, 'a.json', { plan: [[2, 1, 'none']] }) }] });
+  const run = path.join(dir, 'run');
+  const provenance = write(run, 'trech_provenance.jsonl', JSON.stringify({ phase: 'run_end', config_hash: 'abc', model_artifacts: { models: [
+    { name: 'demo', loaded: true, sha256: rec.files[0].sha256 }] } }) + '\n');
+  // What src/core/ModelUsage.cpp appends after the run (canonical run directory).
+  const line = (nonce, extra = {}) => JSON.stringify(Object.assign({ schema: 'trech_model_usage_v1', run: fs.realpathSync(run), config_hash: 'abc',
+    provenance_bytes: fs.statSync(provenance).size, at: '2026-01-02T03:04:05.000Z', nonce,
+    models: [{ name: 'demo', sha256: rec.files[0].sha256, path: 'x.json' }] }, extra)) + '\n';
+  fs.appendFileSync(path.join(store.dir, 'usage.jsonl'), line('n1') + 'not json\n' + line('n1'));
+  assert.equal(store.pendingUsage(), 3);
+  const stats = store.ingestUsage();
+  eq({ runs: stats.runs, already: stats.already_recorded, malformed: stats.malformed, touched: stats.touched },
+    { runs: 1, already: 1, malformed: 1, touched: ['demo@v1'] });
+  assert.equal(store.pendingUsage(), 0, 'the journal is removed once folded in');
+  let c = store.read().models.demo.checkpoints[0];
+  assert.equal(c.use_count, 1);
+  assert.equal(c.last_used_at, '2026-01-02T03:04:05.000Z');
+  eq(c.used_by_runs.map((r) => r.run), [fs.realpathSync(run)]);
+  // Studio's touch --run after the same run: recorded by the engine, not counted again.
+  const again = store.touchRun(run);
+  eq({ already: again.already_recorded, by: again.recorded_by }, { already: true, by: 'engine' });
+  assert.equal(store.touchRun(run).already_recorded, true);
+  assert.equal(store.read().models.demo.checkpoints[0].use_count, 1);
+  // A claimed file left by a crashed writer is picked up by the next write; its nonce is new.
+  fs.writeFileSync(path.join(store.dir, 'usage.jsonl.ingest-1-dead'), line('n2'));
+  store.touch({ ids: [] });
+  c = store.read().models.demo.checkpoints[0];
+  assert.equal(c.use_count, 2);
+  assert.ok(!fs.readdirSync(store.dir).some((n) => n.startsWith('usage.jsonl')), 'no journal file is left behind');
+  // A run with the journal off (no engine line) is still counted by touch --run.
+  fs.appendFileSync(provenance, JSON.stringify({ phase: 'run_end', config_hash: 'abc', model_artifacts: { models: [
+    { name: 'demo', loaded: true, sha256: rec.files[0].sha256 }] } }) + '\n');
+  eq(store.touchRun(run).touched, ['demo@v1']);
+  assert.equal(store.read().models.demo.checkpoints[0].use_count, 3);
+  // The CLI folds the journal on `usage` and before `list`.
+  fs.appendFileSync(path.join(store.dir, 'usage.jsonl'), line('n3'));
+  const out = spawnSync(process.execPath, [CLI, 'usage', '--store', store.dir, '--json'], { encoding: 'utf8' });
+  assert.equal(out.status, 0, out.stderr);
+  assert.equal(JSON.parse(out.stdout).runs, 1);
+  fs.appendFileSync(path.join(store.dir, 'usage.jsonl'), line('n4'));
+  const listed = spawnSync(process.execPath, [CLI, 'list', '--store', store.dir, '--json'], { encoding: 'utf8' });
+  assert.equal(JSON.parse(listed.stdout).models[0].use_count, 5);
+  const idle = spawnSync(process.execPath, [CLI, 'usage', '--store', store.dir], { encoding: 'utf8' });
+  assert.match(idle.stdout, /nothing pending/);
+});
+
 test('prune keeps pinned, active and newest versions and frees least-recently-used space', () => {
   const ml = library();
   const dir = tmp();

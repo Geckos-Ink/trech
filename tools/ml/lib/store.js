@@ -66,7 +66,7 @@ class ModelStore {
   }
 
   empty() {
-    return { schema: SCHEMA, updated_at: null, models: {}, searches: [], touched_runs: [] };
+    return { schema: SCHEMA, updated_at: null, models: {}, searches: [], touched_runs: [], engine_runs: [] };
   }
 
   read() {
@@ -75,7 +75,83 @@ class ModelStore {
     if (index.schema !== SCHEMA) throw new StoreError('schema', this.indexPath + ' is not a ' + SCHEMA + ' index');
     index.searches = index.searches || [];
     index.touched_runs = index.touched_runs || [];
+    index.engine_runs = index.engine_runs || [];
     return index;
+  }
+
+  // ---- engine usage journal -------------------------------------------------------------------
+  //
+  // The engine appends one `trech_model_usage_v1` line to <store>/usage.jsonl after every run
+  // that loaded a checkpoint from this store (src/core/ModelUsage.cpp), without taking the lock.
+  // A writer claims the journal by renaming it (appends that race the rename land in the renamed
+  // file), folds it into the index, and deletes it only after the index is written. A claimed
+  // file left by a crash is picked up again; each line's nonce keeps it from counting twice.
+
+  _claimJournal() {
+    const files = [];
+    const journal = path.join(this.dir, 'usage.jsonl');
+    if (fs.existsSync(this.dir)) {
+      for (const name of fs.readdirSync(this.dir).sort()) {
+        if (name.startsWith('usage.jsonl.ingest-')) files.push(path.join(this.dir, name));
+      }
+    }
+    if (fs.existsSync(journal)) {
+      const claimed = journal + '.ingest-' + process.pid + '-' + crypto.randomBytes(4).toString('hex');
+      try { fs.renameSync(journal, claimed); files.push(claimed); } catch (_) { /* another writer took it */ }
+    }
+    const entries = [];
+    let malformed = 0;
+    for (const file of files) {
+      for (const line of fs.readFileSync(file, 'utf8').split('\n')) {
+        if (!line.trim()) continue;
+        let entry;
+        try { entry = JSON.parse(line); } catch (_) { malformed += 1; continue; }
+        if (!entry || entry.schema !== 'trech_model_usage_v1' || typeof entry.nonce !== 'string' ||
+            !Array.isArray(entry.models)) { malformed += 1; continue; }
+        entries.push(entry);
+      }
+    }
+    return { files, entries, malformed };
+  }
+
+  _ingestJournal(index, journal) {
+    const stats = { lines: journal.entries.length, runs: 0, already_recorded: 0, malformed: journal.malformed, touched: [] };
+    for (const entry of journal.entries) {
+      const runKey = 'engine:' + entry.nonce;
+      if (index.touched_runs.includes(runKey)) { stats.already_recorded += 1; continue; }
+      const at = new Date(entry.at);
+      const artifacts = entry.models.filter((m) => m && typeof m.sha256 === 'string');
+      const touched = this._applyTouch(index, { artifacts }, { at: isNaN(at) ? this.now().toISOString() : at.toISOString(), run: entry.run || null });
+      this._rememberRun(index, runKey);
+      index.engine_runs.push({ key: runKey, run: entry.run || null, config_hash: entry.config_hash || '',
+        provenance_bytes: Number.isFinite(entry.provenance_bytes) ? entry.provenance_bytes : null, claimed: false });
+      if (index.engine_runs.length > MAX_TOUCHED_RUNS) index.engine_runs.splice(0, index.engine_runs.length - MAX_TOUCHED_RUNS);
+      stats.runs += 1;
+      for (const id of touched) if (!stats.touched.includes(id)) stats.touched.push(id);
+    }
+    return stats;
+  }
+
+  _rememberRun(index, runKey) {
+    index.touched_runs.push(runKey);
+    if (index.touched_runs.length > MAX_TOUCHED_RUNS) index.touched_runs.splice(0, index.touched_runs.length - MAX_TOUCHED_RUNS);
+  }
+
+  // Engine lines waiting in the journal (not yet folded into the index).
+  pendingUsage() {
+    let lines = 0;
+    if (!fs.existsSync(this.dir)) return 0;
+    for (const name of fs.readdirSync(this.dir)) {
+      if (name !== 'usage.jsonl' && !name.startsWith('usage.jsonl.ingest-')) continue;
+      lines += fs.readFileSync(path.join(this.dir, name), 'utf8').split('\n').filter((l) => l.trim()).length;
+    }
+    return lines;
+  }
+
+  // Fold the engine's journal into the index now (every other write does it too).
+  ingestUsage() {
+    this.mutate(() => null);
+    return this.lastIngest;
   }
 
   _lock() {
@@ -104,11 +180,14 @@ class ModelStore {
     this._lock();
     try {
       const index = this.read();
+      const journal = this._claimJournal();
+      this.lastIngest = this._ingestJournal(index, journal);
       const result = fn(index);
       index.updated_at = this.now().toISOString();
       const tmp = this.indexPath + '.tmp-' + process.pid;
       fs.writeFileSync(tmp, JSON.stringify(index, null, 2) + '\n');
       fs.renameSync(tmp, this.indexPath);
+      for (const file of journal.files) { try { fs.unlinkSync(file); } catch (_) { /* already gone */ } }
       return result;
     } finally {
       try { fs.unlinkSync(this.lockPath); } catch (_) { /* already gone */ }
@@ -283,38 +362,51 @@ class ModelStore {
 
   // ---- usage ----------------------------------------------------------------------------------
 
-  touch(refs, { when = null, runKey = null, run = null } = {}) {
+  // Count one use of every checkpoint the refs match; returns the matched ids.
+  _applyTouch(index, refs, { at, run = null }) {
+    const touched = [];
+    for (const entry of Object.values(index.models)) {
+      for (const c of entry.checkpoints) {
+        const hit = refs.ids && refs.ids.includes(c.id) ||
+          refs.sha256 && c.files.some((f) => refs.sha256.includes(f.sha256)) ||
+          refs.artifacts && refs.artifacts.some((model) => {
+            const module = c.files.find((f) => f.format !== 'torchscript_io' && f.sha256 === model.sha256);
+            if (!module) return false;
+            if (module.format !== 'torchscript') return true;
+            const io = c.files.find((f) => f.format === 'torchscript_io');
+            return (io && io.sha256 || null) === (model.io_sidecar_sha256 || null);
+          });
+        if (!hit) continue;
+        c.use_count = (c.use_count || 0) + 1;
+        if (!c.last_used_at || c.last_used_at < at) c.last_used_at = at;
+        if (run) {
+          // Which runs used it: the run directory and when, bounded; older entries drop first.
+          c.used_by_runs = (c.used_by_runs || []).filter((r) => r.run !== run);
+          c.used_by_runs.push({ run, at });
+          if (c.used_by_runs.length > MAX_CHECKPOINT_RUNS) c.used_by_runs.splice(0, c.used_by_runs.length - MAX_CHECKPOINT_RUNS);
+        }
+        touched.push(c.id);
+      }
+    }
+    return touched;
+  }
+
+  // `engineMatch {run, config_hash, provenance_bytes}`: a run the engine journal already counted
+  // (same directory, config and provenance size, not yet matched) is recorded, not counted again.
+  touch(refs, { when = null, runKey = null, run = null, engineMatch = null } = {}) {
     return this.mutate((index) => {
       if (runKey && index.touched_runs.includes(runKey)) return { touched: [], already_recorded: true };
-      const at = (when || this.now()).toISOString();
-      const touched = [];
-      for (const entry of Object.values(index.models)) {
-        for (const c of entry.checkpoints) {
-          const hit = refs.ids && refs.ids.includes(c.id) ||
-            refs.sha256 && c.files.some((f) => refs.sha256.includes(f.sha256)) ||
-            refs.artifacts && refs.artifacts.some((model) => {
-              const module = c.files.find((f) => f.format !== 'torchscript_io' && f.sha256 === model.sha256);
-              if (!module) return false;
-              if (module.format !== 'torchscript') return true;
-              const io = c.files.find((f) => f.format === 'torchscript_io');
-              return (io && io.sha256 || null) === (model.io_sidecar_sha256 || null);
-            });
-          if (!hit) continue;
-          c.use_count = (c.use_count || 0) + 1;
-          if (!c.last_used_at || c.last_used_at < at) c.last_used_at = at;
-          if (run) {
-            // Which runs used it: the run directory and when, bounded; older entries drop first.
-            c.used_by_runs = (c.used_by_runs || []).filter((r) => r.run !== run);
-            c.used_by_runs.push({ run, at });
-            if (c.used_by_runs.length > MAX_CHECKPOINT_RUNS) c.used_by_runs.splice(0, c.used_by_runs.length - MAX_CHECKPOINT_RUNS);
-          }
-          touched.push(c.id);
+      if (engineMatch) {
+        const counted = index.engine_runs.slice().reverse().find((e) => !e.claimed && e.run === engineMatch.run &&
+          e.config_hash === engineMatch.config_hash && e.provenance_bytes === engineMatch.provenance_bytes);
+        if (counted) {
+          counted.claimed = true;
+          if (runKey) this._rememberRun(index, runKey);
+          return { touched: [], already_recorded: true, recorded_by: 'engine' };
         }
       }
-      if (runKey && touched.length) {
-        index.touched_runs.push(runKey);
-        if (index.touched_runs.length > MAX_TOUCHED_RUNS) index.touched_runs.splice(0, index.touched_runs.length - MAX_TOUCHED_RUNS);
-      }
+      const touched = this._applyTouch(index, refs, { at: (when || this.now()).toISOString(), run });
+      if (runKey && touched.length) this._rememberRun(index, runKey);
       return { touched, already_recorded: false };
     });
   }
@@ -324,10 +416,11 @@ class ModelStore {
     const file = path.join(runDir, 'trech_provenance.jsonl');
     if (!fs.existsSync(file)) throw new StoreError('missing', 'no trech_provenance.jsonl in ' + runDir);
     const lines = fs.readFileSync(file, 'utf8').split('\n').filter((l) => l.trim());
-    let artifacts = null, runStart = null;
+    let artifacts = null, runStart = null, last = null;
     for (const line of lines) {
       let record;
       try { record = JSON.parse(line); } catch (_) { continue; }
+      last = record;
       if (record.model_artifacts) artifacts = record.model_artifacts;
       if (record.phase === 'run_start' && !runStart) runStart = record;
     }
@@ -336,7 +429,11 @@ class ModelStore {
     const stat = fs.statSync(file);
     const runKey = path.resolve(runDir) + '#' + (runStart && runStart.config_hash || '') + '#' + stat.mtimeMs;
     if (!loaded.length) return { touched: [], loaded_models: 0, run: runDir };
-    return Object.assign(this.touch({ artifacts: loaded }, { when: stat.mtime, runKey, run: path.resolve(runDir) }),
+    let real = path.resolve(runDir);
+    try { real = fs.realpathSync(runDir); } catch (_) { /* keep the resolved path */ }
+    // The engine journals the canonical directory (symlinks resolved, e.g. /tmp -> /private/tmp).
+    const engineMatch = { run: real, config_hash: last && last.config_hash || '', provenance_bytes: stat.size };
+    return Object.assign(this.touch({ artifacts: loaded }, { when: stat.mtime, runKey, run: path.resolve(runDir), engineMatch }),
       { loaded_models: loaded.length, run: runDir });
   }
 

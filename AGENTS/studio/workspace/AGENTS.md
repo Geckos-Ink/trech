@@ -124,8 +124,14 @@ per-output error; `stage_summaries` is the flat form tests assert on),
   run carries spectrum emits. `ScenarioOptions.set_value` flips `studio_mode` / `data_dir`.
   Since 2026-12-04 `spectra.compare_leaderboards(base, other)` pairs two runs' rows by (task,
   architecture) and `SpectraPanel.compare_with(result)` (the **Compare with run…** button) shows
-  ranks, CV RMSEs, delta and a verdict ("within CV noise" when |Δ| ≤ the larger CV std). Tests:
-  `studio/tests/test_spectra.py`. Contract: [spectrum branch](../../scenarios/spectra/AGENTS.md).
+  ranks, CV RMSEs, delta and a verdict ("within CV noise" when |Δ| ≤ the larger CV std).
+  **Use trained run** (2026-12-04) no longer reopens an already open spectrum scenario (that
+  reset every option); it sets `data_dir` and re-inspects with `pinned=("data_dir",)`.
+  `_refresh_scenario_parameters` goes through `engine.parameters.inspect_keeping_valid_overrides`,
+  which drops each carried-over `--param` the engine rejects (`TRECH_VALUE '<id>' override …`)
+  and retries; `StudioWindow.dropped_overrides` lists them for the status line and console.
+  Tests: `studio/tests/test_spectra.py`,
+  `test_reinspection_drops_only_the_overrides_the_new_declarations_reject`. Contract: [spectrum branch](../../scenarios/spectra/AGENTS.md).
 - **Model browser — Experimental (2026-11-18).** Models → *Browse all models (architectures
   and contexts)…* opens the non-modal `ui/model_browser.py` dialog. `engine/model_catalog.py`
   scans `data/`, `examples/`, `projects/`, `ml/`, the store, `build/arch` and added folders

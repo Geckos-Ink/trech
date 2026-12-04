@@ -13,6 +13,7 @@
 //   trech-ml validate <id|name> [--definition file.js [--model n]] [--test-run dir]... [--min-r2 R]
 //   trech-ml register <model.json> [--name n | --definition file.js --model n] [--pt model.pt] [--role r]
 //   trech-ml touch --run <dir>... | touch <id>...  record usage (from run provenance SHA-256)
+//   trech-ml usage                       fold the engine's usage journal (usage.jsonl) into the index
 //   trech-ml pin|unpin|activate <id> ; deactivate <name>
 //   trech-ml delete <id> | delete <name> --all [--force] [--yes]
 //   trech-ml prune [--name n] [--keep-last 3] [--unused-days D] [--roles candidate,...] [--max-bytes 2G] [--yes]
@@ -128,6 +129,7 @@ async function main(argv) {
 
   switch (command) {
     case 'list': {
+      if (store.pendingUsage()) store.ingestUsage();
       const summary = store.summary();
       summary.models = sortModels(summary.models, flags.sort);
       if (json) { print(summary); return 0; }
@@ -228,12 +230,20 @@ async function main(argv) {
       print(record, (r) => (r.duplicate ? 'unchanged (identical bytes) ' : 'registered ') + r.id + '  ' + r.structure_label + '  ' + r.structure_id);
       return 0;
     }
+    case 'usage': {
+      const pending = store.pendingUsage();
+      const stats = pending ? store.ingestUsage() : { lines: 0, runs: 0, already_recorded: 0, malformed: 0, touched: [] };
+      print(stats, (r) => r.lines ? 'engine journal: ' + r.runs + ' run(s) recorded' + (r.already_recorded ? ', ' + r.already_recorded + ' already recorded' : '') +
+        (r.malformed ? ', ' + r.malformed + ' malformed line(s) skipped' : '') + (r.touched.length ? '; used ' + r.touched.join(', ') : '; no registered checkpoint matched')
+        : 'engine journal: nothing pending');
+      return 0;
+    }
     case 'touch': {
       const results = [];
       for (const run of flags.run || []) results.push(store.touchRun(path.resolve(run)));
       if (args.length) results.push(store.touch({ ids: args }));
       if (!results.length) throw new StoreError('usage', 'touch needs --run <dir> or checkpoint ids');
-      print(results, (v) => v.map((r) => (r.run ? r.run + ': ' : '') + (r.already_recorded ? 'already recorded' : r.touched.length ? 'used ' + r.touched.join(', ') : 'no registered checkpoint was loaded')).join('\n'));
+      print(results, (v) => v.map((r) => (r.run ? r.run + ': ' : '') + (r.already_recorded ? (r.recorded_by === 'engine' ? 'already recorded by the engine' : 'already recorded') : r.touched.length ? 'used ' + r.touched.join(', ') : 'no registered checkpoint was loaded')).join('\n'));
       return 0;
     }
     case 'pin': case 'unpin': {

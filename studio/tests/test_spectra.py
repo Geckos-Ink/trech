@@ -246,6 +246,23 @@ def test_window_spectra_mode_declares_runs_and_loads_engine_output(tmp_path):
         window._use_spectrum_run(str(tmp_path / "alt"))
         assert window.scenario_options.values()["data_dir"] == str(tmp_path / "alt")
         assert window.scenario_options.values()["studio_mode"] is True
+        # A trained run whose dataset no longer has the selected molecule: the choices are
+        # re-inspected from the new dataset and only the stale selection is reset.
+        assert window.scenario_options.set_value("molecule", "benzene")
+        assert window.scenario_options.set_value("element", "He")
+        assert window.scenario_options.values()["element"] == "He", window.scenario_options.values()
+        shutil.copytree(root / "data/spectrum_prediction", tmp_path / "fewer")
+        dataset = json.loads((tmp_path / "fewer" / "dataset.json").read_text())
+        dataset["molecules"] = [m for m in dataset["molecules"] if m["name"] != "benzene"]
+        (tmp_path / "fewer" / "dataset.json").write_text(json.dumps(dataset))
+        window._use_spectrum_run(str(tmp_path / "fewer"))
+        values = window.scenario_options.values()
+        assert values["data_dir"] == str(tmp_path / "fewer") and values["molecule"] == "naphthalene"
+        assert values["element"] == "He" and values["studio_mode"] is True, "valid selections are kept"
+        assert [d.id for d in window.dropped_overrides] == ["molecule"]
+        assert 'molecule "benzene" is not in the new dataset; reset to "naphthalene"' in window.spectra.status.text()
+        molecule_box = window.scenario_options._widgets["molecule"]
+        assert "benzene" not in [molecule_box.itemData(i) for i in range(molecule_box.count())]
     finally:
         if window:
             window.close()

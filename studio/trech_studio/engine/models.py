@@ -46,6 +46,22 @@ def read_registry(store: Path) -> Registry:
         return Registry(store=Path(store), error=f"cannot read {index}: {error}")
 
 
+def pending_usage(store: Path) -> int:
+    """Lines the engine appended to the store's usage journal (``usage.jsonl``, plus any file a
+    crashed writer left claimed) that ``trech-ml usage`` has not folded into the index yet."""
+    store = Path(store)
+    if not store.is_dir():
+        return 0
+    lines = 0
+    for path in store.iterdir():
+        if path.name == "usage.jsonl" or path.name.startswith("usage.jsonl.ingest-"):
+            try:
+                lines += sum(1 for line in path.read_text(encoding="utf-8").splitlines() if line.strip())
+            except OSError:
+                continue
+    return lines
+
+
 class CliError(RuntimeError):
     pass
 

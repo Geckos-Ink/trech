@@ -1,5 +1,6 @@
 #include "trech/sim/GeantRunner.hpp"
 #include "trech/core/HookFailure.hpp"
+#include "trech/core/ModelUsage.hpp"
 #include "trech/sim/Geant4Trace.hpp"
 #include "trech/core/LabSession.hpp"
 #include "trech/core/SimulationBudget.hpp"
@@ -267,6 +268,7 @@ int runGeant4Impl(const TrechConfig& cfg, RunOptions options, int argc, char** a
     if (trech::hookfailure::failed()) {
       throw std::runtime_error(trech::hookfailure::describe());
     }
+    trech::recordModelUsageFromEnvironment(options.outputDir, options.experimentPath);
     return 0;
   }
 
@@ -678,6 +680,8 @@ int runGeant4Impl(const TrechConfig& cfg, RunOptions options, int argc, char** a
   if (trech::hookfailure::failed()) {
     throw std::runtime_error(trech::hookfailure::describe());
   }
+  // Best effort, outside the output directory: count the loaded store checkpoints as used.
+  trech::recordModelUsageFromEnvironment(options.outputDir, options.experimentPath);
   return 0;
 }
 

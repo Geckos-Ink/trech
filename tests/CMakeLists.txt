@@ -5,6 +5,10 @@ target_link_libraries(test_config_roundtrip PRIVATE trech_core)
 
 add_test(NAME trech_config_roundtrip COMMAND test_config_roundtrip)
 
+add_executable(test_model_usage test_model_usage.cpp)
+target_link_libraries(test_model_usage PRIVATE trech_core)
+add_test(NAME trech_model_usage COMMAND test_model_usage)
+
 add_executable(test_cli_parse
   test_cli_parse.cpp
 )

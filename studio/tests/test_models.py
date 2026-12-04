@@ -177,6 +177,17 @@ def test_checkpoint_management_through_the_cli(workspace, tmp_path):
     assert first["id"] in panel.record_run_usage(run)
     assert panel.record_run_usage(run) is None
     assert panel.registry.checkpoint(first["id"]).use_count == 1
+    # A run outside Studio: the engine journals it in the store, and the dock counts it on refresh.
+    outside = (tmp_path / "outside").resolve()
+    line = {"schema": "trech_model_usage_v1", "run": str(outside), "config_hash": "c", "provenance_bytes": 1,
+            "at": "2026-12-01T00:00:00.000Z", "nonce": "e" * 32, "models": [{"name": "demo", "sha256": sha}]}
+    (store / "usage.jsonl").write_text(json.dumps(line) + "\n")
+    assert bridge.pending_usage(store) == 1
+    panel.refresh_registry()
+    assert bridge.pending_usage(store) == 0 and not (store / "usage.jsonl").exists()
+    counted = panel.registry.checkpoint(first["id"])
+    assert counted.use_count == 2 and str(outside) in counted.runs_summary()
+    assert panel.ingest_engine_usage() is None, "nothing pending, no CLI call"
     # Delete asks about the protected (pinned + active) checkpoint, then for final confirmation.
     panel.select("demo")
     assert panel.delete_selected()

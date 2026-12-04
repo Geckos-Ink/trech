@@ -22,6 +22,7 @@ add_library(trech_core
   src/core/Provenance.cpp
   src/core/Sha256.cpp
   src/core/RunOptions.cpp
+  src/core/ModelUsage.cpp
   src/core/Trace.cpp
   src/core/HookFailure.cpp
   src/js/PowOperatorScan.cpp
