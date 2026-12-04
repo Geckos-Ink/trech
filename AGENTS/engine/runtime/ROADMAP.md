@@ -19,7 +19,7 @@ dated record below, and queue its residuals in the same change.
 - **P2** · R1 · Strict MT output: bound pending event-record memory when an early event delays contiguous output, and extend replay validation across geometries, physics, sources and platforms. ([detail](#runtime-cleanup-and-repeated-inference-work-2026-10-30))
 - **P2** · R1 · Deterministic host math residuals: run the `trech_deterministic_math` goldens on Linux/glibc (GCC) and Windows/MSVC, and record a strict hook run replayed byte for byte across two hosts. ([detail](#deterministic-host-math-2026-11-16))
 - **P2** · R7 · V8 backend residuals: validated only with Homebrew V8 15.9.128.11 on macOS arm64; build the pinned submodule with `scripts/build_v8.sh` (written, never run) and validate the monolith path, Linux/x86_64 and Windows; decide when V8 becomes the default engine (`TRECH_DEFAULT_JS_ENGINE`) after that matrix; per-dispatch fixed cost is higher on V8 (6.3 vs 4.7 µs for an empty hook: the config is re-parsed and ~25 `ctx` properties set per dispatch); `**` stays refused rather than rewritten to `Math.pow` at load; V8 code cache for lab re-evaluations; Studio has no engine selector (only the inherited `TRECH_JS_ENGINE`); run `trech_dmath_wasm` on x86_64/Linux Node. ([detail](#v8-javascript-backend-2026-11-21))
-- **P2** · R1 · Engine run parity coverage: `scripts/js_engine_run_parity.py` covers 8 scenarios (5 in CTest); extend to the remaining hook scenarios and to predictive runs with model inference, and to multi-threaded runs once their emit order replays (item above). Learning scenarios replay only under a pinned `TRECH_COMPUTE_BUDGET` ([lattice queue](../lattice/ROADMAP.md#priority-queue)). ([detail](#v8-javascript-backend-2026-11-21))
+- **P2** · R1 · Engine run parity coverage: `scripts/js_engine_run_parity.py` covers every PubChem-free hook scenario (22 in CTest since 2026-12-04; `glass_of_water_shaken` and `h2o_bulk_freeze_boil` not yet compared, over 240 s per QuickJS run; the four PubChem scenarios need a cache); extend to predictive runs with model inference, and to multi-threaded runs once their emit order replays (item above). Learning scenarios replay only under a pinned `TRECH_COMPUTE_BUDGET` ([lattice queue](../lattice/ROADMAP.md#priority-queue)). ([detail](#v8-javascript-backend-2026-11-21))
 - **P1** · R6 · Scenario-backed lab residuals: kernel-bound `params` (beam, geometry) still need a restart (same reinitialization item below); JS hook state and emits are scheduling-dependent with `run.threads > 1`; `--watch` checks files only before a batch (no push notification while idle), and a file the scenario reads through another channel (PubChem cache, model artifacts) is not watched or digested; Studio's viewport does not redraw from live batches (Studio authoring queue). ([detail](#live-lab-watch-studio-params-and-the--guard-2026-11-21))
 - **P1** · R6 · Safe `trech lab` reinitialization of geometry/beam/physics/scoring patches (now restart-required), then the restart handshake through Studio. ([detail](#2026-07-15-studio-fidelity-adaptive-lab-rounds-and-liquid-pair-checkpoint))
 - **P2** · R1 · Track hooks: multi-worker dispatch order and per-worker guardrail counts; the track-ledger example is single-threaded only and has no preview media. ([detail](#runtime-cleanup-and-repeated-inference-work-2026-10-30))
@@ -27,6 +27,18 @@ dated record below, and queue its residuals in the same change.
 - **P3** · RX · Atomic stability research Phase A: correlated helium, deuteron interaction, relativistic/QED corrections and NIST benchmarks. ([detail](#atomic-stability-research))
 - **P3** · RX · IASF ledger, physical bases, open channels and validated transition elements; quantitative basis/model uncertainties and held-out predictive gain. ([detail](#atomic-stability-research))
 - **P3** · R7 · Relocatable/Windows research hosting for the Node launcher. ([detail](#atomic-stability-research))
+
+<a name="engine-run-parity-sweep-2026-12-04"></a>
+
+## Engine run parity sweep (2026-12-04)
+
+- [x] `scripts/js_engine_run_parity.py` gained `--timeout` (a run past it is reported `timeout`,
+  not compared, not a failure) and per-line output flushing; its default list is every hook
+  scenario that runs without a PubChem cache. A sweep of the 24 hook scenarios not yet covered
+  (V8 build, macOS arm64): 21 identical, `glass_of_water_shaken` and `h2o_bulk_freeze_boil` timed
+  out at 240 s on QuickJS, `elephants_toothpaste` stopped on both engines (PubChem cache miss, as
+  `polyurethane_foam` and the other PubChem scenarios). 17 of the 21 (each under ~7 s) join CTest
+  `trech_js_engine_run_parity`, now 22 scenarios, 64 s. Residual stays in the queue item above.
 
 ## Initialization override guardrails (2026-11-22)
 

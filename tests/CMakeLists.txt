@@ -578,6 +578,23 @@ if (TRECH_ENABLE_V8)
         examples/scenarios/cascade_multiscale_demo/cascade_multiscale_demo.js
         examples/scenarios/surrogate_generic_demo/surrogate_generic_demo.js
         examples/scenarios/briggs_rauscher_oscillator/briggs_rauscher_oscillator.js
+        examples/scenarios/aerodynamics_reference/aerodynamics_reference.js
+        examples/scenarios/chemistry_mode/chemistry_mode.js
+        examples/scenarios/cnt_band_structure/cnt_band_structure.js
+        examples/scenarios/cnt_logic_gates/cnt_logic_gates.js
+        examples/scenarios/geometry_procedural_assembly/geometry_procedural_assembly.js
+        examples/scenarios/h2o_cluster_fluid/h2o_cluster_fluid.js
+        examples/scenarios/h2o_molecule_stability/h2o_molecule_stability.js
+        examples/scenarios/molecular_series/molecular_series.js
+        examples/scenarios/nacl_dehydration_reference/nacl_dehydration_reference.js
+        examples/scenarios/particle_observer_cascade/particle_observer_cascade.js
+        examples/scenarios/spectrum_prediction/spectrum_prediction.js
+        examples/scenarios/testscenario_efflux/testscenario_efflux.js
+        examples/scenarios/testscenario_magnetic_resonance/testscenario_magnetic_resonance.js
+        examples/scenarios/testscenario_magnetic_resonance_brain/testscenario_magnetic_resonance_brain.js
+        examples/scenarios/testscenario_magnetic_resonance_imaging/testscenario_magnetic_resonance_imaging.js
+        examples/scenarios/testscenario_magnetic_resonance_tissues/testscenario_magnetic_resonance_tissues.js
+        examples/scenarios/water_salt_recipe/water_salt_recipe.js
       WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}")
     set_tests_properties(trech_js_engine_run_parity PROPERTIES TIMEOUT 600)
   endif()

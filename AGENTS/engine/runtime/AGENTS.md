@@ -112,7 +112,9 @@ Read the root principles and the parent handbook first; then open only the subca
 - **Tests:** `trech_js_engine_parity` (both engines, byte for byte), `trech_pow_operator_scan`, the
   `_v8` CTest twins of the JS suites (`TRECH_JS_ENGINE=v8`), `trech_js_engine_run_parity`
   ([`scripts/js_engine_run_parity.py`](../../../scripts/js_engine_run_parity.py), whole runs, pinned
-  `TRECH_COMPUTE_BUDGET`, QuickJS control run). `TRECH_JS_ENGINE=v8 ctest` runs everything on V8.
+  `TRECH_COMPUTE_BUDGET`, QuickJS control run, `--timeout`; 22 scenarios in CTest since
+  2026-12-04, every PubChem-free hook scenario in its default list). `TRECH_JS_ENGINE=v8 ctest`
+  runs everything on V8.
 - **Timing:** `trech-js-bench` (create/evaluate/per-dispatch, both engines, no Geant4).
 
 #### [`src/js/JsRuntime.cpp`](../../../src/js/JsRuntime.cpp) · [`JsRuntime.hpp`](../../../include/trech/js/JsRuntime.hpp)

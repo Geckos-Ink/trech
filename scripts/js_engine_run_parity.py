@@ -17,9 +17,12 @@ emit order, for example), a difference is not the engine's: the scenario is repo
 TRECH_COMPUTE_BUDGET (unless one is set), because learner capacities derive from a measured
 host budget otherwise.
 
+A run that exceeds `--timeout` seconds (default: none) is stopped and the scenario is reported
+as `timeout`: not compared and not a failure, so a long scenario cannot stall a sweep.
+
 Usage:
   scripts/js_engine_run_parity.py --trech build/v8/trech [--events N] [--json report.json]
-                                  [--timing] [--no-control] [scenario.js ...]
+                                  [--timing] [--no-control] [--timeout S] [scenario.js ...]
 Default scenarios: the hook-driven repository scenarios listed in DEFAULT_SCENARIOS.
 Exit status 1 when any scenario differs or fails on one engine only.
 """
@@ -38,6 +41,9 @@ from pathlib import Path
 from typing import Dict, List, Optional
 
 ROOT = Path(__file__).resolve().parent.parent
+# Every hook-driven repository scenario that runs without a PubChem cache (2026-12-04); the
+# PubChem-dependent ones (beaker_water_n_pentane, elephants_toothpaste, polyurethane_foam,
+# testscenario_h2o_electrolysis_combustion) need TRECH_PUBCHEM_CACHE_DIR and are passed by hand.
 DEFAULT_SCENARIOS = [
     "examples/scenarios/hello_world/hello_world.js",
     "examples/scenarios/config_hook_dispatch/config_hook_dispatch.js",
@@ -47,6 +53,29 @@ DEFAULT_SCENARIOS = [
     "examples/scenarios/h2o_bulk_water/h2o_bulk_water.js",
     "examples/scenarios/briggs_rauscher_oscillator/briggs_rauscher_oscillator.js",
     "examples/scenarios/lava_lamp/lava_lamp.js",
+    "examples/scenarios/aerodynamics_reference/aerodynamics_reference.js",
+    "examples/scenarios/chemistry_mode/chemistry_mode.js",
+    "examples/scenarios/cnt_band_structure/cnt_band_structure.js",
+    "examples/scenarios/cnt_logic_gates/cnt_logic_gates.js",
+    "examples/scenarios/geometry_procedural_assembly/geometry_procedural_assembly.js",
+    "examples/scenarios/h2o_cluster_fluid/h2o_cluster_fluid.js",
+    "examples/scenarios/h2o_molecule_stability/h2o_molecule_stability.js",
+    "examples/scenarios/molecular_series/molecular_series.js",
+    "examples/scenarios/nacl_dehydration_reference/nacl_dehydration_reference.js",
+    "examples/scenarios/particle_observer_cascade/particle_observer_cascade.js",
+    "examples/scenarios/spectrum_prediction/spectrum_prediction.js",
+    "examples/scenarios/testscenario_efflux/testscenario_efflux.js",
+    "examples/scenarios/testscenario_magnetic_resonance/testscenario_magnetic_resonance.js",
+    "examples/scenarios/testscenario_magnetic_resonance_brain/testscenario_magnetic_resonance_brain.js",
+    "examples/scenarios/testscenario_magnetic_resonance_imaging/testscenario_magnetic_resonance_imaging.js",
+    "examples/scenarios/testscenario_magnetic_resonance_tissues/testscenario_magnetic_resonance_tissues.js",
+    "examples/scenarios/water_salt_recipe/water_salt_recipe.js",
+    "examples/scenarios/glass_from_sand/glass_from_sand.js",
+    "examples/scenarios/glass_of_water_shaken/glass_of_water_shaken.js",
+    "examples/scenarios/h2o_bulk_freeze_boil/h2o_bulk_freeze_boil.js",
+    "examples/scenarios/h2o_diffusion_temperature/h2o_diffusion_temperature.js",
+    "examples/scenarios/testscenario_osmotic/testscenario_osmotic.js",
+    "examples/scenarios/testscenario_pascal/testscenario_pascal.js",
 ]
 PINNED_BUDGET = ('{"hardware_threads":8,"torch_threads":1,"memory_bytes":8000000000,'
                  '"gflops":20,"source":"js_engine_run_parity"}')
@@ -91,7 +120,8 @@ def compare_dirs(left: Path, right: Path) -> List[str]:
     return problems
 
 
-def run(trech: str, scenario: str, engine: str, out: Path, events: Optional[int]) -> Dict:
+def run(trech: str, scenario: str, engine: str, out: Path, events: Optional[int],
+        timeout: Optional[float] = None) -> Dict:
     command = [trech, "run", scenario, "--js-engine", engine, "--output", str(out)]
     if events is not None:
         command += ["--events", str(events)]
@@ -99,7 +129,10 @@ def run(trech: str, scenario: str, engine: str, out: Path, events: Optional[int]
     env.setdefault("TRECH_COMPUTE_BUDGET", PINNED_BUDGET)
     env.pop("TRECH_JS_ENGINE", None)
     start = time.perf_counter()
-    done = subprocess.run(command, cwd=ROOT, capture_output=True, text=True, env=env)
+    try:
+        done = subprocess.run(command, cwd=ROOT, capture_output=True, text=True, env=env, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        return {"exit": None, "timeout": True, "seconds": time.perf_counter() - start, "stderr": ""}
     return {"exit": done.returncode, "seconds": time.perf_counter() - start,
             "stderr": done.stderr[-2000:]}
 
@@ -112,6 +145,8 @@ def main(argv: List[str]) -> int:
     parser.add_argument("--timing", action="store_true", help="print wall time per engine")
     parser.add_argument("--no-control", action="store_true",
                         help="skip the second QuickJS run that checks QuickJS replays itself")
+    parser.add_argument("--timeout", type=float, default=None,
+                        help="stop a run after this many seconds and report the scenario as `timeout`")
     parser.add_argument("scenarios", nargs="*")
     args = parser.parse_args(argv)
     scenarios = args.scenarios or DEFAULT_SCENARIOS
@@ -120,10 +155,13 @@ def main(argv: List[str]) -> int:
     with tempfile.TemporaryDirectory(prefix="trech_engine_parity_") as scratch:
         for index, scenario in enumerate(scenarios):
             base = Path(scratch) / f"{index:02d}"
-            q = run(args.trech, scenario, "quickjs", base / "quickjs", args.events)
-            v = run(args.trech, scenario, "v8", base / "v8", args.events)
+            q = run(args.trech, scenario, "quickjs", base / "quickjs", args.events, args.timeout)
+            v = (run(args.trech, scenario, "v8", base / "v8", args.events, args.timeout) if not q.get("timeout")
+                 else {"exit": None, "timeout": True, "seconds": 0.0, "stderr": "not run: QuickJS timed out"})
             entry = {"scenario": scenario, "quickjs": q, "v8": v}
-            if q["exit"] != 0 or v["exit"] != 0:
+            if q.get("timeout") or v.get("timeout"):
+                entry["status"] = "timeout"
+            elif q["exit"] != 0 or v["exit"] != 0:
                 same_failure = q["exit"] == v["exit"]
                 entry["status"] = "both_failed" if same_failure else "engine_failure"
                 if not same_failure:
@@ -133,7 +171,7 @@ def main(argv: List[str]) -> int:
                 entry["problems"] = problems
                 entry["status"] = "identical" if not problems else "differs"
                 if problems and not args.no_control:
-                    c = run(args.trech, scenario, "quickjs", base / "control", args.events)
+                    c = run(args.trech, scenario, "quickjs", base / "control", args.events, args.timeout)
                     control = compare_dirs(base / "quickjs", base / "control") if c["exit"] == 0 else ["control failed"]
                     entry["control_problems"] = control
                     if control:
@@ -143,9 +181,9 @@ def main(argv: List[str]) -> int:
             line = f"{entry['status']:>14}  {scenario}"
             if args.timing:
                 line += f"  quickjs {q['seconds']:.2f}s  v8 {v['seconds']:.2f}s"
-            print(line)
+            print(line, flush=True)
             for problem in entry.get("problems", []):
-                print(f"                {problem}")
+                print(f"                {problem}", flush=True)
             if entry["status"] in ("engine_failure", "both_failed"):
                 for engine in ("quickjs", "v8"):
                     if entry[engine]["exit"]:
@@ -154,8 +192,12 @@ def main(argv: List[str]) -> int:
     if args.json:
         args.json.write_text(json.dumps(report, indent=2) + "\n")
     unreplayable = sum(e["status"] == "reference_not_replayable" for e in report)
-    print(f"{len(report) - failed - unreplayable}/{len(report)} scenarios identical across engines; "
-          f"{unreplayable} not replayable on QuickJS itself; {failed} engine difference(s)")
+    timed_out = sum(e["status"] == "timeout" for e in report)
+    both_failed = sum(e["status"] == "both_failed" for e in report)
+    identical = sum(e["status"] == "identical" for e in report)
+    print(f"{identical}/{len(report)} scenarios identical across engines; "
+          f"{unreplayable} not replayable on QuickJS itself; {timed_out} timed out; "
+          f"{both_failed} failed on both; {failed} engine difference(s)")
     return 1 if failed else 0
 
 
