@@ -181,6 +181,10 @@ Read the root principles and the parent handbook first; then open only the subca
 
 ### JS model definitions and checkpoint store — [`tools/ml/`](../../../tools/ml) · [`js/trech_ml.js`](../../../js/trech_ml.js) · [`ml/`](../../../ml)
 
+Store budget (2026-12-04): `index.json` may carry `budget`; `ModelStore.applyBudget()` prunes with
+it and `trech-ml search` calls it after registering (unless `--no-budget`). Per checkpoint the
+index also keeps `used_by_runs[]` (≤ 20, newest last) since 2026-12-03.
+
 Contract: [`docs/inference/ml_models.md`](../../../docs/inference/ml_models.md). `js/trech_ml.js` is host-neutral
 (QuickJS + Node). It provides `defineModel`/`defineSearch` validation, `structure_id` (FNV-1a-64
 over the exported layer plan + IO + links), deterministic candidates, objectives/ranking,

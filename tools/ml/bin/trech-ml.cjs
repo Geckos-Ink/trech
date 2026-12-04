@@ -7,7 +7,9 @@
 //   trech-ml show <name|id>                        every checkpoint of a model / one checkpoint
 //   trech-ml resolve <name> [--version N] [--definition file.js]
 //   trech-ml train <file.js> [--model name] [--role final|intermediate] [--activate] [--validate] [--dry-run]
-//   trech-ml search <file.js> [--search name] [--validate] [--dry-run]
+//   trech-ml search <file.js> [--search name] [--validate] [--dry-run] [--no-budget]
+//   trech-ml budget [--max-bytes 2G] [--unused-days D] [--roles r,...] [--keep-last 3] | budget --clear
+//                                                  standing disk budget, enforced after every search
 //   trech-ml validate <id|name> [--definition file.js [--model n]] [--test-run dir]... [--min-r2 R]
 //   trech-ml register <model.json> [--name n | --definition file.js --model n] [--pt model.pt] [--role r]
 //   trech-ml touch --run <dir>... | touch <id>...  record usage (from run provenance SHA-256)
@@ -187,14 +189,19 @@ async function main(argv) {
       }
       const reports = [];
       for (const s of searches) reports.push(await orchestrator.search(loaded, s, { sourceFile: path.relative(root, path.resolve(file)), validate: !!flags.validate }));
+      // The store's standing budget (trech-ml budget) runs after the searches registered their checkpoints.
+      const budget = flags['no-budget'] ? null : store.applyBudget();
+      const budgetLine = budget ? '\nbudget: deleted ' + budget.removed.length + ' checkpoint(s), freeing ' + human(budget.bytes_freed) +
+        '; store ' + human(budget.total_after) + (budget.fits === false ? ' (still over the size budget: the rest is pinned, active or newest)' : '') : '';
       if (json) emit({ event: 'done', reports: reports.map((r) => r.report), best: reports.map((r) => r.best && r.best.checkpoint),
-        validation: reports.map((r) => r.validation || null) });
+        validation: reports.map((r) => r.validation || null),
+        budget: budget && { removed: budget.removed.map((c) => c.id), bytes_freed: budget.bytes_freed, total_after: budget.total_after, fits: budget.fits } });
       else print(null, reports.map((r) => r.name + ': best ' + (r.best ? r.best.checkpoint + ' ' + r.best.structure_label + ' (selection loss ' +
         r.best.selection_loss + (r.best.selection_loss_stderr !== null && r.best.selection_loss_stderr !== undefined ? ' ± ' + r.best.selection_loss_stderr.toPrecision(3) : '') +
         ', holdout ' + r.best.holdout_source + ')' : 'none') +
         (r.selection ? '\n  selection (' + r.selection.rule + '): ' + r.selection.note : '') +
         (r.validation ? '\n  validation ' + validationLine(r.validation) : '') +
-        '\n  report ' + path.join(store.dir, r.report)).join('\n'));
+        '\n  report ' + path.join(store.dir, r.report)).join('\n') + budgetLine);
       return reports.some((r) => r.validation && r.validation.status === 'fail') ? 1 : 0;
     }
     case 'validate': {
@@ -254,6 +261,22 @@ async function main(argv) {
       const result = store.remove(args[0], options);
       print(result, (r) => 'deleted ' + r.removed.map((x) => x.id).join(', ') + ' (' + human(r.bytes_freed) + ' freed)' +
         (r.blocked.length ? '; kept ' + r.blocked.map((b) => b.id + ' (' + b.reason + ')').join(', ') : ''));
+      return 0;
+    }
+    case 'budget': {
+      const given = ['max-bytes', 'unused-days', 'roles', 'keep-last'].some((k) => flags[k] !== undefined);
+      let result;
+      if (flags.clear) result = store.setBudget(null);
+      else if (given) result = store.setBudget({
+        maxBytes: parseBytes(flags['max-bytes']),
+        unusedDays: flags['unused-days'] !== undefined ? Number(flags['unused-days']) : null,
+        roles: flags.roles ? String(flags.roles).split(',').map((r) => r.trim()).filter(Boolean) : null,
+        keepLast: flags['keep-last'] !== undefined ? Number(flags['keep-last']) : 3 });
+      else result = store.budget();
+      print({ budget: result }, (r) => r.budget ? 'budget: ' + [r.budget.max_bytes !== null ? 'at most ' + human(r.budget.max_bytes) : null,
+        r.budget.unused_days !== null ? 'unused for ' + r.budget.unused_days + ' day(s) deleted' : null,
+        r.budget.roles ? 'roles ' + r.budget.roles.join(',') : null, 'keep last ' + r.budget.keep_last].filter(Boolean).join('; ') +
+        ' (enforced after every search)' : 'no budget set');
       return 0;
     }
     case 'prune': {

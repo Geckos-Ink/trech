@@ -20,7 +20,7 @@ dated record below, and queue its residuals in the same change.
 - **P2** · R2 · Register other loader formats in the trech-ml store (logistic stratifier, optics ridge, operator manifests). ([detail](#js-model-definitions-and-checkpoint-store-2026-11-10))
 - **P2** · R3 · Migrate scenarios that hand-write `models[]` paths onto definitions + `modelEntry` with committed fallbacks. ([detail](#js-model-definitions-and-checkpoint-store-2026-11-10))
 - **P2** · R3 · Next set-network users: efflux/foam parcel operators, an MPNN where neighbour-of-neighbour structure matters, a conservative set operator through `ctx.interact`. ([detail](#js-model-definitions-and-checkpoint-store-2026-11-10))
-- **P2** · R2 · Engine-side checkpoint usage recording (outside Studio) and an automatic age/size budget after searches. ([detail](#js-model-definitions-and-checkpoint-store-2026-11-10))
+- **P2** · R2 · Engine-side checkpoint usage recording (outside Studio); the automatic age/size budget after searches landed 2026-12-04. ([detail](#js-model-definitions-and-checkpoint-store-2026-11-10))
 - **P2** · R2 · Particle-observer coverage holes and physical uncertainty calibration. (owned by the [engine/inference queue](../../engine/inference/ROADMAP.md#priority-queue))
 - **P2** · R2 · Make the synthetic hierarchy demo beat its additive baseline before trusting the trainer on Geant4 data: more systems, minibatching, block-level capacity/latent sweeps, and a structure search over levels. Today the system level loses 0.09 R² to adding up its own block predictions. ([detail](#recursive-group-hierarchies-2026-11-17))
 - **P2** · R2 · Hierarchy tooling parity with single models: TorchScript twins per level, `trech-ml` store registration and a JS `defineModel` hierarchy family, validator gates for chained-holdout reproduction and capacity coverage, and integrate the particle-hierarchy replay recipe into the recheck registry. ([detail](#recursive-group-hierarchies-2026-11-17))
@@ -32,6 +32,17 @@ dated record below, and queue its residuals in the same change.
 - **P3** · R7 · Native deterministic (`trech_dmath`) evaluation of residual/normalization/attention primitives (so evolved non-dense architectures get byte-reproducible evaluation like dense JSON chains; LibTorch is required and already runs them), cutoff-neighbourhood graphs, and C++ evaluator parity inside the validator. Torch-side residual/norm/attention layers now exist through GFSL-NN. ([detail](#evolved-architectures-gfsl-nn-2026-11-17))
 
 ## JS model definitions and checkpoint store (2026-11-10)
+
+- [x] Standing store budget (2026-12-04). `ModelStore.setBudget`/`budget`/`applyBudget` keep a
+  `budget {max_bytes, unused_days, roles, keep_last}` in `index.json`; `trech-ml budget` sets,
+  shows or clears it, and `trech-ml search` applies it after its checkpoints are registered
+  (`--no-budget` skips; the JSON `done` event carries `budget {removed, bytes_freed, total_after,
+  fits}`). Pruning uses the `prunePlan` rules, so pinned, active and the newest `keep_last`
+  final/best versions stay. Tests in `tools/ml/test/ml.test.js`: index storage and refusal of an
+  empty/negative budget, CLI set/show/clear, and a CLI search with a fake trainer under a 1-byte
+  budget that keeps only the search's best and reports `fits: false`. Studio's Models dock shows
+  it on the store line (`Registry.budget_summary`, `test_store_budget_is_shown_in_the_dock`).
+  Residual: `train` and `register` do not apply it; Studio cannot edit it.
 
 - [x] `TRECH_ML.defineModel` / `defineSearch` (grid, seeded random, custom generator, Evolvo).
   The `trech-ml` CLI trains/searches through the existing Python trainers. The typed, versioned

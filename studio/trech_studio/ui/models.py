@@ -504,6 +504,8 @@ class ModelsPanel(QWidget):
             state = registry.error
         elif registry.is_empty:
             state = "empty — train a definition or run a search"
+        if not registry.error:
+            state += f"; {registry.budget_summary()}"
         self.store_label.setText(f"Store {registry.store}: {state}")
         for model in registry.sorted_models(self._sort_key()):
             top = QTreeWidgetItem([model.name, f"{len(model.checkpoints)} version(s)", f"{model.structures} structure(s)", "",

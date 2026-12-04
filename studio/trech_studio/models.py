@@ -205,6 +205,22 @@ class Registry:
     searches: Tuple[Dict[str, Any], ...] = ()
     updated_at: Optional[str] = None
     error: Optional[str] = None
+    # The store's standing disk budget (`trech-ml budget`), enforced after every search.
+    budget: Optional[Dict[str, Any]] = None
+
+    def budget_summary(self) -> str:
+        b = self.budget
+        if not isinstance(b, dict):
+            return "no budget (prune by hand)"
+        parts = []
+        if b.get("max_bytes") is not None:
+            parts.append(f"at most {human_bytes(b['max_bytes'])}")
+        if b.get("unused_days") is not None:
+            parts.append(f"unused {b['unused_days']} d deleted")
+        if b.get("roles"):
+            parts.append("roles " + ",".join(map(str, b["roles"])))
+        parts.append(f"keep last {b.get('keep_last', 3)}")
+        return "budget " + ", ".join(parts) + " (after every search)"
 
     @property
     def total_bytes(self) -> int:
@@ -393,7 +409,8 @@ def parse_registry(data: Any, store: Optional[Path] = None) -> Registry:
     except (KeyError, TypeError, ValueError, AttributeError) as error:
         return Registry(store=store, error=f"malformed registry: {error}")
     return Registry(store=store, models=tuple(models), searches=tuple(s for s in data.get("searches") or () if isinstance(s, dict)),
-                    updated_at=data.get("updated_at"))
+                    updated_at=data.get("updated_at"),
+                    budget=data.get("budget") if isinstance(data.get("budget"), dict) else None)
 
 
 @dataclass(frozen=True)

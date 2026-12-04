@@ -474,6 +474,36 @@ class ModelStore {
     });
   }
 
+  // A standing disk budget, applied after every structure search (`applyBudget`). Same fields as
+  // a prune policy minus `name`; null clears it. Stored in the index so every client sees it.
+  setBudget(budget) {
+    if (budget !== null) {
+      const { maxBytes = null, unusedDays = null, roles = null, keepLast = 3 } = budget;
+      if (maxBytes === null && unusedDays === null) throw new StoreError('usage', 'a budget needs a size (max bytes) or an age (unused days)');
+      if (maxBytes !== null && !(Number.isFinite(maxBytes) && maxBytes >= 0)) throw new StoreError('usage', 'budget max bytes must be >= 0');
+      if (unusedDays !== null && !(unusedDays >= 0)) throw new StoreError('usage', 'budget unused days must be >= 0');
+      if (!Number.isInteger(keepLast) || keepLast < 0) throw new StoreError('usage', 'budget keep-last must be a non-negative integer');
+      budget = { max_bytes: maxBytes, unused_days: unusedDays, roles, keep_last: keepLast };
+    }
+    return this.mutate((index) => {
+      if (budget === null) delete index.budget; else index.budget = budget;
+      return index.budget || null;
+    });
+  }
+
+  budget() {
+    return this.read().budget || null;
+  }
+
+  // Enforce the standing budget: prune with its policy (pinned, active and the newest `keep_last`
+  // final/best versions of each model are always kept). Null when no budget is set.
+  applyBudget() {
+    const b = this.budget();
+    if (!b) return null;
+    return Object.assign(this.prune({ keepLast: b.keep_last, unusedDays: b.unused_days, roles: b.roles, maxBytes: b.max_bytes }),
+      { budget: b });
+  }
+
   // Re-hash every registered file; report missing or modified checkpoints.
   verify() {
     const index = this.read();

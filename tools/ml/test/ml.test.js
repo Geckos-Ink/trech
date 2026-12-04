@@ -762,3 +762,67 @@ test('a run_failed provenance record identifies no run configuration', () => {
   assert.equal(provenanceConfigHash(dir), null);
   fs.rmSync(dir, { recursive: true, force: true });
 });
+
+test('a standing budget is stored in the index and enforced by applyBudget', () => {
+  const ml = library();
+  const dir = tmp();
+  const now = clock();
+  const store = new ModelStore(path.join(dir, 'store'), { now });
+  const def = ml.defineModel(Object.assign({}, BASE, { structure: { family: 'mlp', width: 4, depth: 1 } }));
+  const ids = [];
+  for (let i = 0; i < 4; ++i) {
+    const file = modelFile(dir, 'b' + i + '.json', { plan: [[2, 4, 'silu'], [4, 1, 'none']] });
+    const json = JSON.parse(fs.readFileSync(file, 'utf8'));
+    json.layers[0].bias[0] = i;
+    fs.writeFileSync(file, JSON.stringify(json));
+    ids.push(store.register({ definition: def, role: i < 3 ? 'candidate' : 'best', files: [{ format: 'generic_surrogate', source: file }] }).id);
+    now.advanceDays(10);
+  }
+  assert.equal(store.applyBudget(), null, 'no budget, nothing pruned');
+  assert.throws(() => store.setBudget({ keepLast: 1 }), /size .* or an age/);
+  assert.throws(() => store.setBudget({ unusedDays: -1 }), /unused days/);
+  const stored = store.setBudget({ unusedDays: 15, roles: ['candidate'] });
+  eq(stored, { max_bytes: null, unused_days: 15, roles: ['candidate'], keep_last: 3 });
+  eq(store.read().budget, stored, 'kept in the index for every client');
+  // Candidates created 40, 30 and 20 days ago are idle beyond 15 days; the best stays.
+  const applied = store.applyBudget();
+  eq(applied.removed.map((c) => c.id).sort(), ids.slice(0, 3).sort());
+  eq(applied.budget, stored);
+  eq(store.read().models.demo.checkpoints.map((c) => c.id), [ids[3]]);
+  assert.equal(store.setBudget(null), null);
+  assert.equal(store.budget(), null);
+});
+
+test('trech-ml budget sets, shows and clears the standing budget', () => {
+  const dir = tmp();
+  const cli = (...args) => JSON.parse(require('node:child_process').execFileSync(process.execPath,
+    [path.join(__dirname, '..', 'bin', 'trech-ml.cjs'), ...args, '--store', path.join(dir, 'store'), '--json'], { encoding: 'utf8' })
+    .trim().split('\n').pop());
+  eq(cli('budget'), { budget: null });
+  eq(cli('budget', '--max-bytes', '2M', '--keep-last', '1').budget, { max_bytes: 2 * 1024 ** 2, unused_days: null, roles: null, keep_last: 1 });
+  eq(cli('budget').budget.max_bytes, 2 * 1024 ** 2);
+  eq(cli('budget', '--clear'), { budget: null });
+});
+
+test('trech-ml search enforces the standing budget after registering its checkpoints', () => {
+  const dir = tmp();
+  const defs = write(dir, 'b.search.js', `
+    TRECH_ML.defineSearch({name: "bud", inputs: ["a", "b"], outputs: ["y"],
+      training: {runs: ["runs/train"], validationRuns: ["runs/valid"], testRuns: ["runs/test"]},
+      space: {families: ["mlp"], width: [8, 16], depth: [2]}, keepCandidates: 1});`);
+  const storeDir = path.join(dir, 'store');
+  const cli = (...args) => spawnSync(process.execPath, [CLI, ...args, '--store', storeDir, '--root', dir, '--python', JSON.stringify(FAKE), '--json'],
+    { encoding: 'utf8', env: process.env });
+  // A 1-byte budget: everything except the newest best (and anything pinned or active) is pruned.
+  assert.equal(cli('budget', '--max-bytes', '1', '--keep-last', '1').status, 0);
+  const out = cli('search', defs);
+  assert.equal(out.status, 0, out.stderr);
+  const done = JSON.parse(out.stdout.trim().split('\n').pop());
+  assert.ok(done.budget && done.budget.removed.length >= 1, JSON.stringify(done.budget));
+  assert.equal(done.budget.fits, false, 'the kept best alone is still over a 1-byte budget, and it says so');
+  const left = new ModelStore(storeDir).read().models.bud.checkpoints;
+  eq(left.map((c) => c.id), [done.best[0]], 'only the search best is kept');
+  // --no-budget leaves the store alone.
+  const skipped = JSON.parse(cli('search', defs, '--no-budget').stdout.trim().split('\n').pop());
+  assert.equal(skipped.budget, null);
+});

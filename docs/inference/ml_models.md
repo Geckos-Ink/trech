@@ -306,6 +306,24 @@ size target, it deletes every eligible checkpoint. `delete` refuses pinned/activ
 without `--force`. Both print a dry-run plan and change nothing without `--yes`. `verify` re-hashes
 every stored file. `gc` removes unowned directories and dead staging folders.
 
+**Standing budget (since 2026-12-04).** A search registers a checkpoint per kept candidate, so a
+store that runs many searches grows without anyone pruning it. `trech-ml budget` stores a disk
+policy in the store's index, and every `trech-ml search` applies it after registering its
+checkpoints, with the same protections as `prune` (pinned, active and the newest `--keep-last`
+`final`/`best` versions are never deleted). A budget needs a size, an age or both:
+
+```bash
+node tools/ml/bin/trech-ml.cjs budget --max-bytes 500M --keep-last 2   # set (size)
+node tools/ml/bin/trech-ml.cjs budget --unused-days 30 --roles candidate # set (age)
+node tools/ml/bin/trech-ml.cjs budget                                   # show
+node tools/ml/bin/trech-ml.cjs budget --clear                           # remove
+```
+
+The search output ends with what the budget deleted and the store size after it. When the kept
+checkpoints alone exceed the size, it says the store is still over budget rather than deleting
+them. `search --no-budget` skips it for one search. Training (`train`) and imports (`register`)
+do not apply it; run `prune` for those. Studio's Models dock shows the budget on its store line.
+
 ## Using a stored checkpoint in a scenario
 
 ```js
@@ -343,6 +361,7 @@ node tools/ml/bin/trech-ml.cjs validate event_step_count_search [--test-run DIR]
 node tools/ml/bin/trech-ml.cjs register data/cascade_demo/meso_response.json --name cascade_meso   # import
 node tools/ml/bin/trech-ml.cjs list --sort uses|recent|name|size
 node tools/ml/bin/trech-ml.cjs prune --roles candidate --unused-days 30 [--yes]
+node tools/ml/bin/trech-ml.cjs budget [--max-bytes 2G] [--unused-days D] [--roles r] [--keep-last N] | budget --clear
 ```
 
 `--json` switches every command to JSON lines (events, then a result), which Studio consumes. The
