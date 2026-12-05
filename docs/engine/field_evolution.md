@@ -173,7 +173,18 @@ two predicted errors, which shrinks as each error law gathers rows. So the polic
 method predicted worse than the leader, and a kept leader is at most the margin worse than the
 best method ([hysteresis law](formal_laws.md)). Until 2026-12-05 the margin was the spread of
 single-cell errors, which on noisy cells kept most of them on the leader. Before evidence separates methods,
-the lower median of distinct predictions is used. Candidate failures and abstentions
+the lower median of distinct predictions is used. Evidence separates them once two graded calls
+have (the arbiter's `evidence_calls` option), each with mean squared errors differing by more
+than the error floor. A ranking from one call has no spread across calls, so one call does not
+decide alone.
+
+A call over **no elapsed interval** (a field's first declaration) tests no prediction: every
+method returns the observed state up to its mapping round-off. Its rows still teach the error
+laws their zero-drive limit, but it does not rank the methods and stays out of the run's totals
+and phases. Until 2026-12-05 that round-off chose the second call's leader blind. On the furnace
+that cost the heating window 44.9 K against 39.9 K now.
+
+Candidate failures and abstentions
 are recorded. Compare candidates on common cells as well as checking how many cells
 each covers. The oracle score uses the best prediction after seeing the answer and
 serves as a diagnostic.

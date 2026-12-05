@@ -1302,6 +1302,14 @@ The final record adds `summary`:
 - `learned_selection_share` and `learned_policy_share`;
 - `final_domains`: each method's error domains;
 - `phases`: three consecutive windows with the same per-method figures;
+- per method, in the summary and in each phase (since 2026-12-05): `arbitrated_rmse_own`, the
+  arbitrated error on the cells that method predicted. Compare it with the method's `rmse` to see
+  whether the arbitration beats a partial-coverage method on that method's own cells;
+- a call over no elapsed interval (a field's first declaration) is graded and trains the error
+  laws, but it does not rank the methods and is left out of the run totals and `phases` (since
+  2026-12-05). The arbiter state's `options.evidence_calls` (default 2) is how many graded calls
+  must separate the methods before evidence replaces the median prior; `distinguishing_calls`
+  counts them. A state saved before 2026-12-05 restores with `evidence_calls: 1`;
 - for the convective lattice, the `twin` lattice and the `self_consistency_series`;
 - for `neighbour_set_operator` (since 2026-12-04): `fitted`, `rows`, `weights` (one per
   `features` entry; null for a term the law does not use), `fit_rmse` (field units),

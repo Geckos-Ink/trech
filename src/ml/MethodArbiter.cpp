@@ -47,11 +47,13 @@ struct MethodArbiter::Impl {
   double floor = kErrorFloor;  // error floor of the latest batch (raw units)
   // Run totals. Own rows: elements the method predicted. Common rows: elements every method
   // predicted (the fair comparison of single methods).
-  std::vector<double> sumSq, count, commonSq, selected;
+  // ownArbSq: the arbitrated squared error on the elements each method predicted, so a method
+  // that covers part of the elements is compared on its own rows.
+  std::vector<double> sumSq, count, commonSq, selected, ownArbSq;
   double common = 0.0, arbitratedSq = 0.0, oracleSq = 0.0, graded = 0.0;
   double learnedSelections = 0.0, totalSelections = 0.0, learnedSq = 0.0, learnedGraded = 0.0, learnedPolicyCalls = 0.0;
   nlohmann::json lastDomains = nlohmann::json::object();
-  struct CallRecord { double time, n, arbitratedSq, oracleSq, common; std::vector<double> sq, cnt, commonSq, selected; };
+  struct CallRecord { double time, n, arbitratedSq, oracleSq, common; std::vector<double> sq, cnt, commonSq, selected, ownArbSq; };
   std::vector<CallRecord> history;
   // Decayed (options.policyForgetting per graded call) squared error and rows of every method
   // (the recent leader has the lowest mean), and the score of the two selection policies.
@@ -69,6 +71,7 @@ struct MethodArbiter::Impl {
   // small wins.
   std::array<double, 2> policyTotal{0.0, 0.0};
   bool informative = false;
+  long distinguishingCalls = 0;  // graded calls whose method errors differed above the floor
   bool frozen = false;  // restored for deployment: select and grade, never learn
   double unseenSelections = 0.0;  // run total: elements far from every error law (median prior)
   bool restored = false;  // laws come from an earlier run (fromState)
@@ -122,7 +125,8 @@ MethodArbiter::MethodArbiter(MethodArbiterOptions options) : impl_(std::make_uni
     if (it == s.o.methods.end()) throw std::invalid_argument("method arbiter fallback is not a candidate");
     s.fallback = static_cast<std::size_t>(it - s.o.methods.begin());
   }
-  for (auto* v : {&s.sumSq, &s.count, &s.commonSq, &s.selected, &s.ewSq, &s.ewN, &s.ewLog, &s.ewCalls, &s.learnerSq, &s.learnerW}) v->assign(s.M, 0.0);
+  if (s.o.evidenceCalls == 0) throw std::invalid_argument("method arbiter needs at least one evidence call");
+  for (auto* v : {&s.sumSq, &s.count, &s.commonSq, &s.selected, &s.ownArbSq, &s.ewSq, &s.ewN, &s.ewLog, &s.ewCalls, &s.learnerSq, &s.learnerW}) v->assign(s.M, 0.0);
   for (std::size_t m = 0; m < s.M; ++m) {
     DomainLearnerOptions lo;
     lo.features = s.o.features;
@@ -228,19 +232,23 @@ MethodArbiterResult MethodArbiter::stepUntraced(const MethodArbiterBatch& b) {
     // before any evidence, so the same prior. Within the run that learned them, remote laws
     // still extrapolate this system's own evidence and are kept (unchanged behaviour).
     const bool unseen = s.restored && laws[e] > 0 && remoteLaws[e] == laws[e];
-    if (!s.informative || unseen) {
-      // No evidence distinguishes the methods yet: the lower median of the candidates' distinct
-      // predictions (first output), a prior that privileges no method. Trech.Methods.Prior
-      // (formal/Trech/Methods/Prior.lean): it is one candidate's prediction, and one more
-      // candidate moves it by at most one order statistic, possibly to an old neighbour, so a
-      // new method can change this selection without being selected.
+    // The lower median of the candidates' distinct predictions (first output), a prior that
+    // privileges no method. Trech.Methods.Prior (formal/Trech/Methods/Prior.lean): it is one
+    // candidate's prediction, and one more candidate moves it by at most one order statistic,
+    // possibly to an old neighbour, so a new method can change this selection without being
+    // selected.
+    int median = -1;
+    {
       std::vector<std::pair<double, int>> values;
       for (std::size_t m = 0; m < M; ++m)
         if (s.predicts(b, e, m)) values.push_back({b.predictions[(e * M + m) * K], static_cast<int>(m)});
       std::sort(values.begin(), values.end());
       // Identical predictions (e.g. a method falling back to another's answer) are one vote.
       values.erase(std::unique(values.begin(), values.end(), [](const auto& a, const auto& c) { return a.first == c.first; }), values.end());
-      if (!values.empty()) leaderSel[e] = values[(values.size() - 1) / 2].second;
+      if (!values.empty()) median = values[(values.size() - 1) / 2].second;
+    }
+    if (!s.informative || unseen) {
+      leaderSel[e] = median;  // no evidence distinguishes the methods yet
     } else {
       for (std::size_t m : order) if (s.predicts(b, e, m)) { leaderSel[e] = static_cast<int>(m); break; }
     }
@@ -274,7 +282,7 @@ MethodArbiterResult MethodArbiter::stepUntraced(const MethodArbiterBatch& b) {
   if (!r.graded) return r;
   // Grade and learn: every method on the elements it predicted.
   std::vector<DomainLearnerBatch> batches(M);
-  std::vector<double> callSq(M, 0.0), callN(M, 0.0), callCommonSq(M, 0.0);
+  std::vector<double> callSq(M, 0.0), callN(M, 0.0), callCommonSq(M, 0.0), callOwnArbSq(M, 0.0);
   double arbitratedSq = 0.0, oracleSq = 0.0, callCommon = 0.0;
   std::array<double, 2> policySq{0.0, 0.0};
   std::vector<double> errors(M);
@@ -295,6 +303,7 @@ MethodArbiterResult MethodArbiter::stepUntraced(const MethodArbiterBatch& b) {
     const double chosen = errors[static_cast<std::size_t>(r.selection[e])];
     if (!std::isfinite(chosen)) continue;  // reference not finite here
     if (all) { for (std::size_t m = 0; m < M; ++m) callCommonSq[m] += errors[m]; callCommon += 1.0; }
+    for (std::size_t m = 0; m < M; ++m) if (std::isfinite(errors[m])) callOwnArbSq[m] += chosen;
     arbitratedSq += chosen; oracleSq += best;
     policySq[0] += errors[static_cast<std::size_t>(leaderSel[e])];
     policySq[1] += errors[static_cast<std::size_t>(learnedSel[e])];
@@ -303,9 +312,11 @@ MethodArbiterResult MethodArbiter::stepUntraced(const MethodArbiterBatch& b) {
   }
   if (!r.gradedElements) return r;
   const double g = static_cast<double>(r.gradedElements);
+  // A call that ranks nothing (b.ranks false) only trains the error learners below.
   for (std::size_t m = 0; m < M; ++m) {
-    s.sumSq[m] += callSq[m]; s.count[m] += callN[m]; s.commonSq[m] += callCommonSq[m];
     r.callRmse[m] = rmseOf(callSq[m], callN[m]);
+    if (!b.ranks) continue;
+    s.sumSq[m] += callSq[m]; s.count[m] += callN[m]; s.commonSq[m] += callCommonSq[m]; s.ownArbSq[m] += callOwnArbSq[m];
     if (s.frozen) continue;
     // Trech.Methods.Decay: each score is sum forgetting^age x (decayed_eq_sum). The leader ranks
     // by ewLog/ewCalls, the call weight being 1 where the method predicted (decayedMean_le).
@@ -315,21 +326,29 @@ MethodArbiterResult MethodArbiter::stepUntraced(const MethodArbiterBatch& b) {
     s.ewLog[m] = decayedUpdate(lam, s.ewLog[m], predicted > 0 ? s.toLog(r.callRmse[m]) : 0.0);
     s.ewCalls[m] = decayedUpdate(lam, s.ewCalls[m], predicted);
   }
-  s.common += callCommon;
-  s.arbitratedSq += arbitratedSq; s.oracleSq += oracleSq; s.graded += g;
   r.arbitratedRmse = std::sqrt(arbitratedSq / g); r.oracleRmse = std::sqrt(oracleSq / g);
-  if (!s.frozen) {
+  if (b.ranks) {
+    s.common += callCommon;
+    s.arbitratedSq += arbitratedSq; s.oracleSq += oracleSq; s.graded += g;
+  }
+  if (!s.frozen && b.ranks) {
     const double tiny = g * s.floor * s.floor;
     s.policyScore = decayedUpdate(s.o.policyForgetting, s.policyScore, std::log((policySq[0] + tiny) / (policySq[1] + tiny)));
     for (std::size_t p = 0; p < 2; ++p) s.policyTotal[p] = decayedUpdate(s.o.policyForgetting, s.policyTotal[p], policySq[p]);
-    // Evidence distinguishes the methods once their decayed mean errors differ above the floor.
+    // A call distinguishes the methods when their mean squared errors on it differ above the
+    // floor. Evidence replaces the median prior once options.evidenceCalls calls have: a ranking
+    // from one call has no spread across calls, and a leader chosen on it (for example on a
+    // call where one method's tiny mapping round-off was the only difference) decides the next
+    // call blind.
     double lo = std::numeric_limits<double>::infinity(), hi = 0.0;
     for (std::size_t m = 0; m < M; ++m)
-      if (s.ewN[m] > 0) { lo = std::min(lo, s.ewSq[m] / s.ewN[m]); hi = std::max(hi, s.ewSq[m] / s.ewN[m]); }
-    s.informative = s.informative || (std::isfinite(lo) && hi - lo > s.floor * s.floor);
+      if (callN[m] > 0) { lo = std::min(lo, callSq[m] / callN[m]); hi = std::max(hi, callSq[m] / callN[m]); }
+    if (std::isfinite(lo) && hi - lo > s.floor * s.floor) ++s.distinguishingCalls;
+    s.informative = s.informative || s.distinguishingCalls >= static_cast<long>(s.o.evidenceCalls);
   }
-  {
-    Impl::CallRecord rec{b.time, g, arbitratedSq, oracleSq, callCommon, callSq, callN, callCommonSq, std::vector<double>(M, 0.0)};
+  if (b.ranks) {
+    Impl::CallRecord rec{b.time, g, arbitratedSq, oracleSq, callCommon, callSq, callN, callCommonSq, std::vector<double>(M, 0.0),
+                         callOwnArbSq};
     for (int k : r.selection) if (k >= 0) rec.selected[static_cast<std::size_t>(k)] += 1.0;
     s.history.push_back(std::move(rec));
   }
@@ -393,8 +412,8 @@ nlohmann::json MethodArbiter::exportState(bool includeRows) const {
           {"options", {{"methods", s.o.methods}, {"features", s.o.features}, {"outputs", s.o.outputs},
                        {"fallback", s.o.methods[s.fallback]}, {"min_elements", s.o.minElements},
                        {"forgetting", s.o.forgetting}, {"policy_forgetting", s.o.policyForgetting},
-                       {"seed", s.o.seed}}},
-          {"informative", s.informative},
+                       {"seed", s.o.seed}, {"evidence_calls", s.o.evidenceCalls}}},
+          {"informative", s.informative}, {"distinguishing_calls", s.distinguishingCalls},
           {"policy_score", finiteOrNull(s.policyScore)},
           {"policy_total", {finiteOrNull(s.policyTotal[0]), finiteOrNull(s.policyTotal[1])}},
           {"ew_sq", writeSeries(s.ewSq)}, {"ew_n", writeSeries(s.ewN)},
@@ -416,6 +435,8 @@ MethodArbiter MethodArbiter::fromState(const nlohmann::json& state, bool frozen)
   options.forgetting = o.at("forgetting").get<double>();
   options.policyForgetting = o.at("policy_forgetting").get<double>();
   options.seed = o.at("seed").get<std::uint64_t>();
+  // States exported before 2026-12-05 carry no evidence count: they decided on one call.
+  options.evidenceCalls = o.value("evidence_calls", std::size_t{1});
   MethodArbiter arbiter(options);
   auto& s = *arbiter.impl_;
   const auto& learners = state.at("learners");
@@ -424,6 +445,7 @@ MethodArbiter MethodArbiter::fromState(const nlohmann::json& state, bool frozen)
   for (std::size_t m = 0; m < s.M; ++m)
     s.learners[m] = std::make_unique<DomainLearner>(DomainLearner::fromState(learners[m], frozen));
   s.informative = state.at("informative").get<bool>();
+  s.distinguishingCalls = state.value("distinguishing_calls", s.informative ? static_cast<long>(options.evidenceCalls) : 0L);
   s.policyScore = numberOr(state.at("policy_score"), 0.0);
   const auto& total = state.at("policy_total");
   if (!total.is_array() || total.size() != 2) throw std::invalid_argument("method arbiter state: bad policy_total");
@@ -445,6 +467,7 @@ nlohmann::json MethodArbiter::summary() const {
   std::size_t best = 0;
   for (std::size_t m = 0; m < s.M; ++m) {
     methods[s.o.methods[m]] = {{"rmse", rmseOf(s.sumSq[m], s.count[m])}, {"rmse_common", rmseOf(s.commonSq[m], s.common)},
+                               {"arbitrated_rmse_own", rmseOf(s.ownArbSq[m], s.count[m])},
                                {"coverage", s.graded > 0 ? s.count[m] / s.graded : kNaN},
                                {"selected_share", s.totalSelections > 0 ? s.selected[m] / s.totalSelections : kNaN}};
     if (s.commonSq[m] < s.commonSq[best]) best = m;
@@ -471,12 +494,12 @@ nlohmann::json MethodArbiter::phases(std::size_t windows) const {
   for (std::size_t w = 0; w < windows; ++w) {
     const std::size_t a = w * H / windows, b = (w + 1) * H / windows;
     double n = 0, arb = 0, ora = 0, sel = 0, common = 0;
-    std::vector<double> sq(s.M, 0.0), cnt(s.M, 0.0), csq(s.M, 0.0), selected(s.M, 0.0);
+    std::vector<double> sq(s.M, 0.0), cnt(s.M, 0.0), csq(s.M, 0.0), selected(s.M, 0.0), own(s.M, 0.0);
     for (std::size_t i = a; i < b; ++i) {
       const auto& h = s.history[i];
       n += h.n; arb += h.arbitratedSq; ora += h.oracleSq; common += h.common;
       for (std::size_t m = 0; m < s.M; ++m) {
-        sq[m] += h.sq[m]; cnt[m] += h.cnt[m]; csq[m] += h.commonSq[m];
+        sq[m] += h.sq[m]; cnt[m] += h.cnt[m]; csq[m] += h.commonSq[m]; own[m] += h.ownArbSq[m];
         selected[m] += h.selected[m]; sel += h.selected[m];
       }
     }
@@ -484,6 +507,7 @@ nlohmann::json MethodArbiter::phases(std::size_t windows) const {
     std::size_t best = 0;
     for (std::size_t m = 0; m < s.M; ++m) {
       methods[s.o.methods[m]] = {{"rmse", rmseOf(sq[m], cnt[m])}, {"rmse_common", rmseOf(csq[m], common)},
+                                 {"arbitrated_rmse_own", rmseOf(own[m], cnt[m])},
                                  {"coverage", n > 0 ? cnt[m] / n : kNaN}, {"selected_share", sel > 0 ? selected[m] / sel : kNaN}};
       if (csq[m] < csq[best]) best = m;
     }

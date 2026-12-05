@@ -48,6 +48,10 @@ struct MethodArbiterOptions {
   std::size_t minElements = 32;       // learner rows per split side
   double forgetting = 0.97;           // per-call decay of the learner's buffered rows
   double policyForgetting = 0.8;      // per-call decay of the policy and leader scores (phases)
+  // Graded calls that must distinguish the methods (their call errors differ above the floor)
+  // before evidence replaces the median prior. One call ranks the methods without any spread
+  // across calls, so a single interval does not decide (2026-12-05).
+  std::size_t evidenceCalls = 2;
   std::uint64_t seed = 0;
 };
 
@@ -58,6 +62,10 @@ struct MethodArbiterBatch {
   std::vector<double> predictions;  // element-major: [element][method][output]
   std::vector<double> reference;    // [element][output], empty when ungraded; NaN skips an element
   std::vector<double> scale;        // per output scale (sets the 1e-6 error floor), empty = 1
+  // false: a graded call that tests no prediction (for a field, no elapsed interval). Its rows
+  // train the error laws, but it does not rank the methods (leader and policy scores, the
+  // evidence count) and is left out of the run's totals and phases.
+  bool ranks = true;
 };
 
 struct MethodArbiterResult {

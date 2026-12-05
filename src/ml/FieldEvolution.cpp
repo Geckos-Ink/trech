@@ -247,6 +247,10 @@ nlohmann::json FieldEvolution::step(const FieldEvolutionInput& in) {
     for (std::size_t f = 0; f < F0; ++f) batch.features[c * F + f] = context[c * F0 + f];
   const bool graded = !in.reference.empty();
   if (graded) batch.reference = in.reference;
+  // A call with no elapsed interval tests no prediction: every method answers the observed
+  // state up to its mapping round-off. Its rows teach the error laws their zero-drive limit, but
+  // that round-off ranks nothing.
+  batch.ranks = interval > 0;
   // Training rows of an offline field surrogate (FieldMethods.hpp): the call context each method
   // predicted from, the interval, and the observed change in span units. Only graded cells of a
   // call with a positive interval; the step output carries them only when asked.

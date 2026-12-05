@@ -281,6 +281,53 @@ Reading:
   gate and with a 10⁻⁸ ridge fitted large cancelling nonlinear weights on the furnace's
   heating front and predicted thousands of kelvin.
 
+## Phase arbitration: evidence count and zero-interval calls (2026-12-05)
+
+Two arbiter rules, measured under the same pinned budget as the records above against the
+unchanged tree of the same day:
+
+- **Evidence needs two distinguishing calls.** The median prior gives way to evidence once
+  `evidence_calls` (default 2) graded calls have separated the methods: their mean squared
+  errors differ by more than the error floor. Until then the arbiter was informative after a
+  single such call, so a ranking with no spread across calls decided the next one.
+- **A zero-interval call ranks nothing.** `FieldEvolution` sets `MethodArbiterBatch::ranks`
+  to `interval > 0`. A field's first declaration has no elapsed interval, so every method
+  answers the observed state up to its mapping round-off. That call's rows still train the error
+  laws (their zero-drive limit), but it updates no leader, policy or evidence count and stays
+  out of the run totals and `phases`.
+
+`summary.methods.*.arbitrated_rmse_own` (and each phase's) is the arbitrated error on the cells
+that method predicted: the fair comparison with a partial-coverage method.
+
+| Run | Arbitrated by window (unchanged tree) | Run arbitrated (unchanged) | Arbitrated on a method's own cells against the method |
+| --- | --- | --- | --- |
+| Lamp | **0.1380** (0.1387) / 0.0975 (0.0978) / 0.0064 (0.0064) K | 0.0976 (0.0976) K | middle window: 0.0975 on the set operator's cells against its 0.0329; first window: learned operator 0.0538 against 0.0546 |
+| Furnace | **39.87** (44.90) / **0.392** (0.401) / **0.0048** (0.0050) K | **23.02** (25.84) K | heating: 14.34 on the set operator's cells against its 17.40, 5.79 on the learned operator's against 5.95; middle: 0.389 against the learned operator's 0.391; last: tie at 0.0048 |
+
+Reading:
+
+- The furnace now beats every method on that method's own cells in every window, and every
+  full-coverage method outright (heating 39.9 K against persistence 49.0 K). The gain comes from
+  the zero-interval rule. The evidence-count rule alone left the furnace at 25.84 K.
+- The lamp's middle window still loses to the set operator by a factor of three. Its error is
+  concentrated in call 56, where the learned operator's routed leaf law extrapolates at cell 22,
+  as the load drive first appears there (about 10⁻⁵).
+- **Negative result:** a consensus guard that sent an element to the median prior when its
+  chosen method's predicted error was contradicted by the triangle inequality between method
+  predictions fired on 18–25 % of selections. It took the furnace's middle window from 0.40 to
+  3.41 K and its last from 0.005 to 3.90 K, so it was removed.
+- Dropping a zero-interval call entirely, error-law training included, broke
+  `trech_field_evolution`: the learned-policy share fell to 0.07, below its 0.1 bound. The
+  furnace's learned-policy share also fell from 0.24 to 0.01. Keep training on it and only stop
+  it ranking.
+- The cross-run held-out check "frozen no worse than learning from scratch in the opening window"
+  passed only because the scratch run's second call was chosen blind, from call 1's round-off
+  (scratch 0.1439). Once that call ranks nothing, scratch gives the median prior to calls 2–3
+  (0.1391), while the frozen window is unchanged (0.1410). The difference is the frozen
+  `neighbour_set_operator`, which does not adapt to the stronger exchange (call 5: 0.061 frozen
+  against 0.054 learning). The arbiter picks it for the same rows in both runs. The check now
+  holds a restored arbiter that keeps learning (0.1387) to no worse than scratch.
+
 ## Cross-run state (2026-11-20)
 
 `FieldEvolution::exportState`/`restore` (`trech_field_evolution_v1`) carry the `MethodArbiter`
@@ -365,7 +412,15 @@ Reading:
   The drives are linear in the physics, so an affine law per domain is enough; nonlinearity
   enters through domain splits.
 - **Ranking an abstaining method by its own cells.** It looks best because it skips the hard
-  cells. Compare against full-coverage methods and the oracle (`rmse_common`, `coverage`).
+  cells. Compare against full-coverage methods and the oracle (`rmse_common`, `coverage`), and
+  compare the arbitration with it on those cells (`arbitrated_rmse_own`).
+- **Ranking methods on a call with no elapsed interval.** Every method then answers the observed
+  state, and only mapping round-off differs. A leader chosen on it decides the next call blind
+  (the furnace's heating window cost 44.9 K against 39.9 K). Let such a call train the error laws
+  and rank nothing.
+- **Overriding evidence with a consensus guard.** Sending an element to the median prior when
+  the method predictions contradict its predicted error fired on a fifth of the selections and
+  wrecked the furnace's later windows (2026-12-05).
 - **Reading a surrogate's gain as its own selection.** On the slab's held-out regime the
   checkpoint was selected for 0.2 % of cells, yet the arbitrated error fell from 0.115 to 0.046:
   an extra accurate candidate moves the median prior used before evidence, possibly to another
