@@ -193,8 +193,11 @@ FieldEvolution::FieldEvolution(FieldRegion region, std::vector<std::array<double
     for (std::size_t j = 0; j < i; ++j)
       if (region.walls[j].face == w.face) throw std::invalid_argument("boundary wall '" + w.face + "' declared twice");
   }
-  if (!(options.cellMm > 0) || !(options.machTarget > 0) || !(options.twinRatio > 1) || !(options.conductiveTau > 0.5))
+  if (!(options.cellMm > 0) || !(options.machTarget > 0) || !(options.twinRatio > 1) || !(options.conductiveTau > 0.5) ||
+      !(options.waveCourant > 0 && options.waveCourant <= 1))
     throw std::invalid_argument("invalid field-evolution options");
+  if (!fieldQuantityKnown(properties.quantity))
+    throw std::invalid_argument("properties.quantity '" + properties.quantity + "' is not one of scalar, free_surface_height");
   if (!fieldReferenceKindKnown(options.referenceKind))
     throw std::invalid_argument("reference_kind '" + options.referenceKind +
                                 "' is not one of teacher, analytic, measured, geant4, unlabelled");
@@ -342,6 +345,8 @@ nlohmann::json FieldEvolution::summary() const {
   for (const auto& [name, why] : s.excluded.items())
     out["methods"][name] = {{"available", false}, {"family", why.at("family")}, {"reason", why.at("reason")}};
   out["registered_methods"] = methodNames();
+  // What the values are, when not the default transported scalar (scalar summaries are unchanged).
+  if (s.sys.properties.quantity != "scalar") out["quantity"] = s.sys.properties.quantity;
   // Which offline field surrogates the engine loaded, by content, and which files it skipped.
   if (const auto& found = discoverFieldSurrogatesFromEnvironment(); !found.is_null()) out["field_surrogates"] = found;
   if (s.frozen) out["restored"] = "frozen";

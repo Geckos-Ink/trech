@@ -48,6 +48,7 @@ flowchart LR
 | `lattice_conductive` | Uses a D3Q7 scalar lattice for diffusion and exchanges, with zero-flux walls. Each step's exchange moves a cell toward its target by the fraction rate·dt, without passing it while that fraction is at most 1 (the [relaxation-source law](formal_laws.md)). A lattice method whose fraction would exceed 1 in any cell fails with a reason and drops out of the arbitration instead of overshooting; the committed lamp and furnace stay below 0.031. If a cell's value becomes non-finite (infinite or NaN), the lattice stops before that step changes anything and the method drops out with a reason naming the failing step; before 2026-11-30 a scalar-only lattice kept stepping and only its growing error removed it. The fraction is the explicit rate·dt, the same step the lamp's and furnace's reference columns take; the exact 1 − exp(−rate·dt) matched those references slightly worse. |
 | `lattice_dirichlet` | The same lattice with the declared `boundary.walls` held at their values. It is a candidate only when walls are declared. The walls are the only place the field gains or loses its total, and a channel between two walls settles on the exact linear profile between their values (the [Dirichlet-wall law](formal_laws.md)). |
 | `lattice_convective` | Couples D3Q19 flow and D3Q7 scalar transport with buoyancy. Each step adds exactly the buoyancy force's momentum to a cell and no mass (the [Guo-force law](formal_laws.md)), and the temperature is carried at the flow's velocity (the [advection-flux law](formal_laws.md)). The buoyancy is measured about the instantaneous mean temperature, so it sums to zero and a uniformly warming region gains no momentum from it (the [mean-buoyancy law](formal_laws.md)). Each step updates flow and temperature simultaneously from the start-of-step state, so their order does not matter (the [step-order law](formal_laws.md)). When walls are declared, its temperature lattice and its twin hold them by the same links as `lattice_dirichlet`, with a timestep short enough to place them as exactly (it then matches `lattice_dirichlet` on the two-wall conduction test), so a heated floor under a cooled roof can drive convection. Between such walls a still layer starts to roll at the Rayleigh number linear stability predicts: the lattice test finds the onset at Ra 1714 against 1708.5. Here Ra = g·β·ΔT·H³/(ν·κ) compares buoyancy with viscous and thermal damping across a layer of height H. If a cell reaches a non-positive density, a non-finite momentum or a non-finite temperature, the lattice stops before that step changes anything and the method drops out of the arbitration with a reason naming the failing step and the time of the last completed one, for example `lattice diverged (nonphysical state) in step 154 of 400, after t = 12.3 s` (the [stop law](formal_laws.md)). |
+| `lattice_shallow_water` | Only for a field declared as a free-surface height (`properties.quantity: "free_surface_height"`, since 2026-12-05). A D2Q9 shallow-water lattice over the region's horizontal extent carries each column's depth and its depth-averaged velocity under the declared gravity (the body acceleration's z component), any horizontal acceleration (x, y) and the viscosity. The velocity is the method's own hidden state: it starts at rest, is never observed, and is kept when the depths are nudged to a reference, so the method carries a wave from one call to the next. It is excluded on any other field, on cells stacked in one column, with declared `boundary.walls`, or without downward gravity. See [Free-surface fields](#free-surface-fields). |
 | `learned_operator` | Learns cell increments from earlier transitions. It can abstain when a cell's context is outside its support. |
 | `neighbour_set_operator` | Learns one transport law from earlier transitions and applies it to every cell's set of face neighbours. For each neighbour it forms four pair terms from the two values: their difference *d*, *d* times their mean, *d* times the mean squared, and *d*·\|*d*\|. Each term is weighted by the shared face's conductance (area over centre distance) and summed over the set, so the order of the neighbours never matters. A declared wall the cell touches joins the set at the wall's value. One linear readout over these sums and the call's exchange and load drives is fitted by ridge regression. The mean-dependent and \|*d*\| terms enter only when a BIC test says they reduce the error enough. Because every cell uses the same law and every pair term changes sign when the two cells swap, what one cell gains its neighbour loses: a closed field keeps its volume-weighted total (the [neighbour-set law](formal_laws.md)). The fitted first weight is an effective diffusivity, reported in `inferred_transport` next to the declared one. A prediction never leaves the range of the field, its exchange targets and its walls before the load is added. It abstains before its first fit and where a cell is far outside the rows it was fitted on. |
 
@@ -92,6 +93,74 @@ compare candidate coverage. The short run illustrates the output format. The lon
 contains the phase-by-phase results and the compute budget.
 
 </details>
+
+## Free-surface fields
+
+A field can also be the **height of a free liquid surface**: one declared cell per column of
+liquid (cells must not overlap in x–y), each value the surface height in mm above the
+region's bottom face. Declare it with `properties.quantity: "free_surface_height"` and a
+downward body acceleration. For example, a validation companion grading a 400 mm basin filled
+to 20 mm might declare:
+
+```js
+ctx.evolveField({
+  name: "basin_surface", time_s: t, reference_kind: "analytic",
+  region: { shape: "box", size_mm: [400, 20, 100] },
+  cells: { min_mm: columnsMin, max_mm: columnsMax },   // 20 columns of 20 mm, z from 0 to 100
+  values: heightsMm,                                     // about 20 mm each
+  properties: { quantity: "free_surface_height", kinematic_viscosity_m2_s: 1e-4,
+                body_acceleration_m_s2: [0, 0, -9.81] },
+  reference: observedHeightsMm,
+});
+```
+
+The scalar lattices need a diffusivity, so on such a field they are excluded with "no positive
+scalar diffusivity declared" unless one is declared. `lattice_shallow_water` joins the
+arbitration beside `learned_operator`, `neighbour_set_operator` and `persistence`.
+
+**What the method solves.** The depth-averaged (shallow-water) mass and momentum equations
+over a flat bed, by Zhou's D2Q9 lattice Boltzmann scheme (2004). Box faces are free-slip walls
+(the liquid slides along them); a cylinder's side is a staircase of no-slip nodes. Its time step
+makes the fastest long wave cross `options.wave_courant` (default 0.3, at most 1) of a lattice
+cell per step at the highest declared level. Each call is reached exactly: the interval is split
+into the fewest steps no longer than that, and the lattice is rescaled when the step changes,
+keeping every column's depth and physical velocity. The equilibrium's moments, the force and
+source terms, the nudge, the rescale and the non-negative starting state are proved in Lean
+(the [shallow-water law](formal_laws.md)).
+
+**What the tests show.** In `trech_shallow_water` the kernel keeps a lake at rest exactly and a
+closed basin's volume to 1e-15, a box seiche oscillates within 0.01 % of √(gH)·π/L, the first
+sloshing mode of a cylinder within 1.3 % of √(gH)·1.8412/R (the staircase wall), and a constant
+horizontal acceleration a tilts the surface to the slope a/g. In `trech_field_evolution_free_surface`
+the references are analytic solutions of the linearised shallow-water equations
+(`reference_kind: "analytic"`) at 0.5 % of the depth:
+
+| Reference (20 columns, calls every 0.05 s) | `lattice_shallow_water` | `learned_operator` | `neighbour_set_operator` | `persistence` |
+| --- | --- | --- | --- | --- |
+| Standing wave (seiche), 9 s | 0.00009 mm | 0.00014 mm | 0.0086 mm | 0.0085 mm |
+| Travelling pulse (100 modes), 9 s | 0.0002 mm | 0.0030 mm | 0.0090 mm | 0.0098 mm |
+| Basin set into constant acceleration from rest, 4 s | 0.0010 mm | 0.0071 mm | 0.031 mm | 0.030 mm |
+
+The shallow-water lattice is selected for every cell of the pulse's later windows and for 93–100 %
+of the accelerated basin's. On the seiche the learned operator wins after its first window and
+is exact there: one standing mode makes each cell a damped oscillator, whose next value is an
+affine function of its level and its recent change, the operator's own context. A travelling
+pulse is not, which is where carrying a velocity matters.
+
+**Limits** (each queued in the [lattice roadmap](../../AGENTS/engine/lattice/ROADMAP.md#priority-queue)):
+
+- long waves only: no dispersion, so a wave whose length is not much larger than the depth
+  (kH ≳ 0.5, such as the sloshing of a glass of water) runs too fast;
+- verified against linear references only. At 5 % of the depth the lattice departs from the
+  linear solution by about a tenth of a call's change, as nonlinear advection should, but no
+  nonlinear analytic solution checks it yet;
+- a compressive wave damps at (τ − ½)(1 − gH)k²/2 per step, about 2.7 times the ν k²/2 of the
+  shallow-water equations at the default Courant number. That rate follows from the
+  equilibrium's third moment (proved in Lean) and is measured to 0.1 %;
+- below τ = 0.501 the lattice runs at that floor: water at 10 mm cells runs at about 5·10⁻⁶ m²/s
+  instead of 10⁻⁶, and the summary reports `tau_floor_applied` and `lattice_viscosity_m2_s`;
+- a flat bed, no wetting and drying (a column that empties fails the method), and a body
+  acceleration that is constant over the run, so a shaken container cannot be declared yet.
 
 ## How selection uses evidence
 

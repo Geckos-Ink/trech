@@ -36,3 +36,4 @@ public import Trech.Methods.Rates
 public import Trech.Methods.Timestep
 public import Trech.Methods.Projection
 public import Trech.Methods.NeighbourSet
+public import Trech.Methods.ShallowWater

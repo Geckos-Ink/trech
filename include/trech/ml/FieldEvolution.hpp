@@ -15,15 +15,17 @@ namespace trech::ml {
 // statistically by the engine, never by the scenario.
 //
 // A scenario declares only its system: the region, its own field cells and current values,
-// the transport properties it inferred (kinematic viscosity, scalar diffusivity, expansion per
-// field unit, body acceleration), any faces held at a boundary value (FieldRegion::walls) and the
+// what its values are (a transported scalar or a free-surface height), the transport properties
+// it inferred (kinematic viscosity, scalar diffusivity, expansion per field unit, body
+// acceleration), any faces held at a boundary value (FieldRegion::walls) and the
 // exchanges at its cells (relaxation rate/target, load).
 // Optionally it passes a reference field (a validation teacher or a measurement) at each time.
 //
 // On the first call every method of the engine's field-method registry (FieldMethods.hpp) is
 // built for the declared system; a method that cannot represent it records why and is not a
 // candidate. Built-ins: lattice_convective, lattice_conductive, lattice_dirichlet (only with
-// declared boundary walls), learned_operator, neighbour_set_operator, persistence; then any
+// declared boundary walls), lattice_shallow_water (only for a field declared as a free-surface
+// height, FieldProperties::quantity), learned_operator, neighbour_set_operator, persistence; then any
 // offline-trained field surrogate the engine was given (TRECH_FIELD_MODELS, FieldMethods.hpp).
 // Every candidate advances on the same clock from the same observed state; a MethodArbiter
 // (MethodArbiter.hpp) over the call context predicts each method's error BEFORE learning the

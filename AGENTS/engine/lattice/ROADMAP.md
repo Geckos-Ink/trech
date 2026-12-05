@@ -21,7 +21,10 @@ dated record below, and queue its residuals in the same change.
 - **P2** · R4 · Teacher-only grading. On the lamp and the furnace, the reference is the scenario's own authored column or operator output. The `learned_operator`'s wins (0.067 K lamp, 2.3 K furnace on its cells) therefore measure how well it distils that teacher, not physical accuracy. The summary labels them since 2026-12-03 (`reference_kind: "teacher"`, `independent_anchor: false`, [record](#2026-12-03--convective-walls-and-the-reference-kind)). Remaining: add a teacher-free score next to them: twin self-consistency for every method, or a Geant4/measured anchor where one exists. Gate 4 (independent anchor) still blocks adoption until then. ([detail](AGENTS.md#recorded-arbitration-on-the-lava-lamp-default-600-s-2026-11-19))
 - **P2** · R4 · Twin evidence is biased high. The self-consistency twin is coarser than the main lattice (`twin_ratio` default 1.5, `FieldMethods.hpp`), so the twin-vs-main difference overstates the main lattice's own error. Where no reference exists, that biases the arbiter against the lattice methods. Estimate the main lattice's error instead, for example with a Richardson-style correction from two twin ratios or a finer twin on a sub-window, and check on the lamp that the corrected estimate tracks the reference-graded error. ([detail](AGENTS.md#recorded-arbitration-on-the-lava-lamp-default-600-s-2026-11-19))
 - **P2** · R2 · The furnace's declared diffusivity, the cascade `conduction_coefficient` (0.0185 s⁻¹ per face) times pitch², makes the conductive lattice 74–85 K off in every window. The run's own illustrative pair law is 0.004 s⁻¹ for batch|batch. Either the cascade output or the declaration mapping is wrong; the engine's verdict says the declared property does not describe the charge. Reconcile them, and the floor/roof coupling declared at the same coefficient. Since 2026-12-04 the engine measures it: `neighbour_set_operator` infers 1.5 mm²/s from the run's own field (pair law × pitch² = 1.6 mm²/s, declared 7.4 mm²/s) and an exchange weight of 0.57 on the declared floor/roof rate. ([detail](AGENTS.md#recorded-arbitration-on-the-glass-furnace-default-150-ticks-2026-11-19))
-- **P2** · R3 · More registered methods: a free-surface lattice. The registry takes it as one `registerFieldMethod` call. (`lattice_dirichlet` landed 2026-11-28; the neighbour-set operator 2026-12-04; offline-trained surrogate checkpoints 2026-12-05.) ([detail](AGENTS.md#points-to-keep-stable))
+- **P2** · R3 · Dispersive free surfaces: `lattice_shallow_water` (2026-12-05) is the long-wave limit, so a wave whose length is not much larger than the depth runs too fast (linear theory: ω² = g k tanh(k H) against g H k²; at kH = 0.8 it is 9 % fast). The glass of water's first sloshing mode has kH ≈ 3. Register a dispersive free-surface method (a Boussinesq-type or non-hydrostatic layer scheme, or a 3D free-surface lattice tracking a fill fraction) and grade both on a deep-water seiche. ([detail](#2026-12-05--free-surface-shallow-water-lattice))
+- **P2** · R5 · Nonlinear free-surface verification: the shallow-water lattice is graded only against linear references at 0.5 % of the depth. At 5 % it departs from the linear seiche by about a tenth of a call's change, as nonlinear advection should, but nothing checks that departure. Add a nonlinear analytic case (Stoker's dam break over a wet bed, or Thacker's oscillation in a paraboloid once a bed is supported) to `trech_shallow_water` and to the free-surface field case. ([detail](#2026-12-05--free-surface-shallow-water-lattice))
+- **P3** · R3 · Shallow-water lattice numerics: a compressive wave damps at (τ − ½)(1 − gH)k²/2, 2.7 times the shallow-water equations' ν k²/2 at the default Courant number (the equilibrium's third moment is h u whatever g h, `Trech.Methods.ShallowWater.feq_third_xxx`); a multiple-relaxation-time collision with its own bulk rate could remove it. Also: free-slip curved walls for cylinders (the no-slip staircase puts the first sloshing mode 1.3 % low at R = 24 nodes), non-flat beds, wetting and drying, and a linear sub-cell reconstruction for nudges, which today spread a cell's residual evenly over its nodes. ([detail](#2026-12-05--free-surface-shallow-water-lattice))
+- **P2** · R3 · Time-varying body acceleration: `FieldProperties::bodyAccelerationM2S` is fixed when a field is created, so a shaken container (the `glass_of_water_shaken` free surface in the glass frame) cannot be declared. Accept a per-call acceleration in `ctx.evolveField` (an exchange-like input every method sees, also usable by the convective lattice), keeping the config hash of fields that do not use it. ([detail](#2026-12-05--free-surface-shallow-water-lattice))
 - **P2** · R3 · A field surrogate trained on a real system. Harvest the lamp's and the furnace's transitions (`options.record_transitions` in their validation companions, emitted under a tag), train with `trech-train-surrogate --source hook_emits --expand`, commit the checkpoint, and grade it held out (lamp heater 318 K, furnace 1820 K) against the online learners. Only the test's slab trains one today. On its held-out regime it lowers the arbitrated error only through the median prior: it is selected for 0.2 % of cells, and the online neighbour-set operator predicts better (0.008 against 0.019). ([detail](#2026-12-05--offline-trained-field-surrogates))
 - **P2** · R4 · Provenance of field surrogates. Checkpoints from `TRECH_FIELD_MODELS` are named by SHA-256 in the field summary (`field_surrogates`, per-method `sha256`), but not in `trech_provenance.jsonl` `models_loaded` or the trech-ml usage journal, and the config hash does not change with the variable. Record them in the run_end provenance record and the store journal. ([detail](#2026-12-05--offline-trained-field-surrogates))
 - **P3** · R3 · Field surrogate edges: an input that was constant in training (`interval_s` on a fixed frame clock) has a measured radius of 0, so any other value makes the checkpoint abstain on every cell; decide whether the trainer should widen such inputs. A TorchScript checkpoint with its `.io.json` sidecar meets the contract but is not yet tested as a field method. An exported field state lists its candidates, so a state exported under another `TRECH_FIELD_MODELS` set does not restore. ([detail](#2026-12-05--offline-trained-field-surrogates))
@@ -39,16 +42,70 @@ dated record below, and queue its residuals in the same change.
 - **P2** · R3 · Declare continuum fields in more scenarios:
   - solute transport in `testscenario_osmotic`/`testscenario_efflux`, a particle-count field that needs a `sphere` region and noise-aware grading;
   - the `aerodynamics_reference` gas, which is strict-only today and needs a predictive switch; its compressible flow is outside every current method, so persistence or the learned operator should emerge;
-  - the `glass_of_water_shaken` free surface.
+  - the `glass_of_water_shaken` free surface: column heights of the particle surface in the glass frame, declared as `quantity: "free_surface_height"` (the method exists since 2026-12-05; the shaking needs the time-varying acceleration above, and its sloshing is deep water, see dispersive free surfaces).
 
   ([detail](AGENTS.md#goal))
 - **P2** · R4 · Deterministic learner capacity. `hostComputeBudget()` times the host, so unpinned predictive arbitration varies run to run (furnace middle window 0.39–0.70 K). Recorded runs pin `TRECH_COMPUTE_BUDGET` and the summary records it. Decide whether engine-internal learners should take a declared capacity by default. ([detail](AGENTS.md#points-to-keep-stable))
 - **P2** · R2 · A cascade output for the carrier's own viscosity: the lamp's declaration borrows the effective dynamic viscosity that drives wax drag. ([detail](AGENTS.md#recorded-arbitration-on-the-lava-lamp-default-600-s-2026-11-19))
 - **P2** · R7 · Cost: the convective lattice dominates (3.9·10⁸ cell-steps on the lamp) yet is selected for 1–3 % of cells. Its free-fall timestep bound is ≈50× more conservative than the observed flow (Mach 0.0026). Add a deterministic, observed-Mach-controlled dt and kernel speed-ups (loop fusion, deterministic threading). Consider letting the arbiter's evidence pause a method that has not been selected for many calls, with a periodic probe. ([detail](AGENTS.md#recorded-arbitration-on-the-lava-lamp-default-600-s-2026-11-19))
 - **P2** · R5 · Temporal convergence of the convective lattice (Mach target 0.15 → 0.075) since the staggered-mode fix, and an independent 3D convection anchor with uncertainty at the lamp's aspect ratio. ([detail](#promotion-gates))
+- **P3** · R5 · Lattice clocks start at 0: `LatticeRun::time` (the convective, conductive and Dirichlet lattices) is 0 when built, so a field first declared at t > 0 integrates from 0 to t on its first call while every other method starts from the declared state. `lattice_shallow_water` starts at the first call's time (2026-12-05, tested). Check the lamp's and the furnace's first `time_s`; if either is positive, start the lattices there and re-pin their records in the same change. ([detail](#2026-12-05--free-surface-shallow-water-lattice))
 - **P3** · R6 · Studio: show the per-cell selection, method fields, coverage, policies and per-method error domains from the `field_evolution` emits. ([detail](AGENTS.md#source-map))
 - **P3** · R5 · Measure the residual after overlap nudging on non-aligned grids in the lamp and furnace, including the convective twin, and compare it with their graded one-step error before changing the correction. ([detail](#overlap-projection-and-nudging))
 - **gated** · Adoption (owner): once the gates below pass, decide whether a scenario such as the lamp adopts the engine's arbitrated `field` instead of its authored column, retiring the column to a validation reference through the [migration ledger](../../scenarios/migrations/ROADMAP.md). ([detail](#promotion-gates))
+
+## 2026-12-05 — Free-surface (shallow-water) lattice
+
+- [x] Kernel `trech::lattice::ShallowWater` ([`ShallowWater.hpp`](../../../include/trech/core/ShallowWater.hpp)):
+  D2Q9 BGK with Zhou's shallow-water equilibrium, Zhou's body-force term, a zero-momentum
+  relaxation/constant source, free-slip box walls (specular reflection at the half-way plane, a
+  permutation because a box is a product domain) or bounce-back staircase walls, `nudgeDepth`
+  (keeps each velocity) and `rescaleTime` (keeps each depth and physical velocity; the
+  non-equilibrium part is scaled by the step ratio to first order). Built with
+  `-ffp-contract=off`.
+- [x] `trech_shallow_water` (new CTest entry, 0.3 s in Release): equilibrium moments; a lake at rest
+  stays at rest (box and cylinder); a disturbed closed basin keeps its volume to 1e-15; a box
+  seiche at √(gH)·π/L within 0.011 %; a cylinder's first sloshing mode at √(gH)·1.8412/R within
+  1.28 % (staircase); a constant horizontal acceleration tilts the surface to a/g within 10⁻⁶;
+  relaxation and constant sources exact; a nudge keeps velocities; a seiche advanced at
+  alternating steps matches the fixed step within 4·10⁻⁶ of a 10⁻² amplitude.
+- [x] Development finding, now a test: the seiche decays at 1.0975·10⁻⁴ per step against
+  ν k²/2 = 4.02·10⁻⁵. Chapman–Enskog on this equilibrium gives a longitudinal viscosity
+  (τ − ½)(1 − gH), not ν = (τ − ½)/3: 1.0964·10⁻⁴, within 0.1 % of the measurement. The test
+  asserts the derived rate; the difference from the shallow-water equations is queued.
+- [x] Method `lattice_shallow_water` registered in `FieldMethods.cpp` (one `registerFieldMethod`
+  entry), applicable only to `properties.quantity: "free_surface_height"` (new
+  `FieldProperties::quantity`, default `scalar`, unknown values refused), one cell per column,
+  downward gravity, no declared walls. Columns map to nodes by horizontal overlap. The step is
+  set by `options.wave_courant` (new, default 0.3, in (0, 1]) at the highest declared level; each
+  call is reached exactly by the fewest steps no longer than that, rescaling when the step
+  changes (uniform calls rescale once). τ = ½ + 3ν dt/dx², floored at 0.501 (stable down to
+  0.5005 in a development sweep up to 30 % disturbances); the summary reports the floor and the
+  viscosity the lattice runs with. Descriptors `froude`, `surface_slope`. A column that empties
+  fails the method. Before the exact-time step, the lattice lagged each call by up to one step;
+  the per-call step removed that lag.
+- [x] `trech_field_evolution_free_surface` (case 9, about 50 s, learner-bound): a 400 × 20 mm basin, 20 columns, 20 mm deep,
+  calls every 0.05 s, `reference_kind: "analytic"` (linearised shallow-water solutions with the
+  declared ν, at 0.5 % of the depth):
+  - seiche: shallow-water lattice 0.00009 mm against 0.0085 (persistence) and 0.0086
+    (neighbour-set operator). The learned operator is exact after its first window (0.00014 over
+    the run): one standing mode is a per-cell damped oscillator, an affine law over the cell's
+    level and recent change;
+  - a travelling pulse (100 modes): 0.0002 mm against 0.0030 (learned operator), selected for
+    every cell of the later windows;
+  - a basin set into constant horizontal acceleration from rest: 0.0010 mm against 0.0071, the
+    last window's arbitration equal to it;
+  - exclusions: a scalar field, stacked cells, no gravity; water's viscosity reports the τ floor
+    (5·10⁻⁶ m²/s at 10 mm cells); an unknown quantity throws.
+  - a field first declared at t = 100 s starts its lattice there (the scalar lattices start at
+    0, queued above).
+  At 5 % of the depth the lattice's error against the linear seiche was 0.0082 of 0.085 for
+  persistence, whatever the cell size (20, 10, 5 mm): nonlinearity, not discretization. The
+  references therefore stay at 0.5 %, and nonlinear verification is queued.
+- [x] Lean pair `Trech.Methods.ShallowWater` ([formal roadmap](../formal/ROADMAP.md#shallow-water-equilibrium-2026-12-05)).
+- [x] No scenario declares a free surface yet: the lamp's and furnace's candidates are unchanged
+  (the method is excluded there, with its reason), and `trech_field_evolution_invariant` and the
+  cross-run restore pass unchanged.
 
 ## 2026-12-05 — Offline-trained field surrogates
 

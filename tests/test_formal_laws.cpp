@@ -9,6 +9,7 @@
 #include "trech/core/LatticeContinuum.hpp"
 #include "trech/core/Provenance.hpp"
 #include "trech/core/LatticeKinetic.hpp"
+#include "trech/core/ShallowWater.hpp"
 #include "trech/js/JsRuntime.hpp"
 #include "trech/ml/BoundedStep.hpp"
 #include "trech/ml/DecayedScore.hpp"
@@ -1087,6 +1088,123 @@ void projectionPairs() {
     }
   }
 }
+
+// Trech.Methods.ShallowWater on the shallow-water kernel (src/core/ShallowWater.cpp): its table is
+// the Lean D2Q9 table, its equilibrium has the proved moments on random states, and one step of a
+// uniform state adds a force's momentum and a source's depth exactly; a nudge keeps the velocity
+// and a time rescale the depth; the rest populations are non-negative at the wave-Courant bound.
+void shallowWaterPairs() {
+  namespace sw = trech::lattice;
+  std::ifstream in(std::string(TRECH_SOURCE_DIR) + "/formal/Trech/Methods/VelocitySets.lean");
+  std::stringstream buffer;
+  buffer << in.rdbuf();
+  const std::vector<double> lc = leanTable(buffer.str(), "D2Q9", "c"), lw = leanTable(buffer.str(), "D2Q9", "w");
+  std::vector<double> diff;
+  diff.push_back(lc.size() == 18 && lw.size() == 9 ? 0.0 : 1.0);
+  if (lc.size() == 18 && lw.size() == 9)
+    for (std::size_t k = 0; k < 9; ++k) {
+      diff.push_back(sw::kShallowCx[k] == lc[2 * k] && sw::kShallowCy[k] == lc[2 * k + 1] ? 0.0 : 1.0);
+      diff.push_back(sw::kShallowWeight[k] == lw[k] ? 0.0 : 1.0);
+    }
+  expect(formal::checkAgreement("shallow_water.table", "Trech.Methods.ShallowWater.feq_depth", diff,
+                                std::vector<double>(diff.size(), 0.0), 0.0, 0.0));
+
+  // Moments of the engine's equilibrium against the closed forms of the Lean theorems.
+  std::mt19937_64 rng(20261205);
+  std::uniform_real_distribution<double> depth(0.1, 20.0), speed(-0.2, 0.2), gravity(0.0, 0.05);
+  std::vector<double> got, want;
+  for (int s = 0; s < 200; ++s) {
+    const double h = depth(rng), ux = speed(rng), uy = speed(rng), g = gravity(rng);
+    double f[9];
+    sw::shallowWaterEquilibrium(h, ux, uy, g, f);
+    double m[8] = {0, 0, 0, 0, 0, 0, 0, 0};
+    for (int k = 0; k < 9; ++k) {
+      const double cx = sw::kShallowCx[k], cy = sw::kShallowCy[k];
+      m[0] += f[k]; m[1] += cx * f[k]; m[2] += cy * f[k];
+      m[3] += cx * cx * f[k]; m[4] += cy * cy * f[k]; m[5] += cx * cy * f[k];
+      m[6] += cx * cx * cx * f[k]; m[7] += cx * cx * cy * f[k];
+    }
+    const double exact[8] = {h, h * ux, h * uy, g * h * h / 2 + h * ux * ux, g * h * h / 2 + h * uy * uy,
+                             h * ux * uy, h * ux, h * uy / 3};
+    got.insert(got.end(), m, m + 8);
+    want.insert(want.end(), exact, exact + 8);
+  }
+  expect(formal::checkAgreement("shallow_water.equilibrium_moments", "Trech.Methods.ShallowWater.feq_third_xxx", got, want,
+                                1e-13, 1e-13));
+
+  // One step of a uniform resting state in a free-slip box: the centre node's momentum gains the
+  // force density h a (force_moment_x) and its depth the constant source (source_depth), with no
+  // source momentum (source_momentum_x).
+  const double H = 6.0, ax = 3e-4, ay = -1e-4, k = 2e-3;
+  sw::ShallowWaterSpec spec;
+  spec.nx = spec.ny = 9; spec.freeSlipBox = true; spec.gravity = 0.02; spec.tau = 0.8;
+  spec.initialDepth = [H](int, int) { return H; };
+  {
+    auto forced = spec;
+    forced.acceleration = {ax, ay};
+    sw::ShallowWater w(forced);
+    w.advance(1);
+    const int c = w.at(4, 4);
+    const double h = w.depth()[static_cast<std::size_t>(c)];
+    expect(formal::checkAgreement("shallow_water.force_step", "Trech.Methods.ShallowWater.force_moment_x",
+                                  {h, h * w.ux()[static_cast<std::size_t>(c)], h * w.uy()[static_cast<std::size_t>(c)]},
+                                  {H, H * ax, H * ay}, 1e-15, 1e-13));
+  }
+  {
+    sw::ShallowWater w(spec);
+    for (auto& v : w.constant()) v = k;
+    w.advance(1);
+    std::vector<double> state;
+    for (std::size_t n = 0; n < w.count(); ++n) { state.push_back(w.depth()[n] - H); state.push_back(w.ux()[n]); state.push_back(w.uy()[n]); }
+    std::vector<double> exact;
+    for (std::size_t n = 0; n < w.count(); ++n) { exact.push_back(k); exact.push_back(0.0); exact.push_back(0.0); }
+    expect(formal::checkAgreement("shallow_water.source_step", "Trech.Methods.ShallowWater.source_momentum_x", state, exact,
+                                  1e-15, 1e-12));
+  }
+  // A moving state: a nudge adds its depth and keeps each velocity (nudge_depth, nudge_momentum_x);
+  // velocities are recomputed as sum(e f) / h, which cancels populations of order g h^2 against a
+  // momentum 10^3 times smaller, hence the absolute floor;
+  // a rescale keeps each depth and scales the lattice velocity by r (rescale_depth,
+  // rescale_momentum_x).
+  {
+    auto moving = spec;
+    moving.initialDepth = [H](int x, int y) { return H + 0.3 * std::sin(0.7 * x) * std::cos(0.4 * y); };
+    sw::ShallowWater w(moving);
+    w.advance(5);
+    const auto h0 = w.depth(), ux0 = w.ux(), uy0 = w.uy();
+    std::vector<double> delta(w.count());
+    for (std::size_t n = 0; n < delta.size(); ++n) delta[n] = 0.01 * std::cos(static_cast<double>(n));
+    w.nudgeDepth(delta);
+    std::vector<double> a, b;
+    for (std::size_t n = 0; n < w.count(); ++n) {
+      a.push_back(w.depth()[n] - h0[n]); b.push_back(delta[n]);
+      a.push_back(w.ux()[n]); b.push_back(ux0[n]);
+      a.push_back(w.uy()[n]); b.push_back(uy0[n]);
+    }
+    expect(formal::checkAgreement("shallow_water.nudge", "Trech.Methods.ShallowWater.nudge_momentum_x", a, b, 1e-13, 1e-12));
+    const double r = 0.7;
+    const auto h1 = w.depth(), ux1 = w.ux(), uy1 = w.uy();
+    w.rescaleTime(r, spec.gravity * r * r, 0.5 + (spec.tau - 0.5) * r, {0.0, 0.0});
+    a.clear(); b.clear();
+    for (std::size_t n = 0; n < w.count(); ++n) {
+      a.push_back(w.depth()[n]); b.push_back(h1[n]);
+      a.push_back(w.ux()[n]); b.push_back(r * ux1[n]);
+      a.push_back(w.uy()[n]); b.push_back(r * uy1[n]);
+    }
+    expect(formal::checkAgreement("shallow_water.rescale", "Trech.Methods.ShallowWater.rescale_momentum_x", a, b, 1e-13, 1e-12));
+  }
+  // rest_nonneg at g h = 1 (wave_courant 1, the option's bound) and the negative control at 1.3.
+  for (const auto& [gh, check, pass] : std::vector<std::tuple<double, const char*, bool>>{
+           {1.0, "shallow_water.rest_nonneg", true}, {1.3, "shallow_water.rest_negative_control", false}}) {
+    double f[9];
+    sw::shallowWaterEquilibrium(4.0, 0.0, 0.0, gh / 4.0, f);
+    expect(formal::checkWithinBounds(check, pass ? "Trech.Methods.ShallowWater.rest_nonneg" : "",
+                                     std::vector<double>(f, f + 9), std::vector<double>(9, 0.0),
+                                     std::vector<double>(9, 1e300), 0.0),
+           pass);
+  }
+}
+
 
 // Trech.Methods.NeighbourSet on the registered neighbour_set_operator, driven directly with a
 // restored law that uses all four pair functions (weights 5, 3, -2, 1; drives 0). On an
@@ -3853,6 +3971,7 @@ int main(int argc, char** argv) {
     timestepPairs();
     projectionPairs();
     neighbourSetPairs();
+    shallowWaterPairs();
     wallPairs();
     transitionPairs();
     transitionConservation();

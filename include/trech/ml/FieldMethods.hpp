@@ -32,6 +32,12 @@ struct FieldRegion {
 bool fieldRegionHasFace(const std::string& shape, const std::string& face);
 
 struct FieldProperties {
+  // What the field's values are. "scalar" (the default): a transported scalar such as a
+  // temperature or a concentration. "free_surface_height": the height (mm) of a free liquid
+  // surface above the region's bottom face (z-), one declared cell per column of liquid; the
+  // body acceleration's z component is then gravity and its x, y components a horizontal
+  // acceleration of the container frame.
+  std::string quantity = "scalar";
   double kinematicViscosityM2S = 0.0;
   double diffusivityM2S = 0.0;
   double expansionPerUnit = 0.0;      // relative density change per field unit (Boussinesq)
@@ -43,6 +49,7 @@ struct FieldEvolutionOptions {
   double machTarget = 0.15;           // lattice Mach number of the free-fall velocity bound
   double twinRatio = 1.5;             // twin cell / main cell for self-consistency evidence
   double conductiveTau = 1.0;         // relaxation time of the conduction-only lattice
+  double waveCourant = 0.3;           // shallow-water lattice: wave celerity sqrt(g h) * dt / dx
   std::size_t minElements = 32;       // learner rows per split side (arbitration, learned methods)
   std::uint64_t seed = 0;
   // What the reference that grades the methods is, reported in the summary so a reader can tell
@@ -59,6 +66,8 @@ struct FieldEvolutionOptions {
 // The reference kinds FieldEvolutionOptions::referenceKind accepts, and whether each is
 // independent of the scenario (an anchor) rather than its own authored output.
 bool fieldReferenceKindKnown(const std::string& kind);
+// The field quantities FieldProperties::quantity accepts.
+bool fieldQuantityKnown(const std::string& quantity);
 bool fieldReferenceKindIndependent(const std::string& kind);
 
 struct FieldEvolutionInput {

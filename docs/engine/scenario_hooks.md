@@ -128,7 +128,12 @@ choice is statistical); strict mode returns `null`. The arbiter persists across 
 - `cells`: `{min_mm: [[x,y,z]…], max_mm: [[x,y,z]…]}`, the caller's own field cells;
 - `values`: the initial field per cell;
 - `properties`: `kinematic_viscosity_m2_s`, `diffusivity_m2_s`, `expansion_per_unit`,
-  `body_acceleration_m_s2`;
+  `body_acceleration_m_s2`, and optional `quantity`: what the values are. `"scalar"` (the
+  default) is a transported scalar such as a temperature. `"free_surface_height"` (since
+  2026-12-05) is the height in mm of a free liquid surface above the region's bottom face, one
+  cell per column; the body acceleration's z component is then gravity and its x, y components
+  a horizontal acceleration of the container. It makes `lattice_shallow_water` a candidate
+  ([free-surface fields](field_evolution.md#free-surface-fields)); any other value throws;
 - optional `boundary`: `{walls: [{face, value}…]}`, faces of the region held at a declared
   value in field units (Dirichlet walls). Box faces are `x-`, `x+`, `y-`, `y+`, `z-` and `z+`;
   cylinder faces are `z-` (bottom), `z+` (top) and `side`. An unknown face, a repeated face or
@@ -145,7 +150,8 @@ choice is statistical); strict mode returns `null`. The arbiter persists across 
   summary adds a `grading_note`, so a reader can tell distillation of a teacher from physical
   accuracy. It never changes a method, a selection or a number. Both lava-lamp and furnace
   companions declare `"teacher"`;
-- optional `options`: `cell_mm`, `mach_target`, `twin_ratio` and `min_elements`. These are
+- optional `options`: `cell_mm`, `mach_target`, `twin_ratio`, `wave_courant` (the shallow-water
+  lattice's long-wave Courant number, default 0.3, in (0, 1]) and `min_elements`. These are
   method numerics, not a choice of method. `options.warm_start` restores the learned state an
   earlier run exported (`export_state`), and `options.frozen: true` deploys it unchanged: the
   arbiter and the learned operator select and grade, but learn nothing. That is the held-out

@@ -25,6 +25,12 @@
 //     held-out regime the checkpoint joins the arbitration with no other change, beats the
 //     lattice on the declared system, abstains where a cell's inputs leave its training domain,
 //     and its exported state refuses a different checkpoint.
+//  9. a declared free-surface height: lattice_shallow_water, excluded on every scalar field, on
+//     stacked cells and without gravity, beats the first-order methods 20-fold on the analytic
+//     standing wave (seiche) of the linearised shallow-water equations (one standing mode is a
+//     per-cell damped oscillator, which the learned operator represents exactly), and emerges on
+//     a travelling pulse and on the slosh of a basin set into constant horizontal acceleration
+//     from rest, where no per-cell or first-order law carries the wave.
 #include "trech/ml/FieldEvolution.hpp"
 #include "trech/ml/FieldMethods.hpp"
 #include "trech/ml/MethodArbiter.hpp"
@@ -799,15 +805,235 @@ void surrogates() {
   std::filesystem::remove_all(dir);
 }
 
+
+// 9. Free-surface height. A basin 400 mm long, 20 mm wide, 20 mm deep, declared as 20 columns of
+//    20 mm (one cell per column, each spanning the region's height). The references are analytic
+//    solutions of the linearised shallow-water equations with the declared viscosity nu,
+//      d(eta)/dt = -H du/dx,   du/dt = -g d(eta)/dx + a + nu d2u/dx2,
+//    in cell means: for a mode cos(k x) at rest, eta_k(t) = e^(-gt) (cos wt + (g/w) sin wt) with
+//    g = nu k^2 / 2 and w = sqrt(g H k^2 - g^2).
+struct BasinSpec {
+  double lengthMm = 400, widthMm = 20, heightMm = 100, depthMm = 20, viscosity = 1e-4, accelX = 0;
+  int columns = 20, layers = 1;
+  std::string quantity = "free_surface_height";
+  double gravity = 9.81;
+};
+
+FieldEvolution basin(const BasinSpec& b, const std::vector<double>& initial) {
+  std::vector<std::array<double, 3>> lo, hi;
+  const double w = b.lengthMm / b.columns, dz = b.heightMm / b.layers;
+  for (int l = 0; l < b.layers; ++l)
+    for (int c = 0; c < b.columns; ++c) { lo.push_back({c * w, 0, l * dz}); hi.push_back({(c + 1) * w, b.widthMm, (l + 1) * dz}); }
+  trech::ml::FieldRegion region;
+  region.shape = "box"; region.sizeMm = {b.lengthMm, b.widthMm, b.heightMm};
+  trech::ml::FieldProperties props;
+  props.quantity = b.quantity;
+  props.kinematicViscosityM2S = b.viscosity;
+  props.bodyAccelerationM2S = {b.accelX, 0, -b.gravity};
+  trech::ml::FieldEvolutionOptions opt;
+  opt.cellMm = 10; opt.minElements = 16; opt.seed = 11; opt.referenceKind = "analytic";
+  return FieldEvolution(region, lo, hi, props, initial, opt);
+}
+
+// Cell mean of cos(k x) over [x0, x1].
+double cosMean(double k, double x0, double x1) { return (std::sin(k * x1) - std::sin(k * x0)) / (k * (x1 - x0)); }
+
+double modeAt(double k, double nu, double gH, double t) {
+  const double g = 0.5 * nu * k * k, w = std::sqrt(gH * k * k - g * g);
+  return std::exp(-g * t) * (std::cos(w * t) + g / w * std::sin(w * t));
+}
+
+// Wave amplitudes stay at 0.5 % of the depth, where the linearised references hold; at 5 % the
+// lattice's nonlinear advection and the amplitude of h in the pressure differ from them by about
+// 10 % of a call's change (development measurement: seiche error 0.0082 of 0.085 for persistence,
+// whatever the lattice cell).
+constexpr double kAmplitude = 0.1;
+
+void freeSurface() {
+  const BasinSpec b;
+  const double L = b.lengthMm * 1e-3, H = b.depthMm * 1e-3, gH = b.gravity * H, wcol = b.lengthMm / b.columns;
+  // (a) Seiche: eta = H + A cos(pi x / L) at rest, 5 periods (T = 1.81 s), calls every 0.05 s.
+  {
+    const double A = kAmplitude, k = 3.14159265358979323846 / L;
+    auto reference = [&](double t) {
+      std::vector<double> v(static_cast<std::size_t>(b.columns));
+      for (int c = 0; c < b.columns; ++c)
+        v[static_cast<std::size_t>(c)] = b.depthMm + A * cosMean(k, c * wcol * 1e-3, (c + 1) * wcol * 1e-3) * modeAt(k, b.viscosity, gH, t);
+      return v;
+    };
+    auto evolution = basin(b, reference(0));
+    for (int frame = 0; frame <= 180; ++frame) {
+      trech::ml::FieldEvolutionInput in;
+      in.timeS = 0.05 * frame;
+      in.reference = reference(in.timeS);
+      evolution.step(in);
+    }
+    const auto s = evolution.summary();
+    print("free-surface seiche", s);
+    const auto& m = s.at("methods");
+    check(m.at("lattice_shallow_water").value("available", false), "the shallow-water lattice is not a candidate for a free surface");
+    for (const char* name : {"lattice_conductive", "lattice_convective"})
+      check(!m.at(name).value("available", true), std::string(name) + " represented a free surface without a declared diffusivity");
+    const auto& lat = m.at("lattice_shallow_water").at("lattice");
+    check(lat.at("side_walls") == "free_slip" && !lat.at("tau_floor_applied").get<bool>(),
+          "the seiche basin should have free-slip walls and the declared viscosity");
+    check(s.value("quantity", std::string()) == "free_surface_height", "the summary does not name the field's quantity");
+    const double sw = rmse(s, "lattice_shallow_water");
+    std::printf("seiche: shallow-water %.2e, learned operator %.2e (one standing mode is an affine law over level and "
+                "recent change, which the learned operator represents exactly)\n", sw, rmse(s, "learned_operator"));
+    for (const char* other : {"persistence", "neighbour_set_operator"})
+      check(sw < 0.05 * rmse(s, other), std::string("the shallow-water lattice did not beat ") + other + " on the seiche by 20x");
+  }
+  // (b) A travelling pulse: a hump at x0 = 0.3 L (sigma 25 mm, 1 mm high) at rest splits into two
+  //     pulses that run at c = sqrt(g H) and reflect at the walls. Its cosine series (100 modes,
+  //     each at its own frequency) is the reference: no per-cell law of the cell's own level and
+  //     recent change carries it, and a first-order neighbour law has no momentum.
+  {
+    const int modes = 100;
+    std::vector<double> a(static_cast<std::size_t>(modes + 1), 0.0);
+    const int quad = 8000;
+    for (int i = 0; i < quad; ++i) {
+      const double x = (i + 0.5) * L / quad, hump = std::exp(-0.5 * std::pow((x - 0.3 * L) / 0.025, 2));
+      for (int n = 0; n <= modes; ++n) a[static_cast<std::size_t>(n)] += hump * std::cos(n * 3.14159265358979323846 * x / L) * (L / quad);
+    }
+    for (int n = 0; n <= modes; ++n) a[static_cast<std::size_t>(n)] *= (n ? 2.0 : 1.0) / L;
+    auto reference = [&](double t) {
+      std::vector<double> v(static_cast<std::size_t>(b.columns));
+      for (int c = 0; c < b.columns; ++c) {
+        const double x0 = c * wcol * 1e-3, x1 = (c + 1) * wcol * 1e-3;
+        double eta = a[0];
+        for (int n = 1; n <= modes; ++n) {
+          const double kn = n * 3.14159265358979323846 / L;
+          eta += a[static_cast<std::size_t>(n)] * cosMean(kn, x0, x1) * modeAt(kn, b.viscosity, gH, t);
+        }
+        v[static_cast<std::size_t>(c)] = b.depthMm + kAmplitude * eta;
+      }
+      return v;
+    };
+    auto evolution = basin(b, reference(0));
+    for (int frame = 0; frame <= 180; ++frame) {
+      trech::ml::FieldEvolutionInput in;
+      in.timeS = 0.05 * frame;
+      in.reference = reference(in.timeS);
+      evolution.step(in);
+    }
+    const auto s = evolution.summary();
+    print("free-surface pulse", s);
+    const double sw = rmse(s, "lattice_shallow_water");
+    for (const char* other : {"persistence", "learned_operator", "neighbour_set_operator"})
+      check(sw < 0.25 * rmse(s, other), std::string("the shallow-water lattice did not beat ") + other + " on the pulse by 4x");
+    for (std::size_t w = 1; w < 3; ++w) {
+      const auto& p = s.at("phases").at(w);
+      const double own = p.at("methods").at("lattice_shallow_water").at("rmse").get<double>();
+      check(p.at("arbitrated_rmse").get<double>() <= 1.05 * own + 1e-4,
+            "the pulse's arbitration did not follow the shallow-water lattice (window " + std::to_string(w) + ")");
+      check(p.at("methods").at("lattice_shallow_water").at("selected_share").get<double>() > 0.8,
+            "the shallow-water lattice did not emerge on the pulse (window " + std::to_string(w) + ")");
+    }
+    check(s.at("methods").at("lattice_shallow_water").at("time_step_rescales").get<int>() == 1,
+          "uniform calls should rescale the lattice's time step once");
+  }
+  // (c) Constant horizontal acceleration a from rest: the surface sloshes about the tilt a / g.
+  //     (x - L/2) = -sum over odd n of 4 L / (n pi)^2 cos(n pi x / L), so
+  //     eta = H + (a/g) [(x - L/2) + sum_n 4 L / (n pi)^2 cos(k_n x) eta_kn(t)]  (mm, 99 odd modes).
+  {
+    BasinSpec bb = b;
+    bb.accelX = 0.2 * kAmplitude;
+    auto reference = [&](double t) {
+      std::vector<double> v(static_cast<std::size_t>(bb.columns));
+      for (int c = 0; c < bb.columns; ++c) {
+        const double x0 = c * wcol * 1e-3, x1 = (c + 1) * wcol * 1e-3;
+        double eta = 0.5 * (x0 + x1) - 0.5 * L;
+        for (int n = 1; n < 200; n += 2) {
+          const double kn = n * 3.14159265358979323846 / L;
+          eta += 4 * L / (kn * kn * L * L) * cosMean(kn, x0, x1) * modeAt(kn, bb.viscosity, gH, t);
+        }
+        v[static_cast<std::size_t>(c)] = bb.depthMm + 1e3 * bb.accelX / bb.gravity * eta;
+      }
+      return v;
+    };
+    auto evolution = basin(bb, reference(0));
+    for (int frame = 0; frame <= 80; ++frame) {
+      trech::ml::FieldEvolutionInput in;
+      in.timeS = 0.05 * frame;
+      in.reference = reference(in.timeS);
+      evolution.step(in);
+    }
+    const auto s = evolution.summary();
+    print("free-surface acceleration", s);
+    const double sw = rmse(s, "lattice_shallow_water");
+    for (const char* other : {"persistence", "learned_operator", "neighbour_set_operator"})
+      check(sw < 0.25 * rmse(s, other), std::string("the shallow-water lattice did not beat ") + other + " under acceleration by 4x");
+    const auto& p = s.at("phases").at(2);
+    check(p.at("arbitrated_rmse").get<double>() <= 1.05 * p.at("methods").at("lattice_shallow_water").at("rmse").get<double>() + 1e-4,
+          "the accelerated basin's last window did not follow the shallow-water lattice");
+  }
+  // (d) Exclusions: a scalar field, stacked cells, no gravity; (e) water's viscosity takes the
+  //     BGK floor and reports the lattice viscosity it runs with.
+  auto firstStep = [](FieldEvolution e) {
+    trech::ml::FieldEvolutionInput in;
+    e.step(in);
+    return e.summary().at("methods").at("lattice_shallow_water");
+  };
+  {
+    BasinSpec x = b; x.quantity = "scalar";
+    const auto m = firstStep(basin(x, std::vector<double>(20, 20.0)));
+    check(!m.value("available", true) && m.at("reason").get<std::string>().find("free-surface height") != std::string::npos,
+          "a scalar field did not exclude the shallow-water lattice");
+  }
+  {
+    BasinSpec x = b; x.layers = 2;
+    const auto m = firstStep(basin(x, std::vector<double>(40, 20.0)));
+    check(!m.value("available", true) && m.at("reason").get<std::string>().find("share a column") != std::string::npos,
+          "stacked cells did not exclude the shallow-water lattice");
+  }
+  {
+    BasinSpec x = b; x.gravity = 0;
+    const auto m = firstStep(basin(x, std::vector<double>(20, 20.0)));
+    check(!m.value("available", true) && m.at("reason").get<std::string>().find("downward body acceleration") != std::string::npos,
+          "a field without gravity did not exclude the shallow-water lattice");
+  }
+  {
+    BasinSpec x = b; x.viscosity = 1e-6;
+    const auto m = firstStep(basin(x, std::vector<double>(20, 20.0)));
+    const auto& lat = m.at("lattice");
+    std::printf("water viscosity: tau %.4f, lattice viscosity %.3e m2/s (declared 1e-6)\n", lat.at("tau").get<double>(),
+                lat.at("lattice_viscosity_m2_s").get<double>());
+    check(lat.at("tau_floor_applied").get<bool>() && lat.at("lattice_viscosity_m2_s").get<double>() > 1e-6,
+          "water's viscosity did not report the BGK floor it runs with");
+  }
+  // (f) A field first declared at t = 100 s starts there: a calm basin stays calm and the lattice
+  //     takes only the steps of the first interval.
+  {
+    auto evolution = basin(b, std::vector<double>(20, 20.0));
+    for (double t : {100.0, 100.05}) {
+      trech::ml::FieldEvolutionInput in;
+      in.timeS = t;
+      in.reference.assign(20, 20.0);
+      evolution.step(in);
+    }
+    const auto m = evolution.summary().at("methods").at("lattice_shallow_water");
+    check(m.at("steps").get<int>() < 20 && m.at("rmse").get<double>() < 1e-12,
+          "a field first declared at t = 100 s integrated from t = 0");
+  }
+  bool refused = false;
+  try {
+    BasinSpec x = b; x.quantity = "elevation";
+    basin(x, std::vector<double>(20, 20.0));
+  } catch (const std::invalid_argument&) { refused = true; }
+  check(refused, "an unknown field quantity was accepted");
+}
+
 // Cases run in separate CTest entries so the slow ones run in parallel:
 //   (no argument) every case; "core" cases 1-4; "walls" case 6; "cross_run" case 5;
-//   "neighbour_set" case 7; "surrogate" case 8. Registering methods changes every later run in
+//   "neighbour_set" case 7; "surrogate" case 8; "free_surface" case 9. Registering methods changes every later run in
 //   the process, so with no argument case 8 runs last, after case 3's test method.
 int main(int argc, char** argv) {
   const std::string only = argc > 1 ? argv[1] : "";
   if (!only.empty() && only != "core" && only != "walls" && only != "cross_run" && only != "neighbour_set" &&
-      only != "surrogate") {
-    std::fprintf(stderr, "unknown case group '%s' (core, walls, cross_run, neighbour_set, surrogate)\n", only.c_str());
+      only != "surrogate" && only != "free_surface") {
+    std::fprintf(stderr, "unknown case group '%s' (core, walls, cross_run, neighbour_set, surrogate, free_surface)\n",
+                 only.c_str());
     return 2;
   }
   // Hermetic: offline surrogates from the caller's environment would join every run here.
@@ -820,6 +1046,7 @@ int main(int argc, char** argv) {
     if (only.empty() || only == "walls") dirichletWalls();
     if (only.empty() || only == "cross_run") crossRun();
     if (only.empty() || only == "neighbour_set") neighbourSet();
+    if (only.empty() || only == "free_surface") freeSurface();
     if (only == "surrogate") surrogates();
     if (!only.empty() && only != "core") return failures ? 1 : 0;
     arbiterDomains();

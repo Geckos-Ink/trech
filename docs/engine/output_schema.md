@@ -1299,6 +1299,16 @@ The final record adds `summary`:
   curvature per field unit about `field_offset`, `exchange_weight` and the
   `declared_diffusivity_m2_s` for comparison. Each step record's `methods.neighbour_set_operator`
   carries `law_share`, `abstained_share`, `bounded_share`, `rows` and `fit_rmse`;
+- for `lattice_shallow_water` (since 2026-12-05, free-surface heights only): `lattice` with
+  `cell_mm`, `shape` (nodes in x and y), `wet_nodes`, `uncovered_nodes` (nodes no declared cell
+  covers), `dt_max_s`, `tau`, `tau_floor`, `tau_floor_applied`, `lattice_viscosity_m2_s`,
+  `declared_viscosity_m2_s`, `gravity_m_s2`, `horizontal_acceleration_m_s2`,
+  `wave_celerity_m_s`, `wave_courant`, `side_walls` (`free_slip` for a box,
+  `no_slip_staircase` for a cylinder), `bed` and `longitudinal_viscosity_factor`; plus `steps`,
+  `cell_steps`, `time_step_rescales` and `max_froude`. Each step record's entry carries
+  `steps`, `dt_s`, `max_froude`, `rms_speed_m_s` and `volume_change` (relative to the start;
+  nudges to the reference change it). Its arbitration descriptors are `froude` and
+  `surface_slope`. The summary adds `quantity` when the field is not a scalar;
 - for an offline field surrogate `surrogate:<stem>` (since 2026-12-05): `family: "surrogate"`,
   `model_path`, `model_id`, `sha256`, `network`, `inputs`, `target`, `domain_measured`,
   `abstained_share` (cells outside its training domain), `learns: false`, `holdout` when the

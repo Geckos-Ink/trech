@@ -1,6 +1,7 @@
 #include "trech/ml/FieldMethods.hpp"
 
 #include "trech/core/LatticeContinuum.hpp"
+#include "trech/core/ShallowWater.hpp"
 #include "trech/ml/ComputeBudget.hpp"
 #include "trech/ml/DomainLearner.hpp"
 #include "trech/ml/FieldEvolution.hpp"
@@ -413,6 +414,280 @@ class LatticeFieldMethod final : public FieldMethod {
   std::unique_ptr<DomainLearner> learner_;
   nlohmann::json consistency_ = nullptr;
   nlohmann::json series_ = nlohmann::json::array();
+};
+
+// Shallow-water lattice Boltzmann for a declared free-surface height (properties.quantity
+// "free_surface_height"): a D2Q9 lattice over the region's horizontal extent
+// (trech/core/ShallowWater.hpp) carries each column's depth and depth-averaged velocity under the
+// declared gravity (body acceleration z), horizontal acceleration (x, y) and kinematic viscosity.
+// The velocity is the method's own state: it is never observed, starts at rest and is kept when
+// the depth is nudged to a reference, so the method can carry a wave between calls where a
+// first-order operator over the observed heights cannot. Box faces are free-slip walls
+// (specular); a cylinder's side is a no-slip staircase (bounce-back). The bed is flat (the region's
+// z- face). Dispersion is absent (long-wave limit, valid for k h << 1) and a column that runs dry
+// fails the method (no wetting and drying).
+constexpr double kShallowTauFloor = 0.501;  // BGK floor near the tau -> 1/2 limit (water at mm cells)
+const std::vector<std::string> kShallowDescriptors = {"froude", "surface_slope"};
+
+class ShallowWaterFieldMethod final : public FieldMethod {
+ public:
+  ShallowWaterFieldMethod() : FieldMethod("lattice_shallow_water") {}
+
+  std::string build(const FieldSystem& sys, const FieldEvolutionInput& first) override {
+    sys_ = &sys;
+    const auto& p = sys.properties;
+    if (p.quantity != "free_surface_height")
+      return "the field is not declared as a free-surface height (properties.quantity is '" + p.quantity + "')";
+    if (!sys.region.walls.empty()) return "declared boundary values (boundary.walls) are not represented on a free surface";
+    const double g = -p.bodyAccelerationM2S[2];
+    if (!(g > 0)) return "no downward body acceleration declared (body_acceleration_m_s2 z < 0)";
+    if (!(p.kinematicViscosityM2S >= 0)) return "a negative kinematic viscosity was declared";
+    const std::size_t C = sys.cells();
+    for (std::size_t i = 0; i < C; ++i) {
+      if (!(sys.initial[i] > 0)) return "a free-surface height must be positive (a dry column is not represented)";
+      for (std::size_t j = i + 1; j < C; ++j) {
+        const double a = overlap1(sys.cellMin[i][0], sys.cellMax[i][0], sys.cellMin[j][0], sys.cellMax[j][0]) *
+                         overlap1(sys.cellMin[i][1], sys.cellMax[i][1], sys.cellMin[j][1], sys.cellMax[j][1]);
+        if (a > 1e-9 * (sys.cellMax[i][0] - sys.cellMin[i][0]) * (sys.cellMax[i][1] - sys.cellMin[i][1]))
+          return "declared cells " + std::to_string(i) + " and " + std::to_string(j) +
+                 " share a column: a free-surface height needs one cell per column";
+      }
+    }
+    dxMm_ = sys.options.cellMm;
+    lattice::ShallowWaterSpec s;
+    std::array<double, 2> origin{0, 0};
+    if (sys.region.shape == "cylinder") {
+      const double R = sys.region.radiusMm, dx = dxMm_;
+      s.nx = s.ny = std::max(2, static_cast<int>(std::ceil(2 * R / dx)));
+      origin = {-R, -R};
+      s.solid = [=](int x, int y) { return std::hypot((x + 0.5) * dx - R, (y + 0.5) * dx - R) > R; };
+      walls_ = "no_slip_staircase";
+    } else {
+      s.nx = std::max(1, static_cast<int>(std::lround(sys.region.sizeMm[0] / dxMm_)));
+      s.ny = std::max(1, static_cast<int>(std::lround(sys.region.sizeMm[1] / dxMm_)));
+      s.freeSlipBox = true;
+      walls_ = "free_slip";
+    }
+    // Time step from the fastest long wave: sqrt(g h) dt / dx = waveCourant at the highest declared
+    // level (initial heights and exchange targets). In lattice units g h is waveCourant^2, so the
+    // option bound waveCourant <= 1 keeps every resting population non-negative there
+    // (Trech.Methods.ShallowWater.rest_nonneg needs g h <= 6/5).
+    double hMax = 0;
+    for (std::size_t c = 0; c < C; ++c) {
+      hMax = std::max(hMax, sys.initial[c]);
+      if (c < first.rate.size() && first.rate[c] > 0 && c < first.target.size()) hMax = std::max(hMax, first.target[c]);
+    }
+    const double dxM = dxMm_ * 1e-3;
+    dtMax_ = sys.options.waveCourant * dxM / std::sqrt(g * hMax * 1e-3);
+    dt_ = dtMax_;
+    setStep(s, dt_);
+    const double tauDeclared = 0.5 + 3.0 * p.kinematicViscosityM2S * dt_ / (dxM * dxM);
+    // Node -> (field cell, horizontal overlap fraction of the node).
+    lattice::ShallowWaterSpec probe = s;
+    probe.initialDepth = [](int, int) { return 1.0; };
+    lattice::ShallowWater shape(probe);
+    toField_.assign(shape.count(), {});
+    fieldArea_.assign(C, 0.0);
+    std::vector<double> depth(shape.count(), 0.0);
+    std::size_t uncovered = 0;
+    for (std::size_t n = 0; n < shape.count(); ++n) {
+      const double x0 = origin[0] + shape.x()[n] * dxMm_, y0 = origin[1] + shape.y()[n] * dxMm_;
+      double w = 0, v = 0;
+      for (std::size_t c = 0; c < C; ++c) {
+        const double a = overlap1(x0, x0 + dxMm_, sys.cellMin[c][0], sys.cellMax[c][0]) *
+                         overlap1(y0, y0 + dxMm_, sys.cellMin[c][1], sys.cellMax[c][1]) / (dxMm_ * dxMm_);
+        if (a <= 0) continue;
+        toField_[n].push_back({static_cast<int>(c), a});
+        fieldArea_[c] += a;
+        w += a; v += a * sys.initial[c];
+      }
+      // A node no declared cell covers starts at the mean declared height and is never graded.
+      if (w > 0) depth[n] = v / w;
+      else { depth[n] = sys.offset; ++uncovered; }
+    }
+    s.initialDepth = [&](int x, int y) { return depth[static_cast<std::size_t>(shape.at(x, y))] / dxMm_; };
+    try {
+      lattice_ = std::make_unique<lattice::ShallowWater>(s);
+    } catch (const std::exception& e) {
+      return std::string("shallow-water lattice construction failed: ") + e.what();
+    }
+    volume0_ = lattice_->volume();
+    time_ = first.timeS;  // the declared heights are the state at the first call's time
+    lastField_ = fieldOf();
+    descriptors_.assign(C * kShallowDescriptors.size(), 0.0);
+    computeDescriptors();
+    const double nuLattice = (s.tau - 0.5) * dxM * dxM / (3.0 * dt_);
+    info_ = {{"cell_mm", dxMm_}, {"shape", {s.nx, s.ny}}, {"wet_nodes", lattice_->count()},
+             {"uncovered_nodes", uncovered}, {"dt_max_s", dtMax_}, {"tau", s.tau}, {"tau_floor", kShallowTauFloor},
+             {"tau_floor_applied", tauDeclared < kShallowTauFloor},
+             {"lattice_viscosity_m2_s", nuLattice}, {"declared_viscosity_m2_s", p.kinematicViscosityM2S},
+             {"gravity_m_s2", g}, {"horizontal_acceleration_m_s2", {p.bodyAccelerationM2S[0], p.bodyAccelerationM2S[1]}},
+             {"wave_celerity_m_s", std::sqrt(g * hMax * 1e-3)}, {"wave_courant", sys.options.waveCourant},
+             {"side_walls", walls_}, {"bed", "flat (region z-)"},
+             // Chapman-Enskog of this equilibrium: a compressive wave of depth h sees a longitudinal
+             // viscosity 3 (1 - g h dt^2/dx^2) times the shear viscosity (test_shallow_water case 4).
+             {"longitudinal_viscosity_factor", 3.0 * (1.0 - sys.options.waveCourant * sys.options.waveCourant)}};
+    return {};
+  }
+
+  void advance(const FieldCall& call) override {
+    if (failed()) return;
+    const auto& in = call.input;
+    // Land exactly on the call time: the fewest steps of at most dtMax that span the interval, the
+    // lattice rescaled when that step differs from the current one (uniform calls rescale once).
+    const double interval = in.timeS - time_;
+    if (!(interval > 0)) return;
+    const auto steps = static_cast<std::uint64_t>(std::max(1.0, std::ceil(interval / dtMax_ - 1e-9)));
+    const double dt = interval / static_cast<double>(steps);
+    if (std::abs(dt - dt_) > 1e-12 * dt_) {
+      lattice::ShallowWaterSpec next = lattice_->spec();
+      setStep(next, dt);
+      lattice_->rescaleTime(dt / dt_, next.gravity, next.tau, next.acceleration);
+      dt_ = dt;
+      ++rescales_;
+    }
+    auto& rate = lattice_->rate(); auto& target = lattice_->target(); auto& constant = lattice_->constant();
+    for (std::size_t n = 0; n < toField_.size(); ++n) {
+      double r = 0, rt = 0, k = 0;
+      for (const auto& [c, w] : toField_[n]) {
+        const auto cc = static_cast<std::size_t>(c);
+        if (cc < in.rate.size() && in.rate[cc] > 0) {
+          r += w * in.rate[cc] * dt_;
+          rt += w * in.rate[cc] * dt_ * (cc < in.target.size() ? in.target[cc] : sys_->offset) / dxMm_;
+        }
+        if (cc < in.loadPerS.size()) k += w * in.loadPerS[cc] * dt_ / dxMm_;
+      }
+      // Trech.Methods.Relax: refuse a per-step fraction above 1 rather than overshoot.
+      if (!(r <= 1.0)) {
+        fail("relaxation fraction rate * dt = " + std::to_string(r) + " exceeds 1 (outside Trech.Methods.Relax)");
+        return;
+      }
+      rate[n] = r; target[n] = r > 0 ? rt / r : 0.0; constant[n] = k;
+    }
+    const std::uint64_t before = lattice_->steps();
+    if (!lattice_->advance(steps)) {
+      const std::uint64_t done = lattice_->steps() - before;
+      fail("a column ran dry or the lattice diverged in step " + std::to_string(done + 1) + " of " +
+           std::to_string(steps) + ", after t = " + std::to_string(time_ + static_cast<double>(done) * dt_) +
+           " s (wetting and drying are not represented)");
+      return;
+    }
+    time_ = in.timeS;
+    lastField_ = fieldOf();
+    computeDescriptors();
+  }
+
+  std::vector<double> prediction() const override { return lastField_; }
+
+  // Nudge each column's depth by the overlap-weighted residual, keeping its velocity.
+  void observe(const FieldCall&, const std::vector<double>& reference) override {
+    if (failed()) return;
+    std::vector<double> delta(toField_.size(), 0.0);
+    bool changed = false;
+    for (std::size_t n = 0; n < toField_.size(); ++n) {
+      double w = 0, d = 0;
+      for (const auto& [c, a] : toField_[n]) {
+        const auto cc = static_cast<std::size_t>(c);
+        if (!std::isfinite(reference[cc]) || !std::isfinite(lastField_[cc])) continue;
+        w += a; d += a * (reference[cc] - lastField_[cc]);
+      }
+      if (w > 0) delta[n] = d / w / dxMm_;
+      changed |= delta[n] != 0.0;
+    }
+    if (!changed) return;
+    // A nudge that would empty a column is a reference the method cannot follow (no drying).
+    for (std::size_t n = 0; n < delta.size(); ++n)
+      if (!(lattice_->depth()[n] + delta[n] > 0)) { fail("a reference dried a column (wetting and drying are not represented)"); return; }
+    lattice_->nudgeDepth(delta);
+    lastField_ = fieldOf();
+    computeDescriptors();
+  }
+
+  std::vector<std::string> descriptorNames() const override { return kShallowDescriptors; }
+  std::vector<double> descriptors() const override { return descriptors_; }
+
+  nlohmann::json report() const override {
+    const double scale = dxMm_ * 1e-3 / dt_;
+    double e = 0;
+    for (std::size_t n = 0; n < lattice_->count(); ++n)
+      e += lattice_->ux()[n] * lattice_->ux()[n] + lattice_->uy()[n] * lattice_->uy()[n];
+    return {{"family", "lattice"}, {"failed", failed()}, {"reason", failure()}, {"time_s", time_},
+            {"steps", lattice_->steps()}, {"dt_s", dt_}, {"max_froude", maxFroude_},
+            {"rms_speed_m_s", std::sqrt(e / static_cast<double>(lattice_->count())) * scale},
+            {"volume_change", lattice_->volume() / volume0_ - 1.0}};
+  }
+
+  nlohmann::json summary() const override {
+    return {{"family", "lattice"}, {"failed", failed()}, {"reason", failure()}, {"lattice", info_},
+            {"steps", lattice_->steps()},
+            {"cell_steps", static_cast<double>(lattice_->steps()) * static_cast<double>(lattice_->count())},
+            {"time_step_rescales", rescales_}, {"max_froude", maxFroude_}};
+  }
+
+ private:
+  // The lattice parameters of time step dt: gravity and acceleration in lattice units, tau from
+  // the declared viscosity with the BGK floor.
+  void setStep(lattice::ShallowWaterSpec& s, double dt) const {
+    const auto& p = sys_->properties;
+    const double dxM = dxMm_ * 1e-3;
+    s.gravity = -p.bodyAccelerationM2S[2] * dt * dt / dxM;
+    s.acceleration = {p.bodyAccelerationM2S[0] * dt * dt / dxM, p.bodyAccelerationM2S[1] * dt * dt / dxM};
+    s.tau = std::max(0.5 + 3.0 * p.kinematicViscosityM2S * dt / (dxM * dxM), kShallowTauFloor);
+  }
+
+  // Trech.Methods.Projection: each declared cell's height is the overlap-weighted mean (mm).
+  std::vector<double> fieldOf() const {
+    const auto& h = lattice_->depth();
+    std::vector<double> sum(sys_->cells(), 0.0);
+    for (std::size_t n = 0; n < toField_.size(); ++n)
+      for (const auto& [c, a] : toField_[n]) sum[static_cast<std::size_t>(c)] += a * h[n];
+    std::vector<double> out(sys_->cells(), kNaN);
+    for (std::size_t c = 0; c < sys_->cells(); ++c)
+      if (fieldArea_[c] > 0) out[c] = sum[c] / fieldArea_[c] * dxMm_;
+    return out;
+  }
+
+  // Per cell: Froude number |u| / sqrt(g h) and surface slope |grad h| (overlap-weighted).
+  void computeDescriptors() {
+    const auto& L = *lattice_;
+    const double g = L.spec().gravity;
+    const std::size_t C = sys_->cells(), F = kShallowDescriptors.size();
+    std::vector<double> out(C * F, 0.0), wsum(C, 0.0);
+    double maxFr = 0;
+    for (std::size_t n = 0; n < L.count(); ++n) {
+      const double h = L.depth()[n];
+      const double fr = std::hypot(L.ux()[n], L.uy()[n]) / std::sqrt(g * std::max(h, 1e-300));
+      maxFr = std::max(maxFr, fr);
+      double grad[2] = {0, 0};
+      for (int axis = 0; axis < 2; ++axis) {
+        const int x = L.x()[n], y = L.y()[n];
+        const int lo = axis ? L.at(x, y - 1) : L.at(x - 1, y), hi = axis ? L.at(x, y + 1) : L.at(x + 1, y);
+        if (lo >= 0 && hi >= 0) grad[axis] = 0.5 * (L.depth()[static_cast<std::size_t>(hi)] - L.depth()[static_cast<std::size_t>(lo)]);
+        else if (hi >= 0) grad[axis] = L.depth()[static_cast<std::size_t>(hi)] - h;
+        else if (lo >= 0) grad[axis] = h - L.depth()[static_cast<std::size_t>(lo)];
+      }
+      const double slope = std::hypot(grad[0], grad[1]);
+      for (const auto& [c, a] : toField_[n]) {
+        const auto cc = static_cast<std::size_t>(c);
+        wsum[cc] += a;
+        out[cc * F] += a * fr;
+        out[cc * F + 1] += a * slope;
+      }
+    }
+    for (std::size_t c = 0; c < C; ++c)
+      for (std::size_t f = 0; f < F; ++f) out[c * F + f] = wsum[c] > 0 ? out[c * F + f] / wsum[c] : 0.0;
+    descriptors_ = std::move(out);
+    maxFroude_ = std::max(maxFroude_, maxFr);
+  }
+
+  const FieldSystem* sys_ = nullptr;
+  std::unique_ptr<lattice::ShallowWater> lattice_;
+  double dxMm_ = 0, dt_ = 0, dtMax_ = 0, time_ = 0, volume0_ = 1, maxFroude_ = 0;
+  std::uint64_t rescales_ = 0;
+  std::string walls_;
+  std::vector<std::vector<std::pair<int, double>>> toField_;
+  std::vector<double> fieldArea_, lastField_, descriptors_;
+  nlohmann::json info_;
 };
 
 // The last observed state (the reference after a graded call): the baseline every method must beat.
@@ -1040,6 +1315,12 @@ std::vector<FieldMethodEntry>& registry() {
        "scalar lattice Boltzmann without flow, the declared faces held at their boundary values "
        "(anti-bounce-back Dirichlet walls); applicable only when walls are declared",
        [] { return std::make_unique<LatticeFieldMethod>("lattice_dirichlet", false, true); }},
+      {"lattice_shallow_water", "lattice",
+       "shallow-water lattice Boltzmann (D2Q9, Zhou 2004) for a declared free-surface height: depth-averaged "
+       "mass and momentum under the declared gravity, horizontal acceleration and viscosity, the velocity "
+       "carried between calls; free-slip box walls, no-slip cylinder staircase; applicable only to "
+       "properties.quantity free_surface_height",
+       [] { return std::make_unique<ShallowWaterFieldMethod>(); }},
       {"learned_operator", "learned",
        "online domain-learned local operator over the method-independent call context (increment per interval)",
        [] { return std::make_unique<LearnedOperatorMethod>(); }},
@@ -1064,6 +1345,10 @@ std::mutex& registryMutex() {
 
 bool fieldReferenceKindKnown(const std::string& kind) {
   return kind == "unlabelled" || kind == "teacher" || kind == "analytic" || kind == "measured" || kind == "geant4";
+}
+
+bool fieldQuantityKnown(const std::string& quantity) {
+  return quantity == "scalar" || quantity == "free_surface_height";
 }
 
 bool fieldReferenceKindIndependent(const std::string& kind) {

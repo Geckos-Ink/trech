@@ -828,6 +828,59 @@
           "neighbour_set.relaxing_negative_control"
         ]
       }
+    },
+    {
+      "id": "lattice.shallow_water",
+      "role": "method_property",
+      "statement": "Zhou's D2Q9 shallow-water equilibrium (on the engine's D2Q9 table) carries the depth h, the momentum h u and the momentum flux g h^2/2 delta + h u u; its third moments are h u_x and h u_y/3 whatever g h, so a compressive wave of depth H sees a longitudinal viscosity 3 (1 - g H) times the shear viscosity (tau - 1/2)/3. The body-force term (e.F)/6 adds no depth and exactly F of momentum; a source w delta adds delta of depth and no momentum; a nudge feq(h + delta, u) - feq(h, u) adds delta of depth at the same velocity; a time rescale f -> feq(g', h, r u) + r (f - feq(g, h, u)) keeps the depth and scales the lattice momentum by r; at rest every population is non-negative when g h <= 6/5 (the wave-Courant bound 1 keeps it) and the rest population is negative above.",
+      "lean": {
+        "file": "formal/Trech/Methods/ShallowWater.lean",
+        "declarations": [
+          "Trech.Methods.ShallowWater.feq_depth",
+          "Trech.Methods.ShallowWater.feq_momentum_x",
+          "Trech.Methods.ShallowWater.feq_momentum_y",
+          "Trech.Methods.ShallowWater.feq_flux_xx",
+          "Trech.Methods.ShallowWater.feq_flux_yy",
+          "Trech.Methods.ShallowWater.feq_flux_xy",
+          "Trech.Methods.ShallowWater.feq_third_xxx",
+          "Trech.Methods.ShallowWater.feq_third_xxy",
+          "Trech.Methods.ShallowWater.force_sum",
+          "Trech.Methods.ShallowWater.force_moment_x",
+          "Trech.Methods.ShallowWater.force_moment_y",
+          "Trech.Methods.ShallowWater.source_depth",
+          "Trech.Methods.ShallowWater.source_momentum_x",
+          "Trech.Methods.ShallowWater.source_momentum_y",
+          "Trech.Methods.ShallowWater.nudge_depth",
+          "Trech.Methods.ShallowWater.nudge_momentum_x",
+          "Trech.Methods.ShallowWater.rescale_depth",
+          "Trech.Methods.ShallowWater.rescale_momentum_x",
+          "Trech.Methods.ShallowWater.rest_nonneg",
+          "Trech.Methods.ShallowWater.rest_negative"
+        ]
+      },
+      "classic": [
+        {
+          "path": "src/core/ShallowWater.cpp",
+          "cites": "Trech.Methods.ShallowWater"
+        },
+        {
+          "path": "src/ml/FieldMethods.cpp",
+          "cites": "Trech.Methods.ShallowWater"
+        }
+      ],
+      "conformance": {
+        "test": "tests/test_formal_laws.cpp",
+        "checks": [
+          "shallow_water.table",
+          "shallow_water.equilibrium_moments",
+          "shallow_water.force_step",
+          "shallow_water.source_step",
+          "shallow_water.nudge",
+          "shallow_water.rescale",
+          "shallow_water.rest_nonneg",
+          "shallow_water.rest_negative_control"
+        ]
+      }
     }
   ]
 }

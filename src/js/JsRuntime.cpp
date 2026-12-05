@@ -2461,6 +2461,8 @@ static JSValue jsHookEvolveField(JSContext* ctx, JSValueConst, int argc, JSValue
       }
       trech::ml::FieldProperties props;
       const auto& p = spec.at("properties");
+      // What the values are: a transported scalar (default) or a free-surface height (mm).
+      props.quantity = p.value("quantity", std::string("scalar"));
       props.kinematicViscosityM2S = p.value("kinematic_viscosity_m2_s", 0.0);
       props.diffusivityM2S = p.value("diffusivity_m2_s", 0.0);
       props.expansionPerUnit = p.value("expansion_per_unit", 0.0);
@@ -2481,6 +2483,7 @@ static JSValue jsHookEvolveField(JSContext* ctx, JSValueConst, int argc, JSValue
         o.cellMm = opt.value("cell_mm", o.cellMm);
         o.machTarget = opt.value("mach_target", o.machTarget);
         o.twinRatio = opt.value("twin_ratio", o.twinRatio);
+        o.waveCourant = opt.value("wave_courant", o.waveCourant);
         o.minElements = opt.value("min_elements", o.minElements);
         // Training rows for an offline field surrogate: each graded step returns `transitions`.
         o.recordTransitions = opt.value("record_transitions", false);

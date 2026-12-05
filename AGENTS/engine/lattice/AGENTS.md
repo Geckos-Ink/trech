@@ -33,6 +33,16 @@ statistics favour it.
      fraction `rate * dt` exceeds 1, `Trech.Methods.Relax`, 2026-11-30), from
      [`LatticeContinuum`](../../../include/trech/core/LatticeContinuum.hpp) and its kernel
      [`LatticeKinetic`](../../../include/trech/core/LatticeKinetic.hpp);
+   - `lattice_shallow_water` (2026-12-05): a free-surface method, a candidate only for a field
+     declared as a free-surface height (`properties.quantity: "free_surface_height"`, one cell per
+     column, downward gravity, no declared walls). A D2Q9 shallow-water lattice
+     ([`ShallowWater`](../../../include/trech/core/ShallowWater.hpp), Zhou 2004) carries each
+     column's depth and depth-averaged velocity; the velocity is hidden state kept through depth
+     nudges, so it carries waves between calls. Free-slip box walls, no-slip cylinder staircase,
+     flat bed, τ floor 0.501, time step from `wave_courant` (default 0.3) and rescaled so each call
+     is reached exactly. Lean pair `Trech.Methods.ShallowWater` (moments, force, source, nudge,
+     rescale, rest positivity). Long-wave only (no dispersion) and verified against linear
+     references only;
    - `learned_operator`;
    - `neighbour_set_operator` (2026-12-04): an order-free operator over each cell's face
      neighbours and touched declared walls. Four antisymmetric pair terms are sum-pooled with
@@ -126,7 +136,12 @@ statistics favour it.
      full-coverage method and stay within 2.5× the oracle;
    - a frozen reference removes most of the lattice error;
    - an inapplicable method is excluded with its reason;
-   - a method registered later emerges where it is best.
+   - a method registered later emerges where it is best;
+   - on a declared free-surface height (`trech_field_evolution_free_surface`), the shallow-water
+     lattice emerges on a travelling pulse and on an accelerated basin, and beats the
+     first-order methods 20-fold on a seiche, against analytic linear references at 0.5 % of the
+     depth. `trech_shallow_water` checks its kernel against the seiche frequency, the cylinder's
+     first sloshing mode, the tilt a/g and its derived longitudinal damping.
 
    Never loosen a tolerance to absorb a regression.
 9. **Deterministic numerics, budgeted learners.** The lattice, method and arbitration sources are
@@ -139,13 +154,14 @@ statistics favour it.
 
 | Piece | File | Notes |
 | --- | --- | --- |
+| Shallow-water kernel | [`ShallowWater.hpp`](../../../include/trech/core/ShallowWater.hpp) · [`.cpp`](../../../src/core/ShallowWater.cpp) | D2Q9 shallow-water BGK (Zhou 2004): equilibrium, Zhou force, zero-momentum source, free-slip box or bounce-back walls, `nudgeDepth` (keeps velocity), `rescaleTime` (keeps depth and physical velocity). Lean pair `Trech.Methods.ShallowWater`. |
 | Kernel | [`LatticeKinetic.hpp`](../../../include/trech/core/LatticeKinetic.hpp) · [`.cpp`](../../../src/core/LatticeKinetic.cpp) | TRT collide-and-stream with Guo forcing; scalar advection–diffusion with a relaxation source; per-cell force fields; scalar-only advance. |
 | Lattice | [`LatticeContinuum.hpp`](../../../include/trech/core/LatticeContinuum.hpp) · [`.cpp`](../../../src/core/LatticeContinuum.cpp) | D2Q9/D3Q19 flow and D2Q5/D3Q7 scalar; domain compaction, bounce-back and moving walls, Dirichlet links, Boussinesq coupling (mean reference), `addScalar`, sampling, local descriptors, staggered fraction; `lawChecks()`: the Lean pair's hypotheses (velocity moments, `opp` involution, streaming bijection) checked once per build and traced under `formal`, observation only. |
-| Methods and registry | [`FieldMethods.hpp`](../../../include/trech/ml/FieldMethods.hpp) · [`.cpp`](../../../src/ml/FieldMethods.cpp) | `FieldMethod`, `FieldSystem` (face adjacency, span, context names), `registerFieldMethod`. Built-ins: lattice methods (overlap mapping, twin, descriptors), `learned_operator` (affine domain laws over the context, abstains when remote), `neighbour_set_operator` (`NeighbourSetMethod`: pooled antisymmetric pair basis, shared ridge readout, BIC-gated nonlinear terms, range bound; Lean pair `Trech.Methods.NeighbourSet`), `persistence`. Offline surrogates: `SurrogateFieldMethod`, `registerFieldSurrogate`, `discoverFieldSurrogates` (contract check `fieldSurrogateContractViolation`). |
+| Methods and registry | [`FieldMethods.hpp`](../../../include/trech/ml/FieldMethods.hpp) · [`.cpp`](../../../src/ml/FieldMethods.cpp) | `FieldMethod`, `FieldSystem` (face adjacency, span, context names), `registerFieldMethod`. Built-ins: lattice methods (overlap mapping, twin, descriptors), `lattice_shallow_water` (`ShallowWaterFieldMethod`: column mapping by horizontal overlap, per-call step, `froude` and `surface_slope` descriptors), `learned_operator` (affine domain laws over the context, abstains when remote), `neighbour_set_operator` (`NeighbourSetMethod`: pooled antisymmetric pair basis, shared ridge readout, BIC-gated nonlinear terms, range bound; Lean pair `Trech.Methods.NeighbourSet`), `persistence`. Offline surrogates: `SurrogateFieldMethod`, `registerFieldSurrogate`, `discoverFieldSurrogates` (contract check `fieldSurrogateContractViolation`). |
 | Arbiter | [`MethodArbiter.hpp`](../../../include/trech/ml/MethodArbiter.hpp) · [`.cpp`](../../../src/ml/MethodArbiter.cpp) | Domain-free; one error learner per method, policies, prior, phases. Owned with the [inference handbook](../inference/AGENTS.md). |
 | Field evolution | [`FieldEvolution.hpp`](../../../include/trech/ml/FieldEvolution.hpp) · [`.cpp`](../../../src/ml/FieldEvolution.cpp) | Builds the system and every registered method, computes the context, runs the arbiter, reports. |
 | Hook | `jsHookEvolveField` in [`JsRuntime.cpp`](../../../src/js/JsRuntime.cpp) | `ctx.evolveField`, predictive only, persistent by name. Contract in [scenario hooks](../../../docs/engine/scenario_hooks.md#engine-field-evolution); emits in [output schema](../../../docs/engine/output_schema.md#engine-field-evolution-emits). |
-| Tests | [`test_lattice_continuum.cpp`](../../../tests/test_lattice_continuum.cpp) · [`test_field_evolution.cpp`](../../../tests/test_field_evolution.cpp) | Pure C++; about 3 s and 30 s in Release. Case 8 (`surrogate`) registers checkpoints in the process-wide registry, so it runs last and clears `TRECH_FIELD_MODELS`. |
+| Tests | [`test_lattice_continuum.cpp`](../../../tests/test_lattice_continuum.cpp) · [`test_shallow_water.cpp`](../../../tests/test_shallow_water.cpp) · [`test_field_evolution.cpp`](../../../tests/test_field_evolution.cpp) | Pure C++; about 3 s, 0.3 s and 30 s in Release. Case 9 (`free_surface`) takes about 50 s in Release and Debug alike: its cost is the learners' per-call budget, not the lattice. Case 8 (`surrogate`) registers checkpoints in the process-wide registry, so it runs last and clears `TRECH_FIELD_MODELS`. |
 | Validation declarations | `observeFrame` in [`lava_lamp.validation.js`](../../../examples/scenarios/lava_lamp/lava_lamp.validation.js) · `observeFrame` in [`glass_from_sand.validation.js`](../../../examples/scenarios/glass_from_sand/glass_from_sand.validation.js) | Validation only; the physics scripts declare no field and only hand over observed state. The authored column and the furnace's operator temperatures are the references. |
 
 ## Recorded arbitration on the lava lamp (default 600 s, 2026-11-19)

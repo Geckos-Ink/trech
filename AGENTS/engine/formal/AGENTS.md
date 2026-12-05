@@ -301,6 +301,11 @@ conservation, exponential attenuation from a constant interaction rate, energy c
   declared wall, an exchange or a load is a source, and a relaxing cell's φ scaling of its own
   pooled terms breaks the cancellation (`scaled_can_change_total`). A per-domain readout would
   need the same weights on both sides of each pair to stay conservative.
+- **The shallow-water law is about its own table and coefficients.** `Trech.Methods.ShallowWater`
+  states Zhou's equilibrium on `VelocitySets`' D2Q9 table in the kernel's direction order, so a
+  reordered `kShallowCx`/`kShallowCy` must change both; `shallow_water.table` compares them. Its
+  third moment explains a measured artifact (compressive waves damp 3(1 − gH) times the shear
+  viscosity) rather than proving the shallow-water equations' viscous term.
 - **Hypothesis checks matter as much as invariants.** `relaxTRT_sum_eq` assumes `∑ feq = ∑ f`,
   which the classic kernel gets from the velocity-set moments; `stream_sum_eq` assumes `src` is a
   bijection, which moving-wall and anti-bounce-back links break (they are not conservative by
