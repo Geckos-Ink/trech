@@ -127,8 +127,14 @@ class Lattice {
   // Moments of the current (post-streaming) flow populations, without the force half-step.
   void flowMoments(std::vector<double>& rho, std::vector<double>& ux, std::vector<double>& uy,
                    std::vector<double>& uz) const;
-  // Add a per-cell scalar increment (shifts each cell's zeroth moment, keeps its fluxes): used
-  // to re-synchronise a lattice to an observed field without discarding its own structure.
+  // First moment (flux) of each cell's current scalar populations along x, y and z; zero
+  // without a scalar lattice.
+  void scalarFlux(std::vector<double>& jx, std::vector<double>& jy, std::vector<double>& jz) const;
+  // Add a per-cell scalar increment as g_q += w_q * delta: used to re-synchronise a lattice to an
+  // observed field without discarding its own structure. Trech.Methods.AddScalar: the cell's
+  // scalar rises by exactly delta, its flux is unchanged (so at a flow velocity u it lags the
+  // shifted equilibrium flux by delta * u until collisions relax it), and the total changes by
+  // the summed increments.
   void addScalar(const std::vector<double>& delta);
   double mass() const;
   double scalarTotal() const;

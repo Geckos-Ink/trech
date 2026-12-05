@@ -352,6 +352,21 @@ void Lattice::flowMoments(std::vector<double>& rho, std::vector<double>& ux, std
   }
 }
 
+void Lattice::scalarFlux(std::vector<double>& jx, std::vector<double>& jy, std::vector<double>& jz) const {
+  const std::size_t F = domain_.count();
+  jx.assign(F, 0.0); jy.assign(F, 0.0); jz.assign(F, 0.0);
+  if (!spec_.scalar) return;
+  const auto& s = *scalarSet_;
+  for (std::size_t i = 0; i < F; ++i)
+    for (std::size_t q = 0; q < s.q(); ++q) {
+      const double v = g_[q * F + i];
+      jx[i] += s.cx[q] * v; jy[i] += s.cy[q] * v; jz[i] += s.cz[q] * v;
+    }
+}
+
+// Trech.Methods.AddScalar (formal/Trech/Methods/AddScalar.lean): the increment is the resting
+// equilibrium w_q * delta, so the zeroth moment rises by delta (sum w = 1) and the first moment is
+// kept (sum w c = 0); the populations are not rebuilt from an equilibrium of the new value.
 void Lattice::addScalar(const std::vector<double>& delta) {
   if (!spec_.scalar) return;
   const std::size_t F = domain_.count(), Q = scalarSet_->q();

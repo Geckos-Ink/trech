@@ -1652,6 +1652,90 @@ void advectPairs() {
   expect(formal::checkAgreement("advect.galilean_drift", "Trech.Methods.Advect.flux_total", flux, drift, 1e-13, 1e-12));
 }
 
+void addScalarPairs() {
+  // Trech.Methods.AddScalar on the classic Lattice::addScalar: a scalar lattice advected at a
+  // non-uniform prescribed velocity for a few steps (so its populations carry a non-equilibrium
+  // part), then nudged by random per-cell increments. Its scalar rises by exactly the increment,
+  // its flux is kept, its total moves by the summed increments, and two nudges compose.
+  struct Case {
+    const char *name, *moments, *value, *flux, *total, *negative, *compose;
+    std::array<int, 3> shape;
+  };
+  const Case cases[] = {
+      {"D2Q5", "addscalar.D2Q5.velocity_moments", "addscalar.D2Q5.value", "addscalar.D2Q5.flux", "addscalar.D2Q5.total",
+       "addscalar.D2Q5.equilibrium_rebuild_negative_control", "addscalar.D2Q5.compose", {12, 10, 1}},
+      {"D3Q7", "addscalar.D3Q7.velocity_moments", "addscalar.D3Q7.value", "addscalar.D3Q7.flux", "addscalar.D3Q7.total",
+       "addscalar.D3Q7.equilibrium_rebuild_negative_control", "addscalar.D3Q7.compose", {6, 5, 4}},
+  };
+  for (const Case& c : cases) {
+    const trech::lattice::VelocitySet& set = trech::lattice::velocitySet(c.name);
+    expect(formal::checkVelocityMoments(c.moments, "Trech.Methods.AddScalar.addScalar_flux", set.q(), set.cx.data(),
+                                        set.cy.data(), set.cz.data(), set.w.data(), set.cs2, set.dimensions, 1e-15));
+    auto build = [&] {
+      trech::lattice::LatticeSpec spec;
+      spec.shape = c.shape;
+      spec.periodic = {true, true, true};
+      spec.flow = false;
+      spec.scalarLattice = c.name;
+      spec.diffusivity = 0.04;
+      spec.initialScalar = [](int x, int y, int z) { return 1.0 + 0.3 * std::sin(0.7 * x + 0.2 * z) + 0.1 * y; };
+      trech::lattice::Lattice lattice(spec);
+      const auto& d = lattice.domain();
+      const std::size_t F = d.count();
+      lattice.advectionX().assign(F, 0.0);
+      lattice.advectionY().assign(F, 0.0);
+      lattice.advectionZ().assign(F, 0.0);
+      for (std::size_t i = 0; i < F; ++i) {
+        lattice.advectionX()[i] = 0.06 * std::cos(0.5 * static_cast<double>(i));
+        lattice.advectionY()[i] = -0.04 + 0.01 * static_cast<double>(i % 3);
+        if (set.dimensions == 3) lattice.advectionZ()[i] = 0.03 * std::sin(0.3 * static_cast<double>(i));
+      }
+      if (!lattice.advance(7)) throw std::runtime_error("addScalarPairs: the lattice stopped");
+      return lattice;
+    };
+    auto lattice = build();
+    const std::size_t F = lattice.domain().count();
+    const std::vector<double> v0 = lattice.scalarValues();
+    const double total0 = lattice.scalarTotal();
+    std::vector<double> jx0, jy0, jz0;
+    lattice.scalarFlux(jx0, jy0, jz0);
+    std::mt19937_64 rng(0xADD5CA1Au);
+    std::uniform_real_distribution<double> unit(-0.5, 0.5);
+    std::vector<double> d1(F), d2(F), both(F), shifted(F);
+    double sum = 0;
+    for (std::size_t i = 0; i < F; ++i) {
+      d1[i] = 0.2 * unit(rng); d2[i] = 0.1 * unit(rng); both[i] = d1[i] + d2[i];
+      shifted[i] = v0[i] + d1[i];
+      sum += d1[i];
+    }
+    lattice.addScalar(d1);
+    const std::vector<double> v1 = lattice.scalarValues();
+    std::vector<double> jx1, jy1, jz1;
+    lattice.scalarFlux(jx1, jy1, jz1);
+    expect(formal::checkAgreement(c.value, "Trech.Methods.AddScalar.addScalar_value", v1, shifted, 1e-15, 1e-13));
+    std::vector<double> flux0, flux1, rebuilt;
+    for (std::size_t i = 0; i < F; ++i) {
+      flux0.insert(flux0.end(), {jx0[i], jy0[i], jz0[i]});
+      flux1.insert(flux1.end(), {jx1[i], jy1[i], jz1[i]});
+      // What rebuilding the populations as the advected equilibrium of the new value would give.
+      rebuilt.insert(rebuilt.end(), {shifted[i] * lattice.advectionX()[i], shifted[i] * lattice.advectionY()[i],
+                                     shifted[i] * lattice.advectionZ()[i]});
+    }
+    expect(formal::checkAgreement(c.flux, "Trech.Methods.AddScalar.addScalar_flux", flux1, flux0, 1e-15, 1e-13));
+    // Negative control (addScalar_flux_lag): the kept flux is not the shifted equilibrium flux.
+    expect(formal::checkAgreement(c.negative, "Trech.Methods.AddScalar.addScalar_flux_lag", flux1, rebuilt, 1e-15, 1e-13),
+           false);
+    expect(formal::checkAgreement(c.total, "Trech.Methods.AddScalar.addScalar_total", {lattice.scalarTotal()},
+                                  {total0 + sum}, 1e-15, 1e-13));
+    // Two nudges equal one nudge by their sum (addScalar_compose), up to rounding.
+    lattice.addScalar(d2);
+    auto once = build();
+    once.addScalar(both);
+    expect(formal::checkAgreement(c.compose, "Trech.Methods.AddScalar.addScalar_compose", lattice.scalarValues(),
+                                  once.scalarValues(), 1e-15, 1e-13));
+  }
+}
+
 void scalarLatticePairs() {
   // Trech.Methods.Lattice.advectedEquilibrium_sum + relaxTRT_sum_eq + stream_sum_eq on the engine's
   // scalar lattice: zero-flux walls, an interior solid block, a prescribed advection velocity and
@@ -3698,6 +3782,7 @@ int main(int argc, char** argv) {
     relaxPairs();
     movingWallPairs();
     advectPairs();
+    addScalarPairs();
     buoyancyPairs();
     splittingPairs();
     stopPairs();

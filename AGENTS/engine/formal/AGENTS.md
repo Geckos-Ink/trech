@@ -202,6 +202,12 @@ conservation, exponential attenuation from a constant interaction rate, energy c
   (`Trech.Methods.Advect.advEq_moment`) and the collision relaxes a cell's flux toward it at
   `omegaMinus`, so only `omegaMinus = 1` sets it exactly; a box started at equilibrium drifts at
   exactly `u` (`flux_total`). The source adds no flux because `sum w c = 0`.
+- **A nudge keeps the flux.** `Lattice::addScalar` adds `w_q δ` (the resting equilibrium of
+  `δ`), so a cell's scalar rises by exactly `δ` and its flux is unchanged
+  (`Trech.Methods.AddScalar`). At a velocity `u` the kept flux lags the shifted equilibrium flux
+  by `δ u` (`addScalar_flux_lag`) until collisions relax it at `ω₋`. Rebuilding populations as
+  the equilibrium of the nudged value would discard each cell's non-equilibrium part; checked
+  against that in `addScalarPairs`.
 - **The mean-reference buoyancy has no net force.** With `meanReference` (set by
   `lattice_convective`) the coupling's buoyancy `beta (v_i - mean)` sums to zero
   (`Trech.Methods.Buoyancy.mean_buoyancy_sum_zero`), so a periodic box gains exactly

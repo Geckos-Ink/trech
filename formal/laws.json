@@ -512,6 +512,29 @@
       "conformance": {"test": "tests/test_formal_laws.cpp", "checks": ["advect.D2Q5.velocity_moments", "advect.D2Q5.flux", "advect.D2Q5.no_relaxation_negative_control", "advect.D2Q5.rate_one", "advect.D3Q7.flux", "advect.galilean_drift"]}
     },
     {
+      "id": "lattice.add_scalar",
+      "role": "method_property",
+      "statement": "Lattice::addScalar adds w_q delta to each scalar population of a cell. With sum w = 1, sum w c_i = 0 and sum w c_i c_j = cs2 delta_ij, the cell's scalar rises by exactly delta, its flux is unchanged and its second moment gains cs2 delta on the diagonal: the increment is the resting equilibrium of delta. At a velocity u the kept flux therefore deviates from the shifted equilibrium flux (v + delta) u_a by the old deviation minus delta u_a, which one collision multiplies by 1 - omega-; the lattice's total changes by the summed increments, and two increments compose into their sum.",
+      "lean": {
+        "file": "formal/Trech/Methods/AddScalar.lean",
+        "declarations": [
+          "Trech.Methods.AddScalar.addScalar",
+          "Trech.Methods.AddScalar.addScalar_value",
+          "Trech.Methods.AddScalar.addScalar_flux",
+          "Trech.Methods.AddScalar.addScalar_second",
+          "Trech.Methods.AddScalar.addScalar_rest_equilibrium",
+          "Trech.Methods.AddScalar.addScalar_flux_lag",
+          "Trech.Methods.AddScalar.next_flux_deviation",
+          "Trech.Methods.AddScalar.addScalar_total",
+          "Trech.Methods.AddScalar.addScalar_compose"
+        ]
+      },
+      "classic": [
+        {"path": "src/core/LatticeContinuum.cpp", "cites": "Trech.Methods.AddScalar"}
+      ],
+      "conformance": {"test": "tests/test_formal_laws.cpp", "checks": ["addscalar.D2Q5.velocity_moments", "addscalar.D2Q5.value", "addscalar.D2Q5.flux", "addscalar.D2Q5.total", "addscalar.D2Q5.equilibrium_rebuild_negative_control", "addscalar.D2Q5.compose", "addscalar.D3Q7.velocity_moments", "addscalar.D3Q7.value", "addscalar.D3Q7.flux", "addscalar.D3Q7.total", "addscalar.D3Q7.equilibrium_rebuild_negative_control", "addscalar.D3Q7.compose"]}
+    },
+    {
       "id": "lattice.mean_buoyancy",
       "role": "method_property",
       "statement": "The convective coupling's buoyancy beta (v_i - r) summed over N cells is beta (sum v - N r); about the instantaneous cell mean it sums to zero, so the box's body force is N times the base force every step whatever the scalar does, and adding the same delta to every cell leaves every cell's force unchanged (a uniformly warming closed region gains no momentum); with a fixed reference the same warming adds beta N delta per step.",

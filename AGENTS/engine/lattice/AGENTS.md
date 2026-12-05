@@ -89,8 +89,10 @@ statistics favour it.
 
    No textbook threshold decides anything.
 4. **Common reference, same horizon.** After grading, every method observes the reference:
-   - lattices nudge their scalar by overlap-weighted residuals and keep their flow. Aligned
-     grids recover the reference means up to rounding. Shared lattice cells can blend
+   - lattices nudge their scalar by overlap-weighted residuals and keep their flow. A nudge
+     (`Lattice::addScalar`) also keeps each cell's scalar flux, so on the convective lattice the
+     nudged value lags its equilibrium flux by `δ u` until collisions relax it
+     (`Trech.Methods.AddScalar`, 2026-12-05). Aligned grids recover the reference means up to rounding. Shared lattice cells can blend
      different residuals and leave a mismatch. A matching reference requires no update.
    - the learned operator and the neighbour-set operator learn the transition.
 
