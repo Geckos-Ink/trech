@@ -193,6 +193,30 @@
       "conformance": {"test": "tests/test_formal_laws.cpp", "checks": ["decay.closed_form", "decay.arbiter_scores", "decay.dominant_leads", "decay.needs_common_calls"]}
     },
     {
+      "id": "arbiter.median_prior",
+      "role": "method_property",
+      "statement": "Before evidence the arbiter selects the lower median of the candidates' distinct predictions: the value with (n - 1)/2 distinct predictions below it. Rank is strictly increasing, so that value is unique and is one of the predictions, between their smallest and largest. One more candidate with a new value y raises a value's rank by one exactly when y is below it, so the new prior sits at most one place from the old one in the new order; the old prior stays exactly when y is below it with an even count or above it with an odd count. The prior can move to an old neighbour, so a new candidate can change the selection without being selected: {1, 2, 4} gives 2, adding 0 gives 1.",
+      "lean": {
+        "file": "formal/Trech/Methods/Prior.lean",
+        "declarations": [
+          "Trech.Methods.Prior.rank",
+          "Trech.Methods.Prior.IsLowerMedian",
+          "Trech.Methods.Prior.rank_lt_rank",
+          "Trech.Methods.Prior.lowerMedian_unique",
+          "Trech.Methods.Prior.lowerMedian_mem",
+          "Trech.Methods.Prior.lowerMedian_within",
+          "Trech.Methods.Prior.rank_insert",
+          "Trech.Methods.Prior.newMedian_rank_near",
+          "Trech.Methods.Prior.median_stays_iff",
+          "Trech.Methods.Prior.moves_without_selection"
+        ]
+      },
+      "classic": [
+        {"path": "src/ml/MethodArbiter.cpp", "cites": "Trech.Methods.Prior"}
+      ],
+      "conformance": {"test": "tests/test_formal_laws.cpp", "checks": ["prior.lower_median_rank", "prior.new_median_near", "prior.stays_iff", "prior.duplicate_one_vote", "prior.moves_without_selection"]}
+    },
+    {
       "id": "domains.routing_partition",
       "role": "method_property",
       "statement": "The domain learner's routing tree sends every row to exactly one current domain: the leaves' regions are disjoint and cover the input, so the per-domain row counts add up to the batch; replacing one leaf by a subtree (a split) or a split node by a leaf (a merge) changes the domain only of rows that were in the replaced domains.",

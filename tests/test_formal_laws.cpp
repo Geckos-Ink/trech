@@ -3434,6 +3434,68 @@ void leastSquaresPairs() {
          false);
 }
 
+void priorPairs() {
+  // Trech.Methods.Prior on the classic MethodArbiter: a fresh arbiter (no evidence) selects per
+  // element the lower median of the candidates' distinct predictions. With random distinct
+  // predictions, the selected value's rank among them is (n - 1) / 2; with one more candidate the
+  // new selection sits at most one place from the old one in the new order, and the old one
+  // stays exactly when the new value lies below it with an even count, or above it with an odd
+  // count. Equal predictions are one vote.
+  std::mt19937_64 rng(0x9A1D0E5Cu);
+  std::uniform_real_distribution<double> unit(-1.0, 1.0);
+  const std::size_t n = 200;
+  std::vector<double> rankError, nearError, stayAgreement, stayExpected, dupError;
+  std::size_t movedUnselected = 0;
+  for (std::size_t M = 2; M <= 6; ++M) {
+    std::vector<std::vector<double>> predictions(n, std::vector<double>(M + 1));
+    for (auto& row : predictions)
+      for (double& v : row) v = unit(rng);
+    auto selectedValues = [&](std::size_t methods, bool duplicateLast) {
+      trech::ml::MethodArbiterOptions o;
+      for (std::size_t m = 0; m < methods; ++m) o.methods.push_back("m" + std::to_string(m));
+      o.features = {"x"};
+      trech::ml::MethodArbiter arbiter(o);
+      trech::ml::MethodArbiterBatch b;
+      b.count = n;
+      for (std::size_t e = 0; e < n; ++e) {
+        b.features.push_back(static_cast<double>(e));
+        for (std::size_t m = 0; m < methods; ++m)
+          b.predictions.push_back(duplicateLast && m + 1 == methods ? predictions[e][0] : predictions[e][m]);
+      }
+      const auto r = arbiter.step(b);
+      if (r.policy != "candidate_median") throw std::runtime_error("priorPairs: a fresh arbiter used " + r.policy);
+      std::vector<std::pair<double, int>> out;
+      for (std::size_t e = 0; e < n; ++e) out.push_back({r.value[e], r.selection[e]});
+      return out;
+    };
+    auto rankIn = [](const std::vector<double>& values, std::size_t count, double x) {
+      double below = 0;
+      for (std::size_t k = 0; k < count; ++k) below += values[k] < x ? 1 : 0;
+      return below;
+    };
+    const auto before = selectedValues(M, false), after = selectedValues(M + 1, false), dup = selectedValues(M + 1, true);
+    for (std::size_t e = 0; e < n; ++e) {
+      const auto& p = predictions[e];
+      const double m = before[e].first, m2 = after[e].first, y = p[M];
+      rankError.push_back(rankIn(p, M, m) - static_cast<double>((M - 1) / 2));               // lowerMedian rank
+      nearError.push_back(std::max(0.0, std::abs(rankIn(p, M + 1, m2) - rankIn(p, M + 1, m)) - 1.0));  // newMedian_rank_near
+      stayAgreement.push_back(m2 == m ? 1.0 : 0.0);
+      stayExpected.push_back((y < m) == (M % 2 == 0) ? 1.0 : 0.0);                           // median_stays_iff
+      if (m2 != m && after[e].second != static_cast<int>(M)) ++movedUnselected;                // moves_without_selection
+      dupError.push_back(dup[e].first - m);  // a repeated prediction is one vote: the prior is unchanged
+    }
+  }
+  const std::vector<double> zeros(rankError.size(), 0.0);
+  expect(formal::checkAgreement("prior.lower_median_rank", "Trech.Methods.Prior.IsLowerMedian", rankError, zeros, 0.0, 0.0));
+  expect(formal::checkAgreement("prior.new_median_near", "Trech.Methods.Prior.newMedian_rank_near", nearError, zeros, 0.0, 0.0));
+  expect(formal::checkAgreement("prior.stays_iff", "Trech.Methods.Prior.median_stays_iff", stayAgreement, stayExpected, 0.0, 0.0));
+  expect(formal::checkAgreement("prior.duplicate_one_vote", "Trech.Methods.Prior.rank", dupError, zeros, 0.0, 0.0));
+  // The prior moved to an old neighbour, the new candidate unselected, on some elements.
+  std::printf("prior: moved without selecting the new candidate on %zu of %zu elements\n", movedUnselected, rankError.size());
+  expect(formal::checkWithinBounds("prior.moves_without_selection", "Trech.Methods.Prior.moves_without_selection",
+                                   {static_cast<double>(movedUnselected)}, {1.0}, {static_cast<double>(rankError.size())}, 0.0));
+}
+
 void arbiterPairs() {
   // Trech.Methods.Arbiter.squaredScore_mean_lt on the engine's MethodArbiter: with noisy references,
   // the method that predicts the conditional mean scores lowest and leads; biased methods lose.
@@ -3809,6 +3871,7 @@ int main(int argc, char** argv) {
     leastSquaresPairs();
     routePairs();
     arbiterPairs();
+    priorPairs();
     decayPairs();
     javascriptPairs();
     runRecordContract();

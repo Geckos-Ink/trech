@@ -171,8 +171,10 @@ training rows the model abstains for that cell instead of extrapolating. For exa
 trained without loads abstains on a cell that receives one. It learns nothing during a run,
 so its errors on a new regime stay. Check its `selected_share`: in the engine test, a
 surrogate selected for 0.2 % of cells still lowered the arbitrated error, because before any
-evidence the arbiter takes the lower median of the candidates' predictions. Compare with a run
-without the model before crediting it.
+evidence the arbiter takes the lower median of the candidates' predictions, and one more
+candidate can move that median to another method's prediction
+([median prior law](formal_laws.md#the-first-law-pairs)). Compare with a run without the model
+before crediting it.
 
 [Input and return schema](scenario_hooks.md#engine-field-evolution) ·
 [Emit fields](output_schema.md#engine-field-evolution-emits) ·

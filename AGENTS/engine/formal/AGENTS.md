@@ -202,6 +202,12 @@ conservation, exponential attenuation from a constant interaction rate, energy c
   (`Trech.Methods.Advect.advEq_moment`) and the collision relaxes a cell's flux toward it at
   `omegaMinus`, so only `omegaMinus = 1` sets it exactly; a box started at equilibrium drifts at
   exactly `u` (`flux_total`). The source adds no flux because `sum w c = 0`.
+- **The median prior moves by one place.** Before evidence `MethodArbiter` selects the lower
+  median of the distinct predictions (`Trech.Methods.Prior`): always one candidate's prediction,
+  moved by at most one order statistic when a candidate is added, and possibly to an old
+  neighbour (`moves_without_selection`). A gain that appears when a method is registered can
+  therefore come from the prior, not from selecting that method; the field surrogate's slab
+  case is the recorded instance.
 - **A nudge keeps the flux.** `Lattice::addScalar` adds `w_q δ` (the resting equilibrium of
   `δ`), so a cell's scalar rises by exactly `δ` and its flux is unchanged
   (`Trech.Methods.AddScalar`). At a velocity `u` the kept flux lags the shifted equilibrium flux

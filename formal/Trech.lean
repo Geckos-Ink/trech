@@ -27,6 +27,7 @@ public import Trech.Methods.Relax
 public import Trech.Methods.MovingWall
 public import Trech.Methods.Advect
 public import Trech.Methods.AddScalar
+public import Trech.Methods.Prior
 public import Trech.Methods.Buoyancy
 public import Trech.Methods.Splitting
 public import Trech.Methods.Stop

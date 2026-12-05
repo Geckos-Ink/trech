@@ -352,8 +352,9 @@ Reading:
   cells. Compare against full-coverage methods and the oracle (`rmse_common`, `coverage`).
 - **Reading a surrogate's gain as its own selection.** On the slab's held-out regime the
   checkpoint was selected for 0.2 % of cells, yet the arbitrated error fell from 0.115 to 0.046:
-  an extra accurate candidate moves the median prior used before evidence. Compare against a
-  run without the method, and read `selected_share` before crediting it.
+  an extra accurate candidate moves the median prior used before evidence, possibly to another
+  method's prediction (`Trech.Methods.Prior.moves_without_selection`). Compare against a run
+  without the method, and read `selected_share` before crediting it.
 - **A stray `TRECH_FIELD_MODELS`.** Every checkpoint it names becomes a candidate in every
   field of the process, so recorded runs must state it (the summary lists `field_surrogates`)
   and tests must clear it.

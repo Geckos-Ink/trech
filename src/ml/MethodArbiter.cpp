@@ -214,7 +214,10 @@ MethodArbiterResult MethodArbiter::stepUntraced(const MethodArbiterBatch& b) {
     const bool unseen = s.restored && laws[e] > 0 && remoteLaws[e] == laws[e];
     if (!s.informative || unseen) {
       // No evidence distinguishes the methods yet: the lower median of the candidates' distinct
-      // predictions (first output), a prior that privileges no method.
+      // predictions (first output), a prior that privileges no method. Trech.Methods.Prior
+      // (formal/Trech/Methods/Prior.lean): it is one candidate's prediction, and one more
+      // candidate moves it by at most one order statistic, possibly to an old neighbour, so a
+      // new method can change this selection without being selected.
       std::vector<std::pair<double, int>> values;
       for (std::size_t m = 0; m < M; ++m)
         if (s.predicts(b, e, m)) values.push_back({b.predictions[(e * M + m) * K], static_cast<int>(m)});
