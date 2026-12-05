@@ -24,9 +24,23 @@ dated record below, and queue its residuals in the same change.
 - **P3** · R5 · Geant4 trace depth residuals: a charged projectile's hadronic step that the integral approach rejects ("no interaction") still reports the model the process chose at its previous interaction; `hadElastic` and other processes that keep no model report energy-range candidates, not the model Geant4 drew when ranges overlap; electromagnetic steps name no model (`G4VEmModel` of the step); and the `at_rest_without_finite_lifetime` reason has no real-run case in the test (QBBC kills such tracks first). ([hadronic step source](#geant4-trace-hadronic-step-source-2026-12-01))
 - **P3** · R4 · Library trace residuals: Evolvo's per-epoch training inside a candidate is not traced (only each candidate's result; tracing inside needs an Evolvo hook, a first-party Evolvo change); the `tools/torch/*.py` study and build scripts outside the `trech_torch` package log only through the trainers they call; Node `tools/ml/lib/orchestrate.js` does not yet pass the trace to the Python trainers it spawns or import their records the way `trech arch` does; Studio's trace panel shows `tallies` only in the record detail, not as a table. ([library trace](#library-trace-geant4-torch-python-2026-11-22))
 - **P2** · R1 · Runtime (non-`onInit`) hooks cannot patch config, so ignored-override reporting covers `onInit` only; decide whether later hooks may patch at all before extending it. (dated records below)
-- **P2** · R5 · Sweep the three PubChem-dependent scenarios (`beaker_water_n_pentane`, its Studio variant, `testscenario_h2o_electrolysis_combustion`) through inspect/type/unknown-key checks once a PubChem cache is present. (dated records below)
 
 ## Delivery records
+
+<a name="pubchem-scenario-sweep-2026-12-05"></a>
+
+- [x] PubChem-dependent scenarios swept (2026-12-05). With the validation suite's build-local
+  cache, `beaker_water_n_pentane`, `beaker_water_n_pentane_studio` and
+  `testscenario_h2o_electrolysis_combustion` parse under `trech inspect --strict-config` (every
+  typed field read, no unknown key) and pass `scripts/audit_flow_presets.py` (presets and
+  keys). `audit_flow_presets.py` now finds a cache by itself (`--pubchem-cache`, else
+  `TRECH_PUBCHEM_CACHE_DIR`, else `build/dev/pubchem_cache`, `build/rel/pubchem_cache`,
+  `build/pubchem_cache`), passes it to `trech inspect`, and names it in the report (`pubchem_cache`
+  in `--json`). Without the cache the wrapper's inspect only searches the repository's
+  `data/pubchem` (two compounds), which is why every earlier sweep left these three out. Result:
+  `--all` gives 71 pass, 0 with issues, 0 not audited. Test: `tests/test_flow_preset_audit.py`
+  (a cache miss is not audited, the same scenario passes once its compound is cached, and the
+  resolution order). No residual.
 
 <a name="companion-checks-under-any-key-2026-12-03"></a>
 

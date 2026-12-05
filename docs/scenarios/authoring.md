@@ -64,7 +64,13 @@ in [`trech_geometry.js`](../../js/trech_geometry.js). `TRECH_FLOW` supports flue
 transforms such as `defaults`, `derive` and `finalize`, and read-only checks such as
 `flow.check` and `flow.validate`. The environment preset can report conflicting
 apparatus aliases. See [the JavaScript host implementation](../../src/js/JsRuntime.cpp) and
-[the example auditor](../../scripts/audit_flow_presets.py).
+[the example auditor](../../scripts/audit_flow_presets.py). The auditor runs `trech inspect` on
+each scenario and reports preset issues and config keys the engine never reads, for example
+`python3 scripts/audit_flow_presets.py --all`. Scenarios that read compounds through
+`TRECH_PUBCHEM` need a PubChem cache: the auditor uses `--pubchem-cache DIR`,
+`TRECH_PUBCHEM_CACHE_DIR`, or the cache the validation suite leaves in `build/dev/pubchem_cache`,
+and prints which one it used. Without one, those scenarios are listed as not audited with a
+"PubChem cache miss" error.
 Write `Math.pow(a, b)`, never `a ** b`: the [V8 engine](../engine/v8.md) refuses the `**`
 operator, because its result could differ from QuickJS's in the last bit. Both engines give
 `Math.pow` the same bits. `python3 scripts/check_js_pow_operator.py <your files>` finds every use.

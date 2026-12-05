@@ -47,6 +47,39 @@ class FlowPresetAudit(unittest.TestCase):
             clean = audit_mod.audit(_trech(), entry, ["beam", "run"], 120.0)
             self.assertEqual(clean["status"], "pass", clean)
 
+    def test_pubchem_cache_is_passed_and_a_miss_is_not_audited(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            entry = Path(tmp) / "compound" / "compound.js"
+            entry.parent.mkdir()
+            entry.write_text(
+                "const facts = TRECH_PUBCHEM('Audit Probe Compound');\n"
+                "globalThis.TRECH_CONFIG = {\n"
+                "  beam: { particle: 'gamma', energyMeV: facts.energy_mev, direction: [0, 0, 1] },\n"
+                "  run: { nEvents: 1 } };\n")
+            cache = Path(tmp) / "cache"
+            cache.mkdir()
+            empty = audit_mod.audit(_trech(), entry, "all", 120.0, cache)
+            self.assertEqual(empty["status"], "error", empty)
+            self.assertIn("PubChem cache miss", empty["error"])
+            (cache / "audit-probe-compound.json").write_text('{"energy_mev": 0.1}')
+            found = audit_mod.audit(_trech(), entry, "all", 120.0, cache)
+            self.assertEqual(found["status"], "pass", found)
+
+    def test_pubchem_cache_resolution(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertEqual(audit_mod.find_pubchem_cache(tmp), Path(tmp).resolve())
+            with self.assertRaises(SystemExit):
+                audit_mod.find_pubchem_cache(str(Path(tmp) / "missing"))
+            saved = os.environ.get("TRECH_PUBCHEM_CACHE_DIR")
+            os.environ["TRECH_PUBCHEM_CACHE_DIR"] = tmp
+            try:
+                self.assertEqual(audit_mod.find_pubchem_cache(None), Path(tmp).resolve())
+            finally:
+                if saved is None:
+                    del os.environ["TRECH_PUBCHEM_CACHE_DIR"]
+                else:
+                    os.environ["TRECH_PUBCHEM_CACHE_DIR"] = saved
+
     def test_unknown_config_keys_are_reported(self):
         with tempfile.TemporaryDirectory() as tmp:
             entry = Path(tmp) / "typo" / "typo.js"

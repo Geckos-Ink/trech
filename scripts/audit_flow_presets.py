@@ -16,6 +16,13 @@ The `keys` check (included in `all`) needs no JS preset: it reports every
 engine's parser never reads (a misspelling such as `beam.positionMm` for
 `originMm`).
 
+Scenarios that read compounds through `TRECH_PUBCHEM` (`beaker_water_n_pentane`, its Studio
+variant, `testscenario_h2o_electrolysis_combustion`) need a PubChem cache. The audit uses
+`--pubchem-cache`, else `TRECH_PUBCHEM_CACHE_DIR`, else the first existing cache the validation
+suite writes (`build/dev/pubchem_cache`, `build/rel/pubchem_cache`, `build/pubchem_cache`), and
+reports which one it used. A scenario whose compound is missing from it is reported as not
+audited, with the cache miss as its error.
+
     python3 scripts/audit_flow_presets.py --all
     python3 scripts/audit_flow_presets.py optics_surrogate_demo --presets materials
 """
@@ -61,6 +68,27 @@ def find_trech(explicit: str | None) -> Path:
     raise SystemExit("trech binary not found (pass --trech or set TRECH_BIN)")
 
 
+# Build-local caches run_validation_suite.sh fills (PUBCHEM_CACHE defaults to $RUNS_DIR/pubchem_cache).
+SUITE_PUBCHEM_CACHES = ("build/dev/pubchem_cache", "build/rel/pubchem_cache", "build/pubchem_cache")
+
+
+def find_pubchem_cache(explicit: str | None) -> Path | None:
+    """The PubChem cache directory the audit hands to `trech inspect` (None: the engine's defaults)."""
+    if explicit:
+        path = Path(explicit)
+        if not path.is_dir():
+            raise SystemExit(f"PubChem cache not found: {explicit}")
+        return path.resolve()
+    env = os.environ.get("TRECH_PUBCHEM_CACHE_DIR")
+    if env:
+        return Path(env).resolve()
+    for relative in SUITE_PUBCHEM_CACHES:
+        path = ROOT / relative
+        if path.is_dir() and any(path.glob("*.json")):
+            return path
+    return None
+
+
 def scenario_entry(name_or_path: str) -> Path:
     path = Path(name_or_path)
     if path.suffix == ".js" and path.is_file():
@@ -94,8 +122,12 @@ def unknown_key_issues(stdout: str) -> list[str]:
     return []
 
 
-def audit(trech: Path, entry: Path, presets: str | list[str], timeout: float) -> dict:
+def audit(trech: Path, entry: Path, presets: str | list[str], timeout: float,
+          pubchem_cache: Path | None = None) -> dict:
     """Return {"scenario", "status": pass|issues|error, "issues", "error"}."""
+    env = dict(os.environ)
+    if pubchem_cache is not None:
+        env["TRECH_PUBCHEM_CACHE_DIR"] = str(pubchem_cache)
     check_keys = presets == "all" or KEYS_CHECK in presets
     js_presets = presets if presets == "all" else [p for p in presets if p != KEYS_CHECK]
     with tempfile.TemporaryDirectory(prefix="trech_flow_audit_") as tmp:
@@ -104,7 +136,7 @@ def audit(trech: Path, entry: Path, presets: str | list[str], timeout: float) ->
                                           presets=json.dumps(js_presets)))
         try:
             proc = subprocess.run([str(trech), "inspect", str(wrapper)], capture_output=True,
-                                  text=True, timeout=timeout, cwd=str(ROOT))
+                                  text=True, timeout=timeout, cwd=str(ROOT), env=env)
         except subprocess.TimeoutExpired:
             return {"scenario": entry.parent.name, "status": "error", "issues": [],
                     "error": f"inspect timed out after {timeout:g}s"}
@@ -135,6 +167,8 @@ def main(argv: list[str] | None = None) -> int:
                         help="comma-separated preset names, plus 'keys' for the engine's "
                              "unknown-key report (default: all registered presets and keys)")
     parser.add_argument("--trech", help="trech binary (default: TRECH_BIN, else newest of build/rel, build/dev)")
+    parser.add_argument("--pubchem-cache", help="PubChem cache directory (default: TRECH_PUBCHEM_CACHE_DIR, "
+                                                    "else the validation suite's build-local cache)")
     parser.add_argument("--timeout", type=float, default=120.0)
     parser.add_argument("--json", action="store_true", help="print a JSON report")
     args = parser.parse_args(argv)
@@ -144,11 +178,14 @@ def main(argv: list[str] | None = None) -> int:
     entries = all_entries() if args.all else [scenario_entry(s) for s in args.scenarios]
     presets: str | list[str] = "all" if args.presets == "all" else [
         p.strip() for p in args.presets.split(",") if p.strip()]
-    results = [audit(trech, entry, presets, args.timeout) for entry in entries]
+    cache = find_pubchem_cache(args.pubchem_cache)
+    results = [audit(trech, entry, presets, args.timeout, cache) for entry in entries]
     if args.json:
         print(json.dumps({"schema": "trech_flow_preset_audit_v1", "presets": presets,
+                          "pubchem_cache": str(cache) if cache else None,
                           "results": results}, indent=2))
     else:
+        print(f"PubChem cache: {cache if cache else 'none (engine defaults: data/pubchem)'}")
         for r in results:
             if r["status"] == "pass":
                 print(f"pass    {r['scenario']}")

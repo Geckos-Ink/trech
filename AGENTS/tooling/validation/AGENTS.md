@@ -292,7 +292,11 @@ its own `*.build_record.json` written by `tools/torch/publish_domain_learner.py`
   wraps each scenario in a temporary entry, runs `trech inspect` and reports `TRECH_FLOW.check`
   issues (`--all`, `--presets`, `--json`). The `keys` check (part of `all`) also reports the
   engine's `config_unknown_keys` from the inspect output; [`tests/test_flow_preset_audit.py`](../../../tests/test_flow_preset_audit.py)
-  covers a clean scenario, seeded defects and unknown keys. PubChem-backed scenarios need `TRECH_PUBCHEM_CACHE_DIR`.
+  covers a clean scenario, seeded defects, unknown keys and the PubChem cache. PubChem-backed
+  scenarios read their compounds from `--pubchem-cache`, else `TRECH_PUBCHEM_CACHE_DIR`, else the
+  first existing build-local cache the validation suite fills (`build/dev`, `build/rel`, then
+  `build/pubchem_cache`); the report names the cache, and a cache miss is "not audited". With a
+  cache, `--all` audits all 71 scenarios (2026-12-05).
 - **Inference resim policy gate:** [`scripts/validate_inference_resim.py`](../../../scripts/validate_inference_resim.py)
   runs isolated synthetic point/cascade fixtures through serial Geant4, checking policies, exact
   cause accounting, strict/disabled behavior, event/callback isolation and byte replay. Optional
