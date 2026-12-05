@@ -19,6 +19,12 @@
 //     its level dependence from the observed field, keeps a closed field's total, beats the
 //     lattice built on the (wrong) declared diffusivity, and restores frozen on a held-out
 //     profile; a system without shared faces excludes it.
+//  8. offline-trained field surrogates: transitions recorded on one exchange regime train a
+//     checkpoint (here a least-squares fit written as generic_surrogate_v1) that the engine
+//     discovers from a model directory, contract violations skipped with their reason; on a
+//     held-out regime the checkpoint joins the arbitration with no other change, beats the
+//     lattice on the declared system, abstains where a cell's inputs leave its training domain,
+//     and its exported state refuses a different checkpoint.
 #include "trech/ml/FieldEvolution.hpp"
 #include "trech/ml/FieldMethods.hpp"
 #include "trech/ml/MethodArbiter.hpp"
@@ -26,6 +32,9 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -42,7 +51,7 @@ void check(bool ok, const std::string& message) {
 struct Column {
   std::vector<double> t;
   double dz, kappa;
-  void advance(double seconds, double rate, double target) {
+  void advance(double seconds, double rate, double target, double topLoad = 0.0) {
     const double dt = 0.2 * dz * dz / kappa;
     for (double done = 0; done < seconds - 1e-12;) {
       const double h = std::min(dt, seconds - done);
@@ -52,6 +61,7 @@ struct Column {
         next[c] += kappa * h / (dz * dz) * (below - 2 * t[c] + above);
       }
       next[0] += rate * (target - next[0]) * h;
+      next.back() += topLoad * h;
       t = next; done += h;
     }
   }
@@ -580,19 +590,237 @@ void neighbourSet() {
         "neighbour set: a system without shared faces did not exclude the set operator");
 }
 
+
+// 8. Offline-trained field surrogates. The slab of case 2 without viscosity (no convective
+//    lattice, which is the slow one), its exchange at the bottom cell and an optional load on the
+//    top cell; the reference is the explicit column.
+struct SlabRun {
+  nlohmann::json summary, state, lastStep;
+  std::vector<nlohmann::json> rows;
+};
+
+SlabRun runSlab(double rate, double target, double topLoad, bool record, const nlohmann::json* warm = nullptr) {
+  const int cells = 8;
+  const double heightMm = 120, slab = heightMm / cells, kappa = 1e-5;
+  std::vector<std::array<double, 3>> lo, hi;
+  for (int c = 0; c < cells; ++c) { lo.push_back({0, 0, c * slab}); hi.push_back({30, 30, (c + 1) * slab}); }
+  trech::ml::FieldRegion region;
+  region.shape = "box"; region.sizeMm = {30, 30, heightMm};
+  trech::ml::FieldProperties props;
+  props.diffusivityM2S = kappa;
+  trech::ml::FieldEvolutionOptions opt;
+  opt.cellMm = 5; opt.minElements = 16; opt.seed = 7; opt.recordTransitions = record;
+  FieldEvolution evolution(region, lo, hi, props, std::vector<double>(cells, 0.0), opt);
+  if (warm) evolution.restore(*warm, true);
+  Column column{std::vector<double>(cells, 0.0), slab * 1e-3, kappa};
+  SlabRun out;
+  for (int frame = 0; frame <= 60; ++frame) {
+    if (frame > 0) column.advance(2.0, rate, target, topLoad);
+    trech::ml::FieldEvolutionInput in;
+    in.timeS = 2.0 * frame;
+    in.rate.assign(cells, 0.0); in.rate[0] = rate;
+    in.target.assign(cells, 0.0); in.target[0] = target;
+    in.loadPerS.assign(cells, 0.0); in.loadPerS[cells - 1] = topLoad;
+    in.reference = column.t;
+    out.lastStep = evolution.step(in);
+    if (record)
+      for (const auto& row : out.lastStep.at("transitions")) out.rows.push_back(row);
+  }
+  out.summary = evolution.summary();
+  out.state = evolution.exportState();
+  return out;
+}
+
+// Offline training, standing in for trech-train-surrogate --linear on the harvested rows: an
+// affine least-squares fit of d_field_span over standardized inputs (constant inputs get no
+// weight), written as a generic_surrogate_v1 whose measured domain is the training hull.
+nlohmann::json fitSurrogate(const std::vector<nlohmann::json>& rows, const std::vector<std::string>& inputs) {
+  const std::size_t n = rows.size(), I = inputs.size(), P = I + 1;
+  std::vector<double> mean(I, 0.0), sd(I, 0.0), radius(I, 0.0);
+  for (const auto& r : rows) for (std::size_t i = 0; i < I; ++i) mean[i] += r.at(inputs[i]).get<double>() / n;
+  for (const auto& r : rows)
+    for (std::size_t i = 0; i < I; ++i) { const double d = r.at(inputs[i]).get<double>() - mean[i]; sd[i] += d * d / n; }
+  for (double& v : sd) v = std::sqrt(v) > 1e-12 ? std::sqrt(v) : 1.0;
+  std::vector<double> A(P * P, 0.0), b(P, 0.0), z(P, 1.0);
+  for (const auto& r : rows) {
+    for (std::size_t i = 0; i < I; ++i) {
+      z[i] = (r.at(inputs[i]).get<double>() - mean[i]) / sd[i];
+      radius[i] = std::max(radius[i], std::abs(z[i]));
+    }
+    z[I] = 1.0;
+    const double y = r.at("d_field_span").get<double>();
+    for (std::size_t p = 0; p < P; ++p) {
+      b[p] += z[p] * y;
+      for (std::size_t q = 0; q < P; ++q) A[p * P + q] += z[p] * z[q];
+    }
+  }
+  for (std::size_t p = 0; p < I; ++p) A[p * P + p] += 1e-9 * static_cast<double>(n);  // ridge (constant inputs: weight 0)
+  for (std::size_t k = 0; k < P; ++k) {  // Gauss-Jordan with partial pivoting
+    std::size_t piv = k;
+    for (std::size_t r = k + 1; r < P; ++r) if (std::abs(A[r * P + k]) > std::abs(A[piv * P + k])) piv = r;
+    for (std::size_t q = 0; q < P; ++q) std::swap(A[k * P + q], A[piv * P + q]);
+    std::swap(b[k], b[piv]);
+    for (std::size_t r = 0; r < P; ++r) {
+      if (r == k) continue;
+      const double f = A[r * P + k] / A[k * P + k];
+      for (std::size_t q = 0; q < P; ++q) A[r * P + q] -= f * A[k * P + q];
+      b[r] -= f * b[k];
+    }
+  }
+  std::vector<double> w(I);
+  for (std::size_t i = 0; i < I; ++i) w[i] = b[i] / A[i * P + i];
+  for (double& r : radius) r *= 1.0 + 1e-9;
+  return {{"model", "generic_surrogate_v1"}, {"input_features", inputs}, {"output_features", {"d_field_span"}},
+          {"input_mean", mean}, {"input_std", sd}, {"output_mean", {0.0}}, {"output_std", {1.0}},
+          {"layers", {{{"weights", {w}}, {"bias", {b[I] / A[I * P + I]}}, {"activation", "none"}}}},
+          {"input_domain", {{"standardized_radius", radius}}},
+          {"note", "test: affine least-squares fit on recorded field transitions"}};
+}
+
+void writeJson(const std::filesystem::path& path, const nlohmann::json& j) { std::ofstream(path) << j.dump(1); }
+
+void surrogates() {
+  // Record: no transitions unless asked, and one row per graded cell and interval when asked.
+  const auto plain = runSlab(0.2, 10, 0, false);
+  check(!plain.lastStep.contains("transitions"), "a step output carried transitions that were not asked for");
+  const auto train = runSlab(0.2, 10, 0, true);
+  check(train.rows.size() == 60 * 8, "recorded transitions: expected one row per cell and graded interval, got " +
+                                         std::to_string(train.rows.size()));
+  // The recorded rows reproduce the observed change: field_level + d_field_span of a cell at one
+  // call is its field_level at the next.
+  {
+    double worst = 0;
+    for (std::size_t r = 0; r + 8 < train.rows.size(); ++r)
+      worst = std::max(worst, std::abs(train.rows[r].at("field_level").get<double>() + train.rows[r].at("d_field_span").get<double>() -
+                                       train.rows[r + 8].at("field_level").get<double>()));
+    check(worst < 1e-12, "recorded transitions do not chain: a row's level + change differs from the next level");
+  }
+
+  const auto dir = std::filesystem::temp_directory_path() / "trech_test_field_surrogates";
+  std::filesystem::remove_all(dir);
+  std::filesystem::create_directories(dir);
+  // The drives only (a subset of the call features is allowed): level, recent change and exposure
+  // would fit correlations of the training regime that do not transfer.
+  const std::vector<std::string> inputs = {"diffusive_drive", "exchange_drive", "load_drive", "interval_s"};
+  const auto model = fitSurrogate(train.rows, inputs);
+  writeJson(dir / "slab_conduction.json", model);
+  auto wrongOutput = model;
+  wrongOutput["output_features"] = {"increment"};
+  writeJson(dir / "wrong_output.json", wrongOutput);
+  auto wrongInput = model;
+  wrongInput["input_features"][0] = "temperature_k";
+  writeJson(dir / "wrong_input.json", wrongInput);
+  writeJson(dir / "wrong_input.io.json", nlohmann::json::object());  // a sidecar name: never tried
+
+  check(trech::ml::fieldSurrogateContractViolation((dir / "slab_conduction.json").string()).empty(),
+        "a field surrogate broke its own contract");
+  const auto whyOutput = trech::ml::fieldSurrogateContractViolation((dir / "wrong_output.json").string());
+  const auto whyInput = trech::ml::fieldSurrogateContractViolation((dir / "wrong_input.json").string());
+  check(whyOutput.find("d_field_span") != std::string::npos, "a model with another output was not refused: " + whyOutput);
+  check(whyInput.find("temperature_k") != std::string::npos, "a model with a non-field input was not refused: " + whyInput);
+
+  // Baseline: the held-out regime before the checkpoint is registered.
+  const auto before = runSlab(0.15, 8, 0, false);
+  print("held-out exchange before the surrogate", before.summary);
+
+  // The engine discovers the directory (TRECH_FIELD_MODELS takes the same path list).
+  const auto found = trech::ml::discoverFieldSurrogates(dir.string());
+  std::printf("field surrogate discovery: %s\n", found.dump().c_str());
+  check(found.at("registered").size() == 1 && found.at("registered")[0].at("name") == "surrogate:slab_conduction",
+        "discovery did not register exactly the field surrogate");
+  check(found.at("skipped").size() == 2, "discovery did not skip the two contract violations (and only them)");
+  check(trech::ml::registerFieldSurrogate((dir / "slab_conduction.json").string()) == "surrogate:slab_conduction",
+        "registering the same checkpoint again did not return its name");
+  bool renamedClash = false;
+  {
+    auto other = model;
+    other["note"] = "different content under a taken name";
+    std::filesystem::create_directories(dir / "other");
+    writeJson(dir / "other" / "slab_conduction.json", other);
+    try { trech::ml::registerFieldSurrogate((dir / "other" / "slab_conduction.json").string()); }
+    catch (const std::invalid_argument&) { renamedClash = true; }
+  }
+  check(renamedClash, "different content under a registered surrogate's name was accepted");
+
+  // Held out: a weaker exchange to a lower target. Nothing else changes, the checkpoint joins.
+  const auto held = runSlab(0.15, 8, 0, false);
+  print("held-out exchange with an offline surrogate", held.summary);
+  const char* sg = "surrogate:slab_conduction";
+  const auto& names = held.summary.at("registered_methods");
+  check(std::find(names.begin(), names.end(), sg) != names.end(), "the discovered surrogate is not registered");
+  const auto& m = held.summary.at("methods").at(sg);
+  check(m.value("available", false) && m.at("family") == "surrogate" && m.at("learns") == false,
+        "the discovered surrogate is not a frozen candidate of family surrogate");
+  check(m.at("abstained_share").get<double>() < 0.05, "the surrogate abstained inside its training domain");
+  check(rmse(held.summary, sg) < 0.5 * rmse(held.summary, "persistence"), "the surrogate did not beat persistence by 2x");
+  check(rmse(held.summary, sg) < rmse(held.summary, "lattice_conductive"),
+        "the surrogate trained on transitions did not beat the lattice on the declared system");
+  // The online neighbour-set operator, which learns on the held-out regime itself, stays the
+  // better method (0.008 vs 0.019), so the surrogate is rarely selected. Before evidence, the
+  // arbiter's prior is the lower median of the candidates' predictions, and one more accurate
+  // candidate moves that median: the opening window and the run improve, later windows keep the
+  // choice they had (a worse candidate costs nothing once evidence exists).
+  const bool foresight = std::find(names.begin(), names.end(), "test_foresight") != names.end();
+  if (!foresight) {  // case 3's exact test method, when registered first, wins every selection
+    std::printf("held-out arbitrated with / without the surrogate: run %.4f / %.4f, windows", held.summary.at("arbitrated_rmse").get<double>(),
+                before.summary.at("arbitrated_rmse").get<double>());
+    for (std::size_t w = 0; w < 3; ++w)
+      std::printf(" %.4f / %.4f", held.summary.at("phases").at(w).at("arbitrated_rmse").get<double>(),
+                  before.summary.at("phases").at(w).at("arbitrated_rmse").get<double>());
+    std::printf("; surrogate selected share %.3f\n", share(held.summary, sg));
+    check(held.summary.at("arbitrated_rmse").get<double>() < 0.5 * before.summary.at("arbitrated_rmse").get<double>(),
+          "registering the surrogate did not lower the held-out arbitrated error through the prior");
+    for (std::size_t w = 1; w < 3; ++w)
+      check(held.summary.at("phases").at(w).at("arbitrated_rmse").get<double>() <=
+                1.05 * before.summary.at("phases").at(w).at("arbitrated_rmse").get<double>() + 1e-4,
+            "an extra, less accurate candidate degraded a later window's arbitration (window " + std::to_string(w) + ")");
+  }
+
+  // A load on the top cell takes its load_drive outside the training hull (always 0 there): the
+  // surrogate abstains on that cell, predicts the others, and the arbitration still grades.
+  const auto loaded = runSlab(0.2, 10, 0.05, false);
+  const double loadedAbstained = loaded.summary.at("methods").at(sg).at("abstained_share").get<double>();
+  std::printf("loaded top cell: surrogate abstained share %.3f, rmse %.5f vs persistence %.5f\n", loadedAbstained,
+              rmse(loaded.summary, sg), rmse(loaded.summary, "persistence"));
+  check(loadedAbstained > 0.9 / 8 && loadedAbstained < 1.1 / 8 + 0.02,
+        "the surrogate did not abstain on (only) the cell outside its training domain");
+  check(loaded.summary.at("graded_cells").get<double>() > 0, "arbitration stopped when the surrogate abstained");
+
+  // Restore: the exported state names the checkpoint; a different one is refused.
+  const auto& carried = held.state.at("method_states").at(sg);
+  check(carried.at("sha256") == m.at("sha256"), "the exported surrogate state does not name its checkpoint");
+  const auto again = runSlab(0.15, 8, 0, false, &held.state);
+  check(again.summary.at("methods").at(sg).value("frozen", false), "a frozen restore did not reach the surrogate");
+  auto tampered = held.state;
+  tampered["method_states"][sg]["sha256"] = "0000";
+  bool refused = false;
+  try { runSlab(0.15, 8, 0, false, &tampered); } catch (const std::invalid_argument&) { refused = true; }
+  check(refused, "a restore exported with another checkpoint was accepted");
+  std::filesystem::remove_all(dir);
+}
+
 // Cases run in separate CTest entries so the slow ones run in parallel:
 //   (no argument) every case; "core" cases 1-4; "walls" case 6; "cross_run" case 5;
-//   "neighbour_set" case 7.
+//   "neighbour_set" case 7; "surrogate" case 8. Registering methods changes every later run in
+//   the process, so with no argument case 8 runs last, after case 3's test method.
 int main(int argc, char** argv) {
   const std::string only = argc > 1 ? argv[1] : "";
-  if (!only.empty() && only != "core" && only != "walls" && only != "cross_run" && only != "neighbour_set") {
-    std::fprintf(stderr, "unknown case group '%s' (core, walls, cross_run, neighbour_set)\n", only.c_str());
+  if (!only.empty() && only != "core" && only != "walls" && only != "cross_run" && only != "neighbour_set" &&
+      only != "surrogate") {
+    std::fprintf(stderr, "unknown case group '%s' (core, walls, cross_run, neighbour_set, surrogate)\n", only.c_str());
     return 2;
   }
+  // Hermetic: offline surrogates from the caller's environment would join every run here.
+#ifdef _WIN32
+  _putenv_s("TRECH_FIELD_MODELS", "");
+#else
+  unsetenv("TRECH_FIELD_MODELS");
+#endif
   try {
     if (only.empty() || only == "walls") dirichletWalls();
     if (only.empty() || only == "cross_run") crossRun();
     if (only.empty() || only == "neighbour_set") neighbourSet();
+    if (only == "surrogate") surrogates();
     if (!only.empty() && only != "core") return failures ? 1 : 0;
     arbiterDomains();
 
@@ -674,6 +902,7 @@ int main(int argc, char** argv) {
     for (std::size_t w = 1; w < 3; ++w)
       check(extended.at("phases").at(w).at("arbitrated_rmse").get<double>() < 1e-9,
             "a newly registered exact method was not used in a later window");
+    if (only.empty()) surrogates();
   } catch (const std::exception& error) {
     std::fprintf(stderr, "%s\n", error.what());
     return 1;

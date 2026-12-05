@@ -23,7 +23,8 @@ namespace trech::ml {
 // On the first call every method of the engine's field-method registry (FieldMethods.hpp) is
 // built for the declared system; a method that cannot represent it records why and is not a
 // candidate. Built-ins: lattice_convective, lattice_conductive, lattice_dirichlet (only with
-// declared boundary walls), learned_operator, persistence.
+// declared boundary walls), learned_operator, neighbour_set_operator, persistence; then any
+// offline-trained field surrogate the engine was given (TRECH_FIELD_MODELS, FieldMethods.hpp).
 // Every candidate advances on the same clock from the same observed state; a MethodArbiter
 // (MethodArbiter.hpp) over the call context predicts each method's error BEFORE learning the
 // call and selects the lowest per cell, so the best-fitting method emerges by context domain.

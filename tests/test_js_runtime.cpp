@@ -2230,12 +2230,17 @@ globalThis.TRECH_HOOKS = {onInit() { return {override: {
       out << " const walled=ctx.evolveField(decl(\"walled\",4,{boundary:{walls:[{face:\"z-\",value:5}]},reference_kind:\"teacher\",time_s:0,report:\"summary\"}));\n";
       out << " let badKind=null; try{ctx.evolveField(decl(\"badkind\",4,{reference_kind:\"oracle\",time_s:0}));}catch(e){badKind=String(e.message);}\n";
       out << " let badWall=null; try{ctx.evolveField(decl(\"badwall\",4,{boundary:{walls:[{face:\"side\",value:5}]},time_s:0}));}catch(e){badWall=String(e.message);}\n";
+      out << " const recOpts={cell_mm:5,min_elements:8,record_transitions:true};\n";
+      out << " const rec0=ctx.evolveField(decl(\"rec\",4,{options:recOpts,time_s:0,exchanges:ex(4),reference:[0,0,0,0]}));\n";
+      out << " const rec1=ctx.evolveField(decl(\"rec\",4,{time_s:2,exchanges:ex(4),reference:[1,0,0,0]}));\n";
       out << " ctx.emit(\"field_carry\",{format:st.format,methods:st.methods,restored:dep.summary.restored,frozen:dep.summary.frozen===true,\n";
       out << "  unchanged:JSON.stringify(dep.state.arbiter.ew_log)===JSON.stringify(st.arbiter.ew_log),bad,afterName:after.name,\n";
       out << "  walledDirichlet:walled.summary.methods.lattice_dirichlet.available===true,\n";
       out << "  openDirichlet:dep.summary.methods.lattice_dirichlet.reason,badWall,\n";
       out << "  walledKind:walled.summary.reference_kind,walledAnchor:walled.summary.independent_anchor,\n";
-      out << "  walledNote:typeof walled.summary.grading_note,depKind:dep.summary.reference_kind,badKind});\n";
+      out << "  walledNote:typeof walled.summary.grading_note,depKind:dep.summary.reference_kind,badKind,\n";
+      out << "  recFirst:rec0.transitions.length,recSecond:rec1.transitions.length,recSpan:rec1.field_span,\n";
+      out << "  recRow:rec1.transitions[0],plainHasTransitions:(\"transitions\" in last)});\n";
       out << "}};\n";
     }
     trech::JsRuntime js;
@@ -2264,6 +2269,14 @@ globalThis.TRECH_HOOKS = {onInit() { return {override: {
                              j.at("depKind") == "unlabelled" && j.at("badKind").is_string() &&
                              j.at("badKind").get<std::string>().find("reference_kind 'oracle'") != std::string::npos,
                          "Expected reference_kind to label the field summary and refuse an unknown kind.");
+      // record_transitions: the training rows of an offline field surrogate, one per graded cell
+      // of a call with a positive interval; absent unless asked.
+      const auto& row = j.at("recRow");
+      failures += expect(j.at("recFirst") == 0 && j.at("recSecond") == 4 && j.at("plainHasTransitions") == false &&
+                             row.at("interval_s") == 2.0 && row.at("cell") == 0 &&
+                             std::abs(row.at("d_field_span").get<double>() - 1.0 / j.at("recSpan").get<double>()) < 1e-12 &&
+                             row.contains("diffusive_drive") && row.contains("exchange_drive"),
+                         "Expected options.record_transitions to return one transition row per graded cell.");
     }
   } catch (const std::exception& ex) {
     std::cerr << "JS ctx.evolveField export/restore error: " << ex.what() << "\n";

@@ -84,11 +84,12 @@ add_test(NAME trech_lattice_continuum COMMAND test_lattice_continuum)
 add_executable(test_field_evolution test_field_evolution.cpp)
 target_link_libraries(test_field_evolution PRIVATE trech_ml)
 # Split so the slow groups run in parallel: core cases 1-4, held walls (6), cross-run state (5),
-# the neighbour-set operator (7).
+# the neighbour-set operator (7), offline field surrogates (8).
 add_test(NAME trech_field_evolution COMMAND test_field_evolution core)
 add_test(NAME trech_field_evolution_walls COMMAND test_field_evolution walls)
 add_test(NAME trech_field_evolution_cross_run COMMAND test_field_evolution cross_run)
 add_test(NAME trech_field_evolution_neighbour_set COMMAND test_field_evolution neighbour_set)
+add_test(NAME trech_field_evolution_surrogate COMMAND test_field_evolution surrogate)
 
 add_executable(test_formal_laws test_formal_laws.cpp)
 target_link_libraries(test_formal_laws PRIVATE trech_js)

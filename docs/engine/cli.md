@@ -44,6 +44,13 @@ use. It finds the store from the model file's location, or from `TRECH_MODEL_STO
 `TRECH_MODEL_USAGE=0` to turn this off. The journal is outside the run's output directory and
 changes no result ([model usage](../inference/ml_models.md)).
 
+`TRECH_FIELD_MODELS` names offline-trained field surrogates: a list of model files or
+directories, separated by `:` (`;` on Windows). Each model that meets the contract becomes a
+candidate method in every `ctx.evolveField` field of the run. Unlike the variables above, it
+can change predictive results, and the config hash does not record it. The field summary lists
+what it loaded, by SHA-256, under `field_surrogates`, so state it next to any recorded figure
+([guide](field_evolution.md#add-a-trained-model-as-a-candidate)).
+
 `--js-engine quickjs|v8` picks the JavaScript engine for every command (`run`, `inspect`, `lab`).
 Without it, the `TRECH_JS_ENGINE` environment variable decides, then the build default (QuickJS).
 V8 is available only in a binary built with `-DTRECH_ENABLE_V8=ON`; asking for it elsewhere fails

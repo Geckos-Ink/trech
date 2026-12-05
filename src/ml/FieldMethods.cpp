@@ -3,10 +3,14 @@
 #include "trech/core/LatticeContinuum.hpp"
 #include "trech/ml/ComputeBudget.hpp"
 #include "trech/ml/DomainLearner.hpp"
+#include "trech/ml/FieldEvolution.hpp"
+#include "trech/ml/GenericSurrogate.hpp"
 #include "trech/ml/LeastSquaresStatistics.hpp"
 
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
+#include <filesystem>
 #include <limits>
 #include <mutex>
 #include <stdexcept>
@@ -903,6 +907,127 @@ class NeighbourSetMethod final : public FieldMethod {
               boundedTotal_ = 0, calls_ = 0;
 };
 
+// An offline-trained field surrogate (contract in FieldMethods.hpp): a frozen checkpoint over the
+// method-independent call context that predicts each cell's change over the interval in span
+// units. It learns nothing during a run. Where a cell's inputs leave the model's training domain
+// (per-feature radius, or joint starvation when the model carries joint centres) it abstains for
+// that cell, so a surrogate trained on one regime is a candidate only where its rows reached.
+// Its standardized remoteness (the largest |z| of the cell's inputs, capped at 10) is context for
+// the arbitration, so the arbiter can learn where the checkpoint's error grows.
+constexpr const char* kSurrogateOutput = "d_field_span";
+constexpr const char* kSurrogateInterval = "interval_s";
+
+struct LoadedSurrogate {
+  std::string path, name, description;
+  std::shared_ptr<const GenericSurrogate> model;
+};
+
+class SurrogateFieldMethod final : public FieldMethod {
+ public:
+  SurrogateFieldMethod(std::string name, std::shared_ptr<const GenericSurrogate> model, std::string path)
+      : FieldMethod(std::move(name)), model_(std::move(model)), path_(std::move(path)) {}
+
+  std::string build(const FieldSystem& sys, const FieldEvolutionInput&) override {
+    sys_ = &sys;
+    slots_.clear();
+    for (const auto& input : model_->inputNames()) {
+      if (input == kSurrogateInterval) { slots_.push_back(-1); continue; }
+      const auto it = std::find(sys.contextNames.begin(), sys.contextNames.end(), input);
+      if (it == sys.contextNames.end()) return "input '" + input + "' is not a field-call feature of this system";
+      slots_.push_back(static_cast<int>(it - sys.contextNames.begin()));
+    }
+    remoteness_.assign(sys.cells(), 10.0);
+    return {};
+  }
+
+  std::vector<std::string> descriptorNames() const override { return {"remoteness"}; }
+  std::vector<double> descriptors() const override { return remoteness_; }
+
+  void advance(const FieldCall& call) override {
+    const std::size_t C = sys_->cells(), F = sys_->contextNames.size(), I = slots_.size();
+    const double interval = std::max(0.0, call.input.timeS - call.previousTimeS);
+    field_.assign(C, kNaN);
+    inputs_.assign(I, 0.0);
+    abstained_ = 0;
+    ++calls_;
+    double out = 0.0;
+    for (std::size_t c = 0; c < C; ++c) {
+      for (std::size_t i = 0; i < I; ++i)
+        inputs_[i] = slots_[i] < 0 ? interval : call.context[c * F + static_cast<std::size_t>(slots_[i])];
+      const auto cov = model_->coverageVector(inputs_, workspace_);
+      remoteness_[c] = std::min(cov.maxStandardizedDeviation, 10.0);
+      if (!cov.inDomain || (cov.jointMeasured && cov.jointStarved) || !std::isfinite(call.state[c]) ||
+          !model_->predictInto(inputs_.data(), I, &out, 1, workspace_) || !std::isfinite(out)) {
+        ++abstained_;
+        continue;
+      }
+      field_[c] = call.state[c] + sys_->span * out;
+    }
+    abstainedTotal_ += abstained_;
+  }
+
+  std::vector<double> prediction() const override { return field_; }
+
+  // Nothing is learned; the state names the checkpoint so a restore cannot silently swap it.
+  nlohmann::json exportState(bool) const override {
+    return {{"format", "trech_field_surrogate_v1"}, {"sha256", model_->contentSha256()}};
+  }
+  void restoreState(const nlohmann::json& state, bool frozen) override {
+    if (!state.is_object() || state.value("format", "") != "trech_field_surrogate_v1")
+      throw std::invalid_argument(name() + " state: expected format trech_field_surrogate_v1");
+    if (state.value("sha256", "") != model_->contentSha256())
+      throw std::invalid_argument(name() + " state: it was exported with checkpoint " + state.value("sha256", "") +
+                                  ", this run loaded " + model_->contentSha256());
+    frozen_ = frozen;
+  }
+
+  nlohmann::json report() const override {
+    const double C = static_cast<double>(sys_->cells());
+    return {{"family", "surrogate"}, {"abstained_share", C > 0 ? static_cast<double>(abstained_) / C : 0.0}};
+  }
+  nlohmann::json summary() const override {
+    const double cellCalls = static_cast<double>(sys_->cells()) * static_cast<double>(calls_);
+    nlohmann::json out = {
+        {"family", "surrogate"}, {"model_path", path_}, {"model_id", model_->modelId()},
+        {"sha256", model_->contentSha256()}, {"network", model_->networkKind()},
+        {"inputs", model_->inputNames()}, {"target", "d_field_span: change over the call interval / field span"},
+        {"domain_measured", model_->domainMeasured()},
+        {"abstained_share", cellCalls > 0 ? static_cast<double>(abstainedTotal_) / cellCalls : 0.0},
+        {"learns", false}};
+    if (model_->hasHoldout()) out["holdout"] = {{"r2_min", model_->holdoutR2Min()}, {"samples", model_->holdoutSamples()}};
+    if (frozen_) out["frozen"] = true;
+    return out;
+  }
+
+ private:
+  const FieldSystem* sys_ = nullptr;
+  std::shared_ptr<const GenericSurrogate> model_;
+  std::string path_;
+  std::vector<int> slots_;  // per model input: context column, or -1 for interval_s
+  mutable GenericSurrogate::Workspace workspace_;
+  std::vector<double> inputs_, field_, remoteness_;
+  std::size_t abstained_ = 0, abstainedTotal_ = 0, calls_ = 0;
+  bool frozen_ = false;
+};
+
+// The contract check over a loaded model ("" when it is a field surrogate).
+std::string surrogateViolation(const GenericSurrogate& model) {
+  if (model.outputNames().size() != 1 || model.outputNames()[0] != kSurrogateOutput)
+    return std::string("a field surrogate has exactly one output, '") + kSurrogateOutput + "' (this model outputs " +
+           nlohmann::json(model.outputNames()).dump() + ")";
+  if (model.inputNames().empty()) return "a field surrogate needs named inputs (a TorchScript module needs its .io.json sidecar)";
+  const auto& context = FieldEvolution::contextNames();
+  for (const auto& input : model.inputNames())
+    if (input != kSurrogateInterval && std::find(context.begin(), context.end(), input) == context.end())
+      return "input '" + input + "' is not a field-call feature (" + nlohmann::json(context).dump() + " or interval_s)";
+  return {};
+}
+
+std::vector<LoadedSurrogate>& surrogates() {
+  static std::vector<LoadedSurrogate> loaded;
+  return loaded;
+}
+
 std::vector<FieldMethodEntry>& registry() {
   static std::vector<FieldMethodEntry> entries = {
       {"lattice_convective", "lattice",
@@ -962,6 +1087,94 @@ void registerFieldMethod(FieldMethodEntry entry) {
   for (const auto& e : registry())
     if (e.name == entry.name) throw std::invalid_argument("field method already registered: " + entry.name);
   registry().push_back(std::move(entry));
+}
+
+std::string fieldSurrogateContractViolation(const std::string& path) {
+  GenericSurrogate model;
+  if (!model.load(path)) return "does not load: " + model.note();
+  return surrogateViolation(model);
+}
+
+std::string registerFieldSurrogate(const std::string& path) {
+  auto model = std::make_shared<GenericSurrogate>();
+  if (!model->load(path)) throw std::invalid_argument("field surrogate " + path + " does not load: " + model->note());
+  if (const auto why = surrogateViolation(*model); !why.empty())
+    throw std::invalid_argument("field surrogate " + path + ": " + why);
+  const std::string name = "surrogate:" + std::filesystem::path(path).stem().string();
+  std::lock_guard<std::mutex> lock(registryMutex());
+  for (const auto& s : surrogates())
+    if (s.model->contentSha256() == model->contentSha256()) return s.name;
+  for (const auto& e : registry())
+    if (e.name == name) throw std::invalid_argument("field method already registered: " + name + " (different content)");
+  std::shared_ptr<const GenericSurrogate> shared = model;
+  const std::string description = "offline-trained field surrogate " + path + " (" + model->note() + "; sha256 " +
+                                  model->contentSha256() + "): change per interval over the call context, frozen, "
+                                  "abstains outside its training domain";
+  surrogates().push_back({path, name, description, shared});
+  registry().push_back({name, "surrogate", description,
+                        [name, shared, path] { return std::make_unique<SurrogateFieldMethod>(name, shared, path); }});
+  return name;
+}
+
+nlohmann::json discoverFieldSurrogates(const std::string& pathList) {
+#ifdef _WIN32
+  constexpr char kSeparator = ';';
+#else
+  constexpr char kSeparator = ':';
+#endif
+  nlohmann::json registered = nlohmann::json::array(), skipped = nlohmann::json::array();
+  auto tryFile = [&](const std::filesystem::path& file) {
+    try {
+      const std::string name = registerFieldSurrogate(file.string());
+      std::string sha;
+      {
+        std::lock_guard<std::mutex> lock(registryMutex());
+        for (const auto& s : surrogates()) if (s.name == name) sha = s.model->contentSha256();
+      }
+      registered.push_back({{"name", name}, {"path", file.string()}, {"sha256", sha}});
+    } catch (const std::exception& e) {
+      skipped.push_back({{"path", file.string()}, {"reason", e.what()}});
+    }
+  };
+  std::size_t start = 0;
+  while (start <= pathList.size()) {
+    const std::size_t end = std::min(pathList.find(kSeparator, start), pathList.size());
+    const std::string entry = pathList.substr(start, end - start);
+    start = end + 1;
+    if (entry.empty()) continue;
+    std::error_code ec;
+    const std::filesystem::path p(entry);
+    if (std::filesystem::is_directory(p, ec)) {
+      std::vector<std::filesystem::path> files;
+      for (const auto& f : std::filesystem::directory_iterator(p, ec)) {
+        const std::string fname = f.path().filename().string();
+        const auto ext = f.path().extension().string();
+        const auto endsWith = [&](const std::string& suffix) {
+          return fname.size() >= suffix.size() && fname.compare(fname.size() - suffix.size(), suffix.size(), suffix) == 0;
+        };
+        if (!f.is_regular_file() || (ext != ".json" && ext != ".pt") || endsWith(".io.json") || endsWith(".manifest.json")) continue;
+        files.push_back(f.path());
+      }
+      std::sort(files.begin(), files.end());  // registration order is the registry order: keep it stable
+      for (const auto& f : files) tryFile(f);
+    } else if (std::filesystem::is_regular_file(p, ec)) {
+      tryFile(p);
+    } else {
+      skipped.push_back({{"path", entry}, {"reason", "no such file or directory"}});
+    }
+  }
+  return {{"source", pathList}, {"registered", registered}, {"skipped", skipped}};
+}
+
+const nlohmann::json& discoverFieldSurrogatesFromEnvironment() {
+  static const nlohmann::json report = [] {
+    const char* list = std::getenv("TRECH_FIELD_MODELS");
+    if (!list || !*list) return nlohmann::json(nullptr);
+    auto out = discoverFieldSurrogates(list);
+    out["variable"] = "TRECH_FIELD_MODELS";
+    return out;
+  }();
+  return report;
 }
 
 }  // namespace trech::ml

@@ -1298,7 +1298,18 @@ The final record adds `summary`:
   cylinder's `side`) and `inferred_transport`: `diffusivity_at_offset_m2_s`, its slope and
   curvature per field unit about `field_offset`, `exchange_weight` and the
   `declared_diffusivity_m2_s` for comparison. Each step record's `methods.neighbour_set_operator`
-  carries `law_share`, `abstained_share`, `bounded_share`, `rows` and `fit_rmse`.
+  carries `law_share`, `abstained_share`, `bounded_share`, `rows` and `fit_rmse`;
+- for an offline field surrogate `surrogate:<stem>` (since 2026-12-05): `family: "surrogate"`,
+  `model_path`, `model_id`, `sha256`, `network`, `inputs`, `target`, `domain_measured`,
+  `abstained_share` (cells outside its training domain), `learns: false`, `holdout` when the
+  checkpoint carries one, and `frozen` after a frozen warm start. Each step record's entry
+  carries `abstained_share`;
+- `field_surrogates` (only when `TRECH_FIELD_MODELS` is set): `variable`, `source` (the path
+  list), `registered` (`name`, `path`, `sha256`) and `skipped` (`path`, `reason`).
+
+A call made with `options.record_transitions` also carries `field_span` and `transitions` (rows of
+the context drives, `interval_s`, `cell` and `d_field_span`; see
+[scenario hooks](scenario_hooks.md#engine-field-evolution)). Neither companion asks for them today.
 
 ## Spectrum prediction emits
 

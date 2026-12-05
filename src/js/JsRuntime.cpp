@@ -2482,6 +2482,8 @@ static JSValue jsHookEvolveField(JSContext* ctx, JSValueConst, int argc, JSValue
         o.machTarget = opt.value("mach_target", o.machTarget);
         o.twinRatio = opt.value("twin_ratio", o.twinRatio);
         o.minElements = opt.value("min_elements", o.minElements);
+        // Training rows for an offline field surrogate: each graded step returns `transitions`.
+        o.recordTransitions = opt.value("record_transitions", false);
       }
       auto created = std::make_unique<trech::ml::FieldEvolution>(region, lo, hi, props, numbers(spec.at("values"), "values"), o);
       // A learned state from an earlier run (ctx.evolveField export_state): continue learning,

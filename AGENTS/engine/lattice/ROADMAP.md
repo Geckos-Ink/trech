@@ -21,7 +21,10 @@ dated record below, and queue its residuals in the same change.
 - **P2** · R4 · Teacher-only grading. On the lamp and the furnace, the reference is the scenario's own authored column or operator output. The `learned_operator`'s wins (0.067 K lamp, 2.3 K furnace on its cells) therefore measure how well it distils that teacher, not physical accuracy. The summary labels them since 2026-12-03 (`reference_kind: "teacher"`, `independent_anchor: false`, [record](#2026-12-03--convective-walls-and-the-reference-kind)). Remaining: add a teacher-free score next to them: twin self-consistency for every method, or a Geant4/measured anchor where one exists. Gate 4 (independent anchor) still blocks adoption until then. ([detail](AGENTS.md#recorded-arbitration-on-the-lava-lamp-default-600-s-2026-11-19))
 - **P2** · R4 · Twin evidence is biased high. The self-consistency twin is coarser than the main lattice (`twin_ratio` default 1.5, `FieldMethods.hpp`), so the twin-vs-main difference overstates the main lattice's own error. Where no reference exists, that biases the arbiter against the lattice methods. Estimate the main lattice's error instead, for example with a Richardson-style correction from two twin ratios or a finer twin on a sub-window, and check on the lamp that the corrected estimate tracks the reference-graded error. ([detail](AGENTS.md#recorded-arbitration-on-the-lava-lamp-default-600-s-2026-11-19))
 - **P2** · R2 · The furnace's declared diffusivity, the cascade `conduction_coefficient` (0.0185 s⁻¹ per face) times pitch², makes the conductive lattice 74–85 K off in every window. The run's own illustrative pair law is 0.004 s⁻¹ for batch|batch. Either the cascade output or the declaration mapping is wrong; the engine's verdict says the declared property does not describe the charge. Reconcile them, and the floor/roof coupling declared at the same coefficient. Since 2026-12-04 the engine measures it: `neighbour_set_operator` infers 1.5 mm²/s from the run's own field (pair law × pitch² = 1.6 mm²/s, declared 7.4 mm²/s) and an exchange weight of 0.57 on the declared floor/roof rate. ([detail](AGENTS.md#recorded-arbitration-on-the-glass-furnace-default-150-ticks-2026-11-19))
-- **P2** · R3 · More registered methods: a free-surface lattice and offline-trained surrogate checkpoints registered as field methods. The registry takes each as one `registerFieldMethod` call. (`lattice_dirichlet` landed 2026-11-28; the neighbour-set operator 2026-12-04.) ([detail](AGENTS.md#points-to-keep-stable))
+- **P2** · R3 · More registered methods: a free-surface lattice. The registry takes it as one `registerFieldMethod` call. (`lattice_dirichlet` landed 2026-11-28; the neighbour-set operator 2026-12-04; offline-trained surrogate checkpoints 2026-12-05.) ([detail](AGENTS.md#points-to-keep-stable))
+- **P2** · R3 · A field surrogate trained on a real system. Harvest the lamp's and the furnace's transitions (`options.record_transitions` in their validation companions, emitted under a tag), train with `trech-train-surrogate --source hook_emits --expand`, commit the checkpoint, and grade it held out (lamp heater 318 K, furnace 1820 K) against the online learners. Only the test's slab trains one today. On its held-out regime it lowers the arbitrated error only through the median prior: it is selected for 0.2 % of cells, and the online neighbour-set operator predicts better (0.008 against 0.019). ([detail](#2026-12-05--offline-trained-field-surrogates))
+- **P2** · R4 · Provenance of field surrogates. Checkpoints from `TRECH_FIELD_MODELS` are named by SHA-256 in the field summary (`field_surrogates`, per-method `sha256`), but not in `trech_provenance.jsonl` `models_loaded` or the trech-ml usage journal, and the config hash does not change with the variable. Record them in the run_end provenance record and the store journal. ([detail](#2026-12-05--offline-trained-field-surrogates))
+- **P3** · R3 · Field surrogate edges: an input that was constant in training (`interval_s` on a fixed frame clock) has a measured radius of 0, so any other value makes the checkpoint abstain on every cell; decide whether the trainer should widen such inputs. A TorchScript checkpoint with its `.io.json` sidecar meets the contract but is not yet tested as a field method. An exported field state lists its candidates, so a state exported under another `TRECH_FIELD_MODELS` set does not restore. ([detail](#2026-12-05--offline-trained-field-surrogates))
 - **P2** · R3 · Neighbour-set operator depth (landed 2026-12-04 with one global linear readout over a fixed pair basis):
   - a trained set encoder (a `generic_surrogate_v3` DeepSets/MPNN over the neighbour set) in place of the fixed antisymmetric basis, keeping the pair exchange antisymmetric so the total is still kept;
   - per-domain readouts that stay conservative (one law per link, shared by its two cells), so the furnace's post-heating windows (12–14 K with one law) can be followed;
@@ -46,6 +49,45 @@ dated record below, and queue its residuals in the same change.
 - **P3** · R6 · Studio: show the per-cell selection, method fields, coverage, policies and per-method error domains from the `field_evolution` emits. ([detail](AGENTS.md#source-map))
 - **P3** · R5 · Measure the residual after overlap nudging on non-aligned grids in the lamp and furnace, including the convective twin, and compare it with their graded one-step error before changing the correction. ([detail](#overlap-projection-and-nudging))
 - **gated** · Adoption (owner): once the gates below pass, decide whether a scenario such as the lamp adopts the engine's arbitrated `field` instead of its authored column, retiring the column to a validation reference through the [migration ledger](../../scenarios/migrations/ROADMAP.md). ([detail](#promotion-gates))
+
+## 2026-12-05 — Offline-trained field surrogates
+
+- [x] Any checkpoint `GenericSurrogate` loads is a field method when its inputs are field-call
+  features (the six context drives in span units, or `interval_s`) and its one output is
+  `d_field_span`, the change over the interval in span units (`FieldMethods.hpp`). It predicts
+  `state + span · d_field_span`, abstains where a cell's inputs leave its measured domain
+  (per-feature radius or joint starvation), contributes its standardized `remoteness` to the
+  arbitration context, and learns nothing. Exported state `trech_field_surrogate_v1` is its
+  content SHA-256: a restore against another checkpoint throws.
+- [x] The engine registers them, never a scenario: `TRECH_FIELD_MODELS` (a path list of files or
+  directories) is read once, before the first field is built. Files that break the contract are
+  skipped with their reason, and the summary reports both under `field_surrogates`. The method is
+  `surrogate:<file stem>`; the same content registered twice keeps one name, and different content
+  under a taken name is refused.
+- [x] Training rows: `FieldEvolutionOptions::recordTransitions` (`options.record_transitions` in
+  `ctx.evolveField`) returns each graded call's rows (`transitions`, plus `field_span`), which
+  `trech-train-surrogate --source hook_emits --expand` reads once a companion emits them. Checked
+  with the real trainer (`--linear`) on synthetic rows: its JSON meets the contract and the engine
+  ran it from `TRECH_FIELD_MODELS`.
+- [x] `trech_field_evolution_surrogate` (new CTest entry, about 20 s), on the 8-cell slab without
+  viscosity. A least-squares fit over the drives (`diffusive_drive`, `exchange_drive`,
+  `load_drive`, `interval_s`) of the rows recorded at rate 0.2 s⁻¹ and target 10 is written as
+  `generic_surrogate_v1` with its training hull as domain, and found by directory discovery:
+  - the rows chain exactly (a row's level plus its change is the next call's level), one per
+    cell and graded interval (480);
+  - discovery registers it and skips a wrong output and a non-field input, each with its reason;
+  - on a held-out exchange (0.15 s⁻¹, target 8) it beats persistence 8-fold (0.019 against 0.154)
+    and the conductive lattice (0.083). The neighbour-set operator, learning on that regime,
+    stays better (0.008), so the surrogate is selected for 0.2 % of cells. The arbitrated error
+    still falls from 0.115 to 0.046 over the run and from 0.200 to 0.080 in the opening window,
+    because the median prior before evidence now includes an accurate candidate. The later
+    windows are unchanged (0.0043, 0.0008);
+  - a load on the top cell takes its `load_drive` outside the hull: the surrogate abstains on
+    that cell (share 0.139) and the arbitration still grades;
+  - a frozen restore reaches it, and a state naming another checkpoint is refused.
+  With no argument the test runs this case last, after case 3's foresight method, and it skips
+  the selection checks then. The test clears `TRECH_FIELD_MODELS` so the caller's environment
+  cannot add candidates.
 
 ## 2026-12-04 — Neighbour-set operator
 

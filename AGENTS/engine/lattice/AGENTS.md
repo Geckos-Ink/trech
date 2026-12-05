@@ -41,7 +41,15 @@ statistics favour it.
      terms behind the learner's BIC gate. It keeps a closed field's total
      (`Trech.Methods.NeighbourSet`), bounds predictions by the field's range, infers a
      diffusivity, and abstains before its first fit or when remote;
-   - `persistence`.
+   - `persistence`;
+   - offline-trained field surrogates (2026-12-05), registered after the built-ins as
+     `surrogate:<file stem>`, family `surrogate`. Any checkpoint `GenericSurrogate` loads
+     qualifies when its inputs are field-call features (the context drives or `interval_s`) and
+     its one output is `d_field_span` (change per interval in span units). It is frozen,
+     abstains outside its measured input domain and reports its content SHA-256. The engine
+     registers them from `TRECH_FIELD_MODELS` before the first field is built
+     (`discoverFieldSurrogatesFromEnvironment`), never from a scenario. Training rows come from
+     `options.record_transitions` (`FieldEvolutionOptions::recordTransitions`).
 
    A new method, whether an algorithm (another lattice, a free-surface or a non-fluid solver)
    or a learned model, is one `registerFieldMethod` call. Arbitration, accounting and reports
@@ -131,11 +139,11 @@ statistics favour it.
 | --- | --- | --- |
 | Kernel | [`LatticeKinetic.hpp`](../../../include/trech/core/LatticeKinetic.hpp) · [`.cpp`](../../../src/core/LatticeKinetic.cpp) | TRT collide-and-stream with Guo forcing; scalar advection–diffusion with a relaxation source; per-cell force fields; scalar-only advance. |
 | Lattice | [`LatticeContinuum.hpp`](../../../include/trech/core/LatticeContinuum.hpp) · [`.cpp`](../../../src/core/LatticeContinuum.cpp) | D2Q9/D3Q19 flow and D2Q5/D3Q7 scalar; domain compaction, bounce-back and moving walls, Dirichlet links, Boussinesq coupling (mean reference), `addScalar`, sampling, local descriptors, staggered fraction; `lawChecks()`: the Lean pair's hypotheses (velocity moments, `opp` involution, streaming bijection) checked once per build and traced under `formal`, observation only. |
-| Methods and registry | [`FieldMethods.hpp`](../../../include/trech/ml/FieldMethods.hpp) · [`.cpp`](../../../src/ml/FieldMethods.cpp) | `FieldMethod`, `FieldSystem` (face adjacency, span, context names), `registerFieldMethod`. Built-ins: lattice methods (overlap mapping, twin, descriptors), `learned_operator` (affine domain laws over the context, abstains when remote), `neighbour_set_operator` (`NeighbourSetMethod`: pooled antisymmetric pair basis, shared ridge readout, BIC-gated nonlinear terms, range bound; Lean pair `Trech.Methods.NeighbourSet`), `persistence`. |
+| Methods and registry | [`FieldMethods.hpp`](../../../include/trech/ml/FieldMethods.hpp) · [`.cpp`](../../../src/ml/FieldMethods.cpp) | `FieldMethod`, `FieldSystem` (face adjacency, span, context names), `registerFieldMethod`. Built-ins: lattice methods (overlap mapping, twin, descriptors), `learned_operator` (affine domain laws over the context, abstains when remote), `neighbour_set_operator` (`NeighbourSetMethod`: pooled antisymmetric pair basis, shared ridge readout, BIC-gated nonlinear terms, range bound; Lean pair `Trech.Methods.NeighbourSet`), `persistence`. Offline surrogates: `SurrogateFieldMethod`, `registerFieldSurrogate`, `discoverFieldSurrogates` (contract check `fieldSurrogateContractViolation`). |
 | Arbiter | [`MethodArbiter.hpp`](../../../include/trech/ml/MethodArbiter.hpp) · [`.cpp`](../../../src/ml/MethodArbiter.cpp) | Domain-free; one error learner per method, policies, prior, phases. Owned with the [inference handbook](../inference/AGENTS.md). |
 | Field evolution | [`FieldEvolution.hpp`](../../../include/trech/ml/FieldEvolution.hpp) · [`.cpp`](../../../src/ml/FieldEvolution.cpp) | Builds the system and every registered method, computes the context, runs the arbiter, reports. |
 | Hook | `jsHookEvolveField` in [`JsRuntime.cpp`](../../../src/js/JsRuntime.cpp) | `ctx.evolveField`, predictive only, persistent by name. Contract in [scenario hooks](../../../docs/engine/scenario_hooks.md#engine-field-evolution); emits in [output schema](../../../docs/engine/output_schema.md#engine-field-evolution-emits). |
-| Tests | [`test_lattice_continuum.cpp`](../../../tests/test_lattice_continuum.cpp) · [`test_field_evolution.cpp`](../../../tests/test_field_evolution.cpp) | Pure C++; about 3 s and 30 s in Release. |
+| Tests | [`test_lattice_continuum.cpp`](../../../tests/test_lattice_continuum.cpp) · [`test_field_evolution.cpp`](../../../tests/test_field_evolution.cpp) | Pure C++; about 3 s and 30 s in Release. Case 8 (`surrogate`) registers checkpoints in the process-wide registry, so it runs last and clears `TRECH_FIELD_MODELS`. |
 | Validation declarations | `observeFrame` in [`lava_lamp.validation.js`](../../../examples/scenarios/lava_lamp/lava_lamp.validation.js) · `observeFrame` in [`glass_from_sand.validation.js`](../../../examples/scenarios/glass_from_sand/glass_from_sand.validation.js) | Validation only; the physics scripts declare no field and only hand over observed state. The authored column and the furnace's operator temperatures are the references. |
 
 ## Recorded arbitration on the lava lamp (default 600 s, 2026-11-19)
@@ -340,6 +348,13 @@ Reading:
   enters through domain splits.
 - **Ranking an abstaining method by its own cells.** It looks best because it skips the hard
   cells. Compare against full-coverage methods and the oracle (`rmse_common`, `coverage`).
+- **Reading a surrogate's gain as its own selection.** On the slab's held-out regime the
+  checkpoint was selected for 0.2 % of cells, yet the arbitrated error fell from 0.115 to 0.046:
+  an extra accurate candidate moves the median prior used before evidence. Compare against a
+  run without the method, and read `selected_share` before crediting it.
+- **A stray `TRECH_FIELD_MODELS`.** Every checkpoint it names becomes a candidate in every
+  field of the process, so recorded runs must state it (the summary lists `field_surrogates`)
+  and tests must clear it.
 - **Unpinned compute budget.** Learner capacities follow the timed host budget. The same code
   then gives different arbitration under load (glass middle window 0.39–0.70 K across three
   runs). Pin `TRECH_COMPUTE_BUDGET` for recorded results.

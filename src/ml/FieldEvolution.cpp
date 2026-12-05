@@ -114,6 +114,9 @@ struct FieldEvolution::Impl {
     sys.contextNames = kContext;
     buildAdjacency(sys);
     features = kContext;
+    // Offline-trained field surrogates the engine was given (TRECH_FIELD_MODELS) join the registry
+    // before the candidates are built; a scenario never names one.
+    discoverFieldSurrogatesFromEnvironment();
     for (const auto& entry : fieldMethodRegistry()) {
       auto method = entry.make();
       const std::string reason = method->build(sys, in);
@@ -241,6 +244,23 @@ nlohmann::json FieldEvolution::step(const FieldEvolutionInput& in) {
     for (std::size_t f = 0; f < F0; ++f) batch.features[c * F + f] = context[c * F0 + f];
   const bool graded = !in.reference.empty();
   if (graded) batch.reference = in.reference;
+  // Training rows of an offline field surrogate (FieldMethods.hpp): the call context each method
+  // predicted from, the interval, and the observed change in span units. Only graded cells of a
+  // call with a positive interval; the step output carries them only when asked.
+  nlohmann::json transitions;
+  if (s.sys.options.recordTransitions) {
+    transitions = nlohmann::json::array();
+    if (graded && interval > 0)
+      for (std::size_t c = 0; c < C; ++c) {
+        if (!std::isfinite(in.reference[c]) || !std::isfinite(s.state[c])) continue;
+        nlohmann::json row = nlohmann::json::object();
+        for (std::size_t f = 0; f < F0; ++f) row[kContext[f]] = context[c * F0 + f];
+        row["interval_s"] = interval;
+        row["d_field_span"] = (in.reference[c] - s.state[c]) / s.sys.span;
+        row["cell"] = c;
+        transitions.push_back(std::move(row));
+      }
+  }
   batch.scale = {s.sys.span};
   const auto r = s.arbiter->step(batch);
   // Report.
@@ -273,6 +293,10 @@ nlohmann::json FieldEvolution::step(const FieldEvolutionInput& in) {
                         {"field", r.value},
                         {"selection", selection}, {"arbitrated_rmse", r.arbitratedRmse}, {"oracle_rmse", r.oracleRmse},
                         {"methods", methods}, {"arbitration", graded ? r.report : nlohmann::json(nullptr)}};
+  if (s.sys.options.recordTransitions) {
+    out["transitions"] = std::move(transitions);
+    out["field_span"] = s.sys.span;
+  }
   // Kept for readers of the earlier emit: the convective lattice's twin evidence.
   if (methods.contains("lattice_convective") && methods["lattice_convective"].contains("self_consistency"))
     out["self_consistency"] = methods["lattice_convective"]["self_consistency"];
@@ -318,6 +342,8 @@ nlohmann::json FieldEvolution::summary() const {
   for (const auto& [name, why] : s.excluded.items())
     out["methods"][name] = {{"available", false}, {"family", why.at("family")}, {"reason", why.at("reason")}};
   out["registered_methods"] = methodNames();
+  // Which offline field surrogates the engine loaded, by content, and which files it skipped.
+  if (const auto& found = discoverFieldSurrogatesFromEnvironment(); !found.is_null()) out["field_surrogates"] = found;
   if (s.frozen) out["restored"] = "frozen";
   else if (!s.pending.is_null()) out["restored"] = "continued";
   // Learner capacities derive from it; a run is reproducible only under the same budget.

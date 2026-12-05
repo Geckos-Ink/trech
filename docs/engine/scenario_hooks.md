@@ -155,7 +155,9 @@ choice is statistical); strict mode returns `null`. The arbiter persists across 
   engine's current field are not carried: they restart from the declared values. Where every
   candidate's restored error law is remote from the context (a regime the earlier run never
   reached), the restored arbiter uses the median prior there, as before any evidence, and the
-  summary reports `unseen_context_share`.
+  summary reports `unseen_context_share`. `options.record_transitions: true` (since
+  2026-12-05) makes every later call return its training rows for an offline field surrogate
+  (see below); it changes no prediction or selection.
 
 Every call carries `time_s` and may carry:
 
@@ -167,6 +169,15 @@ Every call carries `time_s` and may carry:
   learned state as `state` (`trech_field_evolution_v1`: the arbiter, each candidate's learned
   state — today the `learned_operator`'s learner and the `neighbour_set_operator`'s least-squares
   statistics — the candidate list and the context features).
+
+With `options.record_transitions`, each result also has `field_span` and `transitions`: one
+object per graded cell of a call with a positive interval, holding the six context drives, `interval_s`,
+`cell` and `d_field_span`, the observed change divided by the field span. For example a cell
+that rose from 0 to 1 in 2 s on a field spanning 0–5 gives `{interval_s: 2, d_field_span: 0.2,
+exchange_drive: …}`. The first call and ungraded calls return an empty list. A validation
+companion emits them under a tag; `trech-train-surrogate --source hook_emits --tag <tag>
+--expand <key> --outputs d_field_span` then trains a checkpoint
+([guide](field_evolution.md#add-a-trained-model-as-a-candidate)).
 
 On the first call the engine builds every method of its field-method registry
 (`trech::ml::fieldMethodRegistry`, [`FieldMethods.hpp`](../../include/trech/ml/FieldMethods.hpp))
@@ -195,7 +206,15 @@ methods are:
   summary reports the diffusivity it infers next to the declared one. It abstains before its
   first fit and far outside its fitted rows, and is excluded when no cell has a neighbour or a
   wall. Its learned statistics are part of an exported state;
-- `persistence`: the last observed state.
+- `persistence`: the last observed state;
+- offline-trained field surrogates, `surrogate:<file stem>` (since 2026-12-05): checkpoints the
+  engine was given in `TRECH_FIELD_MODELS`, a path list (`:`-separated, `;` on Windows) of files
+  or directories of `*.json`/`*.pt` models. A model qualifies when its inputs are among the
+  context drives below or `interval_s` and its one output is `d_field_span`; any other file is
+  skipped, with its reason in the summary's `field_surrogates`. It predicts
+  `value + span × d_field_span`, abstains on cells whose inputs leave its measured training
+  domain, contributes its `remoteness` (largest standardized input deviation), learns nothing,
+  and refuses a warm start exported with a different checkpoint. A scenario never names one.
 
 A method registered later (an algorithm or a learned model) joins with no change to the hook or
 to scenarios. Every candidate advances to `time_s` from the same observed state. The engine's

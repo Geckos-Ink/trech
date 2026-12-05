@@ -51,6 +51,9 @@ struct FieldEvolutionOptions {
   // solution), "measured" (an independent measurement), "geant4" (Geant4-derived evidence), or
   // "unlabelled" (the default: nothing was declared).
   std::string referenceKind = "unlabelled";
+  // Return each graded call's transitions (the training rows of an offline field surrogate, see
+  // registerFieldSurrogate) in the step output. Off by default: a step output is unchanged.
+  bool recordTransitions = false;
 };
 
 // The reference kinds FieldEvolutionOptions::referenceKind accepts, and whether each is
@@ -148,5 +151,39 @@ struct FieldMethodEntry {
 // method is one registerFieldMethod call: arbitration, accounting and reports pick it up.
 const std::vector<FieldMethodEntry>& fieldMethodRegistry();
 void registerFieldMethod(FieldMethodEntry entry);  // throws on an empty or duplicate name
+
+// Offline-trained field surrogates. A checkpoint that GenericSurrogate loads (any of its formats:
+// dense or basis-head JSON, set network, TorchScript with an IO sidecar) is a field method when
+//   * every input is a method-independent call feature: one of FieldEvolution::contextNames()
+//     (field-span units) or "interval_s" (the call interval in seconds), and
+//   * it has exactly one output, "d_field_span": the change of a cell's value over the call
+//     interval divided by the field span (the transitions FieldEvolutionOptions::recordTransitions
+//     returns are its training rows).
+// Such a model names no material, scenario or domain, so it serves any declared field. As a
+// method it predicts state + span * d_field_span per cell, abstains (NaN) where the cell's inputs
+// fall outside the model's training domain (GenericSurrogate::Coverage: per-feature radius or
+// joint starvation), contributes its standardized remoteness as an arbitration descriptor, and
+// learns nothing during a run. Its exported state is its content SHA-256, so a restore against a
+// different checkpoint throws.
+//
+// Field surrogates are registered by the engine, never by a scenario: from TRECH_FIELD_MODELS
+// (see discoverFieldSurrogates) or, in engine code and tests, by registerFieldSurrogate.
+
+// Why the loaded checkpoint at `path` is not a field surrogate ("" when it is one).
+std::string fieldSurrogateContractViolation(const std::string& path);
+// Register the checkpoint as method "surrogate:<file stem>" (family "surrogate") and return that
+// name. Registering the same content again returns the existing name. Throws std::invalid_argument
+// with the reason when the file does not load or breaks the contract, or when the name is taken
+// by different content.
+std::string registerFieldSurrogate(const std::string& path);
+
+// Register every field surrogate named by a path list (':'-separated; ';' on Windows): a file, or
+// a directory whose *.json and *.pt files (not *.io.json sidecars) are each tried. Files that are
+// not field surrogates are skipped with their reason; nothing throws. Returns
+// {"source", "registered": [{name, path, sha256}], "skipped": [{path, reason}]}.
+nlohmann::json discoverFieldSurrogates(const std::string& pathList);
+// discoverFieldSurrogates over TRECH_FIELD_MODELS, once per process (later calls return the first
+// report). Null when the variable is unset or empty. FieldEvolution calls it before it builds.
+const nlohmann::json& discoverFieldSurrogatesFromEnvironment();
 
 }  // namespace trech::ml

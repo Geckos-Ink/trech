@@ -137,6 +137,43 @@ a declared physical system is tracked in the
 
 </details>
 
+## Add a trained model as a candidate
+
+A model trained offline can compete with the built-in methods without changing any scenario.
+The engine treats it as a *field surrogate*: a frozen model that reads a cell's drives and
+predicts how much the cell changes over the interval.
+
+The contract is about inputs and outputs, not about a material. Inputs are any of the six
+context drives (`diffusive_drive`, `exchange_drive`, `load_drive`, `recent_change`,
+`field_level`, `exposed_fraction`), which are already divided by the *field span* (the range of
+the initial values and exchange targets), plus `interval_s`. The single output is
+`d_field_span`, the change divided by that span. Working in span units lets one model serve
+fields in kelvin or in concentration alike.
+
+1. **Record rows.** A validation companion passes `options: {record_transitions: true}` on the
+   call that creates its field and emits each result's `transitions`, for example
+   `ctx.emit("field_transitions", {rows: out.transitions})`. Each row is one cell over one
+   graded interval.
+2. **Train.** From the run directory:
+
+   ```bash
+   cd tools/torch && python -m trech_torch.train_surrogate --runs <run_dir> --source hook_emits --tag field_transitions --expand rows --inputs diffusive_drive,exchange_drive,load_drive,interval_s --outputs d_field_span --out-json field_model.json
+   ```
+
+   Add `--linear` for a least-squares model. The JSON carries its training domain.
+3. **Give it to the engine.** Set `TRECH_FIELD_MODELS` to the file or to a directory of
+   models, then run as usual. The summary lists the model as `surrogate:field_model` with its
+   SHA-256 under `field_surrogates`, and files that do not meet the contract under `skipped`
+   with the reason.
+
+The arbiter judges the model by evidence like every other candidate. Outside the range of its
+training rows the model abstains for that cell instead of extrapolating. For example, a model
+trained without loads abstains on a cell that receives one. It learns nothing during a run,
+so its errors on a new regime stay. Check its `selected_share`: in the engine test, a
+surrogate selected for 0.2 % of cells still lowered the arbitrated error, because before any
+evidence the arbiter takes the lower median of the candidates' predictions. Compare with a run
+without the model before crediting it.
+
 [Input and return schema](scenario_hooks.md#engine-field-evolution) ·
 [Emit fields](output_schema.md#engine-field-evolution-emits) ·
 [FieldEvolution source](../../src/ml/FieldEvolution.cpp) ·
