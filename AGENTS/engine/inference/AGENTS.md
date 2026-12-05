@@ -400,20 +400,24 @@ score must keep both or update the pair). The arbiter works as follows:
 - one `DomainLearner` per method learns that method's log error from the elements it predicted;
 - the method with the lowest predicted error is chosen, but only under the learned policy, and an
   element leaves the recent leader only when the advantage exceeds the error learners' own
-  uncertainty, the margin √(v_best + v_leader) of their prequential log-error variances
-  (`arbiterLeavesLeader`, Lean pair `Trech.Methods.Hysteresis`: never a method predicted worse
-  than the leader, a zero margin is the lowest predicted error, a kept leader is at most the
-  margin worse). `MethodArbiterResult::errorVariance` reports the variances each call used. That
-  variance is the spread of single-element log errors, not the uncertainty of a predicted mean,
-  so with noisy elements the margin keeps most cells on the leader (measured in
-  `trech_formal_laws`; queued in the [inference roadmap](ROADMAP.md#priority-queue));
+  uncertainty: the margin √(v_best + v_leader), each v the squared standard error of the
+  predicted mean log error at that element (`DomainLearner::predict`'s `meanStd`,
+  σ·√(min(1, p / n_eff)) of the law that predicted). `arbiterLeavesLeader` is the rule (Lean
+  pair `Trech.Methods.Hysteresis`: never a method predicted worse than the leader, a zero margin
+  is the lowest predicted error, a kept leader is at most the margin worse), and
+  `MethodArbiterResult::errorVariance` reports the variances per element and method. Where a
+  law's standard error is unknown (a learner state saved before `effective_rows` was exported,
+  without its rows) the learner's prequential variance over single rows stands in, the margin
+  used before 2026-12-05. That older margin measured the spread of single-element errors and
+  kept most cells on the leader;
 - the learned policy competes with the recent leader (lowest decayed log error) and is used while
   it wins on both the decayed log-ratio and the decayed total squared error;
 - before any evidence separates the methods, the lower median of distinct predictions is used;
 - the summary reports own-element and common-element RMSE, coverage, shares, per-method error
   domains and three phase windows.
 
-`DomainLearner::predict` (no side effects, optional remoteness from the law's support) serves
+`DomainLearner::predict` (no side effects, optional remoteness from the law's support and
+standard error of the predicted mean) serves
 methods that must predict before a call's reference exists. Paths using it:
 - `ctx.evolveField` ([lattice handbook](../lattice/AGENTS.md)), covered by `trech_field_evolution`;
 - `ctx.evolve` overlapping rivals, through

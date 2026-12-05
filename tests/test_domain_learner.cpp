@@ -442,6 +442,55 @@ int exportParity(const std::string& path) {
   return 0;
 }
 
+// predict()'s standard error of the predicted mean (the arbiter's hysteresis margin): NaN before a
+// law exists; about sigma sqrt(p / n) for a single noisy law (p = 3 basis terms here), so it
+// halves when the rows grow fourfold; exported states keep it, and an older state without
+// effective rows falls back to its buffered rows, or to unknown (NaN) without them.
+void meanStandardError() {
+  auto o = baseOptions();
+  o.forgetting = 1.0;
+  o.capacity.bufferRows = 4096;
+  DomainLearner learner(o);
+  Rng rng{57};
+  const double sigma = 0.1;
+  const std::vector<double> probe{0.5, 0.5, 0.3, 0.7};
+  std::vector<double> se;
+  auto feed = [&](int calls, int from) {
+    for (int c = 0; c < calls; ++c) {
+      auto batch = makeBatch(rng, 100, from + c, 0.0, true);
+      for (double& y : batch.targets) y += sigma * std::sqrt(12.0) * (rng.uniform() - 0.5);
+      learner.update(batch);
+    }
+  };
+  learner.predict(probe, 2, 0.0, nullptr, &se);
+  check(std::isnan(se[0]) && std::isnan(se[1]), "no standard error before a law exists");
+  feed(2, 0);
+  learner.predict(probe, 2, 2.0, nullptr, &se);
+  const double small = se[0];
+  feed(6, 2);
+  learner.predict(probe, 2, 8.0, nullptr, &se);
+  const double large = se[0];
+  const double expected = sigma * std::sqrt(3.0 / 800.0);
+  check(std::isfinite(small) && std::abs(large / expected - 1.0) < 0.25,
+        "standard error near sigma sqrt(p / n) (" + std::to_string(large) + " vs " + std::to_string(expected) + ")");
+  check(large / small > 0.35 && large / small < 0.65,
+        "standard error halves with four times the rows (ratio " + std::to_string(large / small) + ")");
+  std::vector<double> again;
+  DomainLearner::fromState(learner.exportState(), true).predict(probe, 2, 8.0, nullptr, &again);
+  check(again == se, "an exported state keeps the standard error");
+  auto old = learner.exportState(true);
+  for (auto& leaf : old.at("leaves")) leaf.erase("effective_rows");
+  old.at("pooled").erase("effective_rows");
+  DomainLearner::fromState(old, true).predict(probe, 2, 8.0, nullptr, &again);
+  check(std::isfinite(again[0]) && std::abs(again[0] / se[0] - 1.0) < 1e-9,
+        "an older state with rows falls back to its buffered rows (" + std::to_string(again[0]) + ")");
+  old = learner.exportState(false);
+  for (auto& leaf : old.at("leaves")) leaf.erase("effective_rows");
+  old.at("pooled").erase("effective_rows");
+  DomainLearner::fromState(old, true).predict(probe, 2, 8.0, nullptr, &again);
+  check(std::isnan(again[0]), "an older state without rows has no standard error");
+}
+
 int main(int argc, char** argv) {
   if (argc == 3 && std::string(argv[1]) == "--export") return exportParity(argv[2]);
   regimesEmerge();
@@ -450,6 +499,7 @@ int main(int argc, char** argv) {
   deterministic();
   residualNetwork();
   stationaryReservoir();
+  meanStandardError();
   largeDensityPopulation();
   capacity();
   invalid();

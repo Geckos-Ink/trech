@@ -219,7 +219,7 @@
     {
       "id": "arbiter.learned_hysteresis",
       "role": "method_property",
-      "statement": "Under the learned policy an element leaves the leader l for the candidate a with the lowest predicted log error p exactly when p a + sqrt(v a + v l) < p l, v being each error learner's prequential variance. It selects a or l only, never a method predicted worse than the leader; leaving needs an advantage above the margin, so with a nonnegative margin the new method is predicted strictly better; a zero margin (both variances zero) gives the lowest predicted error; a kept leader exceeds the lowest by at most the margin, and a positive margin can keep a leader predicted worse ({0, 1/2} with margin 1 keeps 1/2); a larger margin never leaves where a smaller one stays, and the margin grows with either variance. log(error + floor) keeps the best candidate the best.",
+      "statement": "Under the learned policy an element leaves the leader l for the candidate a with the lowest predicted log error p exactly when p a + sqrt(v a + v l) < p l, v being the variance of each method's predicted mean log error (its law's squared standard error). It selects a or l only, never a method predicted worse than the leader; leaving needs an advantage above the margin, so with a nonnegative margin the new method is predicted strictly better; a zero margin (both variances zero) gives the lowest predicted error; a kept leader exceeds the lowest by at most the margin, and a positive margin can keep a leader predicted worse ({0, 1/2} with margin 1 keeps 1/2); a larger margin never leaves where a smaller one stays, and the margin grows with either variance. log(error + floor) keeps the best candidate the best.",
       "lean": {
         "file": "formal/Trech/Methods/Hysteresis.lean",
         "declarations": [
@@ -246,7 +246,7 @@
         {"path": "src/ml/MethodArbiter.cpp", "cites": "Trech.Methods.Hysteresis"},
         {"path": "include/trech/ml/MethodArbiter.hpp", "cites": "Trech.Methods.Hysteresis"}
       ],
-      "conformance": {"test": "tests/test_formal_laws.cpp", "checks": ["hysteresis.rule", "hysteresis.zero_margin", "hysteresis.regret_le_margin", "hysteresis.antitone", "hysteresis.engine_select", "hysteresis.select_le_leader", "hysteresis.advantage_of_leave", "hysteresis.no_margin_negative_control"]}
+      "conformance": {"test": "tests/test_formal_laws.cpp", "checks": ["hysteresis.rule", "hysteresis.zero_margin", "hysteresis.regret_le_margin", "hysteresis.antitone", "hysteresis.engine_select", "hysteresis.select_le_leader", "hysteresis.advantage_of_leave", "hysteresis.margin_keeps_gain", "hysteresis.no_margin_negative_control"]}
     },
     {
       "id": "domains.routing_partition",

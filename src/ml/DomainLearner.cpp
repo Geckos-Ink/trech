@@ -723,7 +723,7 @@ struct DomainLearner::Impl {
   // candidates (ridge, network, pooled, ridge+trend; t values each) and
   // `available` which of them exist. Returns false when no candidate exists.
   bool predict(const Leaf& leaf, const double* x, double time, double* out, double* alternatives,
-               std::array<bool, 4>* available, bool* outside) const {
+               std::array<bool, 4>* available, bool* outside, int* chosen = nullptr) const {
     available->fill(false);
     (*available)[0] = lawPredict(leaf, x, alternatives, alternatives + t, outside);
     (*available)[1] = (*available)[0] && leaf.mlp != nullptr;
@@ -752,12 +752,14 @@ struct DomainLearner::Impl {
       *outside = true;
       if (!(*available)[2]) return false;
       std::copy(alternatives + 2 * t, alternatives + 3 * t, out);
+      if (chosen) *chosen = 2;
       return true;
     }
     int c = leaf.choice[*outside ? 1 : 0];
     if (far && (*available)[2] && !pooledOutside) c = 2;
     if (!(*available)[static_cast<std::size_t>(c)]) c = 0;
     std::copy(alternatives + c * t, alternatives + (c + 1) * t, out);
+    if (chosen) *chosen = c;
     return true;
   }
 
@@ -1589,6 +1591,7 @@ struct DomainLearner::Impl {
     if (leaf.fitted) {
       j["beta"] = leaf.beta;
       j["residual_std"] = leaf.residualStd;
+      j["effective_rows"] = leaf.effectiveRows;
       j["model"] = modelName(leaf);
       j["choice"] = {leaf.choice[0], leaf.choice[1]};
       if (leaf.mlp) j["residual_network"] = leaf.mlp->toJson();
@@ -1632,6 +1635,8 @@ struct DomainLearner::Impl {
     if (leaf.fitted) {
       leaf.beta = j.at("beta").get<std::vector<double>>();
       leaf.residualStd = j.at("residual_std").get<std::vector<double>>();
+      // Older states carry no effective rows: the buffered rows below stand in, else unknown (0).
+      leaf.effectiveRows = j.value("effective_rows", 0.0);
       if (leaf.beta.size() != p * t || leaf.residualStd.size() != t || !leaf.scaled) {
         throw std::invalid_argument("domain learner leaf model size mismatch");
       }
@@ -1660,6 +1665,7 @@ struct DomainLearner::Impl {
         throw std::invalid_argument("domain learner buffered rows are malformed");
       }
     }
+    if (leaf.fitted && !(leaf.effectiveRows > 0) && leaf.rows()) leaf.effectiveRows = static_cast<double>(leaf.rows());
   }
 };
 
@@ -1671,11 +1677,12 @@ DomainLearner& DomainLearner::operator=(DomainLearner&&) noexcept = default;
 
 DomainLearnerResult DomainLearner::update(const DomainLearnerBatch& batch) { return impl_->update(batch); }
 std::vector<double> DomainLearner::predict(const std::vector<double>& features, std::size_t count, double time,
-                                           std::vector<double>* remoteness) const {
+                                           std::vector<double>* remoteness, std::vector<double>* meanStd) const {
   const auto& s = *impl_;
   if (features.size() != count * s.d) throw std::invalid_argument("domain learner predict does not match its features");
   std::vector<double> out(count * s.t, std::numeric_limits<double>::quiet_NaN());
   if (remoteness) remoteness->assign(count, std::numeric_limits<double>::infinity());
+  if (meanStd) meanStd->assign(count * s.t, std::numeric_limits<double>::quiet_NaN());
   std::vector<double> value(s.t), alt(4 * s.t);
   std::array<bool, 4> available{};
   for (std::size_t i = 0; i < count; ++i) {
@@ -1683,8 +1690,17 @@ std::vector<double> DomainLearner::predict(const std::vector<double>& features, 
     if (!std::all_of(x, x + s.d, [](double v) { return std::isfinite(v); })) continue;
     bool outside = false;
     const auto& leaf = s.leaves.at(s.route(x));
-    if (s.predict(leaf, x, time, value.data(), alt.data(), &available, &outside))
+    int chosen = 0;
+    if (s.predict(leaf, x, time, value.data(), alt.data(), &available, &outside, &chosen)) {
       std::copy(value.begin(), value.end(), out.begin() + static_cast<std::ptrdiff_t>(i * s.t));
+      // Standard error of the predicted mean from the law that predicted: the pooled law for
+      // choice 2, else the domain's own (its network and trend corrections ride on that fit).
+      const auto& law = chosen == 2 ? s.pooled : leaf;
+      if (meanStd && law.residualStd.size() == s.t && law.effectiveRows > 0) {
+        const double leverage = std::min(1.0, static_cast<double>(s.p) / law.effectiveRows);
+        for (std::size_t k = 0; k < s.t; ++k) (*meanStd)[i * s.t + k] = law.residualStd[k] * std::sqrt(leverage);
+      }
+    }
     // Remoteness of the row from the support of the law that predicted it (1 = far: half a
     // span past its box or three support radii from its joint support).
     if (remoteness && available[0]) (*remoteness)[i] = std::max(s.excess(leaf, x) / 0.5, s.jointRatio(leaf, x) / 3.0);

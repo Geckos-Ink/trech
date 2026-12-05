@@ -3619,7 +3619,8 @@ void hysteresisPairs() {
   // `select` on random inputs: it leaves exactly when best + sqrt(vb + vl) < leader, keeps the
   // leader for an infinite variance (no evidence) or a NaN; a zero margin is the lowest predicted
   // error; a kept leader exceeds the best by at most the margin; a larger margin never leaves
-  // where a smaller one stays. (2) An arbiter whose methods win in different domains: on every
+  // where a smaller one stays. (2) An arbiter whose methods win in different domains (errors
+  // crossing smoothly, so some cells sit inside the margin): on every
   // element of every learned-policy call the selection equals `select` recomputed from the
   // reported predicted errors and variances, is never predicted worse than the leader, and leaves
   // the leader only with an advantage above the margin.
@@ -3699,7 +3700,7 @@ void hysteresisPairs() {
       if (a < 0 || !std::isfinite(pl)) continue;  // no law (or none for the leader): no hysteresis
       const auto ai = static_cast<std::size_t>(a);
       const double bestLog = toLog(bestErr), leaderLog = toLog(pl);
-      const double margin = std::sqrt(r.errorVariance[ai] + r.errorVariance[l]);
+      const double margin = std::sqrt(r.errorVariance[e * M + ai] + r.errorVariance[e * M + l]);
       const bool leaves = ai != l && bestLog + margin < leaderLog;  // Hysteresis.select
       const int want = leaves ? a : static_cast<int>(l);
       engineGot.push_back(r.selection[e]); engineWant.push_back(want);
@@ -3729,6 +3730,11 @@ void hysteresisPairs() {
   expect(formal::checkWithinBounds("hysteresis.advantage_of_leave", "Trech.Methods.Hysteresis.advantage_of_leave", gap,
                                    std::vector<double>(gap.size(), std::numeric_limits<double>::min()),
                                    std::vector<double>(gap.size(), inf), 0.0));
+  // The margin is the standard error of the two predicted means (2026-12-05): it must keep the
+  // learned gain. Realized RMSE no worse than 2% above the no-margin rule (measured 0.0349 vs
+  // 0.0349; the earlier per-row margin gave 0.0451, the leader alone 0.0462).
+  expect(formal::checkWithinBounds("hysteresis.margin_keeps_gain", "", {std::sqrt(engineSq / checked)}, {0.0},
+                                   {1.02 * std::sqrt(noMarginSq / checked)}, 0.0));
   // keeps_worse: the margin matters. Without it the engine's selections differ.
   expect(formal::checkAgreement("hysteresis.no_margin_negative_control", "", noMarginGot, engineGot, 0.0, 0.0), false);
 }

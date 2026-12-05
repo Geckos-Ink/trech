@@ -16,7 +16,9 @@ exceeds a margin set by evidence, the two error learners' own prequential log-RM
 
   `select = a`  when  `p a + μ < p l`,  `μ = √(v a + v l)`,  else `select = l`
 
-(`p` the predicted log error, `v` each learner's decayed prequential variance in log units). These
+(`p` the predicted log error, `v` the variance of each predicted mean in log units: the squared
+standard error of the error law that predicted it, `σ² p / n_eff` for a fit with `p` basis terms
+over `n_eff` effective rows). These
 theorems say what that rule guarantees and what it costs; they name no method or material.
 
 * `select_eq_or`: it selects the best candidate or the leader, nothing else.
@@ -36,6 +38,12 @@ theorems say what that rule guarantees and what it costs; they name no method or
   RMSE, so a less certain learner moves the selection less.
 * `best_log`: the engine finds `a` on raw predicted errors and compares in log units; the log of
   `error + floor` keeps the best candidate the best.
+
+The theorems hold for any margin, so they did not change when the engine replaced its margin
+(2026-12-05): it had used each learner's prequential variance over single rows, the spread of
+single-element errors rather than the uncertainty of a mean, which kept most cells on a leader
+predicted worse. Where a law's standard error is unknown (a state saved without its effective
+rows) the engine still uses that variance.
 
 Scope: the engine treats an ungraded learner's variance as infinite, which keeps the leader (an
 infinite margin), and a NaN comparison as no advantage; real numbers have neither, so the

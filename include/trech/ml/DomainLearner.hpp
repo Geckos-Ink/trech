@@ -144,8 +144,13 @@ class DomainLearner {
   // must predict before the reference of the same call is known.
   // `remoteness` (optional, per element): distance of the row from the support of the law that
   // predicted it, 1 = far (half a span past its box or three support radii); +inf without a law.
+  // `meanStd` (optional, element-major per target): standard error of the predicted mean,
+  // residualStd x sqrt(min(1, p / effective rows)) of the law that predicted (its own domain's or
+  // the pooled law), p the basis size: the average standard error of a weighted least-squares
+  // fit over its rows. NaN without a law or when the effective rows are unknown (a state saved
+  // before they were exported, without its rows).
   std::vector<double> predict(const std::vector<double>& features, std::size_t count, double time,
-                              std::vector<double>* remoteness = nullptr) const;
+                              std::vector<double>* remoteness = nullptr, std::vector<double>* meanStd = nullptr) const;
   const DomainLearnerOptions& options() const;
   long calls() const;
 

@@ -31,8 +31,8 @@ namespace trech::ml {
 // per-domain selection and the recent leader (the method
 // with the lowest decayed mean log call error, else the declared fallback), and applies the learned
 // one only while it has been better on both scores. Within the learned policy an element leaves the leader
-// only when the predicted log-error advantage exceeds the two error learners' own prequential
-// log-RMSE (hysteresis set by evidence, not a constant). In a RESTORED arbiter (fromState),
+// only when the predicted log-error advantage exceeds the combined standard error of the two
+// predicted means (hysteresis set by evidence, not a constant; it shrinks as a domain's rows grow). In a RESTORED arbiter (fromState),
 // where every method's error law is remote (the context lies beyond the support each was
 // learned on in the earlier run: remoteness > 1, the learner's own boundary), that evidence says
 // nothing about the context, so the element takes the same prior as before any evidence. Within
@@ -69,9 +69,10 @@ struct MethodArbiterResult {
   std::vector<std::uint8_t> unseen;
   std::vector<double> value;            // [element][output] of the selected method
   std::vector<double> predictedError;   // [element][method], NaN when no law yet
-  // Per method: the decayed prequential variance (log units) of its error learner when this
-  // call selected, +inf before the learner is graded. The hysteresis margin is
-  // sqrt(variance[best] + variance[leader]) (arbiterLeavesLeader).
+  // [element][method]: variance (log units) of the predicted mean log error, the squared
+  // standard error of the law that predicted it (DomainLearner::predict meanStd); where that is
+  // unknown, the learner's prequential variance over single rows (+inf before it is graded).
+  // The hysteresis margin is sqrt(variance[best] + variance[leader]) (arbiterLeavesLeader).
   std::vector<double> errorVariance;
   std::string policy;                   // "learned_domains", "recent_leader" or "candidate_median"
   std::string leader;                   // method with the lowest decayed realized error

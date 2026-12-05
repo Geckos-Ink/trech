@@ -74,7 +74,8 @@ struct MethodArbiter::Impl {
   bool restored = false;  // laws come from an earlier run (fromState)
   std::string tracedLeader;  // engine trace only: last leader reported (never exported)
 
-  // Variance (log units) of a method's error learner; unknown until it has been graded.
+  // Prequential variance (log units) of a method's error learner over single rows; unknown until
+  // it has been graded. The hysteresis margin's fallback when a law's standard error is unknown.
   double uncertainty(std::size_t m) const { return learnerW[m] > 0 ? learnerSq[m] / learnerW[m] : std::numeric_limits<double>::infinity(); }
   double toLog(double error) const { return std::log(error + floor); }
   double fromLog(double value) const { return std::isfinite(value) ? std::max(0.0, std::exp(value) - floor) : kNaN; }
@@ -196,18 +197,21 @@ MethodArbiterResult MethodArbiter::stepUntraced(const MethodArbiterBatch& b) {
   // Per element: how many methods have an error law there, and how many of those laws are
   // remote (the context lies beyond the support they were learned on, remoteness > 1).
   std::vector<std::size_t> laws(n, 0), remoteLaws(n, 0);
-  std::vector<double> remoteness;
+  std::vector<double> remoteness, meanStd;
+  // Variance (log units) of each predicted mean log error: the squared standard error of the law
+  // that predicted it. Unknown (a learner state saved without its effective rows): the learner's
+  // prequential variance of single-row log errors, the margin used before 2026-12-05.
+  r.errorVariance.assign(n * M, kNaN);
   for (std::size_t m = 0; m < M; ++m) {
-    const auto p = s.learners[m]->predict(b.features, n, b.time, s.restored ? &remoteness : nullptr);
+    const auto p = s.learners[m]->predict(b.features, n, b.time, s.restored ? &remoteness : nullptr, &meanStd);
     for (std::size_t e = 0; e < n; ++e) {
       r.predictedError[e * M + m] = s.fromLog(p[e]);
+      r.errorVariance[e * M + m] = std::isfinite(meanStd[e]) ? meanStd[e] * meanStd[e] : s.uncertainty(m);
       if (!std::isfinite(p[e]) || !s.predicts(b, e, m)) continue;
       ++laws[e];
       if (s.restored && remoteness[e] > 1.0) ++remoteLaws[e];
     }
   }
-  r.errorVariance.resize(M);
-  for (std::size_t m = 0; m < M; ++m) r.errorVariance[m] = s.uncertainty(m);
   const auto order = s.leaderOrder();
   const bool useLearned = s.informative && s.policyScore > 0.0 && s.policyTotal[1] <= s.policyTotal[0];
   r.policy = useLearned ? "learned_domains" : s.informative ? "recent_leader" : "candidate_median";
@@ -243,14 +247,15 @@ MethodArbiterResult MethodArbiter::stepUntraced(const MethodArbiterBatch& b) {
     if (learnedSel[e] < 0 || unseen) learnedSel[e] = leaderSel[e];  // no (trusted) law here
     if (unseen) { r.unseen[e] = 1; s.unseenSelections += 1.0; }
     // Hysteresis from evidence: leave the leader only when the predicted advantage exceeds the
-    // error learners' own prequential uncertainty (log units, both methods combined).
+    // uncertainty of the two predicted means (log units, standard errors combined).
     // Trech.Methods.Hysteresis (arbiterLeavesLeader); best_log: the best on raw predicted
     // errors stays the best in log units.
     if (learnedSel[e] != leaderSel[e] && leaderSel[e] >= 0) {
       const auto a = static_cast<std::size_t>(learnedSel[e]), l = static_cast<std::size_t>(leaderSel[e]);
       const double pl = r.predictedError[e * M + l];
       if (std::isfinite(pl) &&
-          !arbiterLeavesLeader(s.toLog(r.predictedError[e * M + a]), s.toLog(pl), r.errorVariance[a], r.errorVariance[l]))
+          !arbiterLeavesLeader(s.toLog(r.predictedError[e * M + a]), s.toLog(pl), r.errorVariance[e * M + a],
+                               r.errorVariance[e * M + l]))
         learnedSel[e] = leaderSel[e];
     }
     const int best = useLearned ? learnedSel[e] : leaderSel[e];
