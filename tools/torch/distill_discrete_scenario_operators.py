@@ -19,8 +19,9 @@ import json
 import math
 import random
 import shutil
+import subprocess
 from pathlib import Path
-from typing import Callable, Dict, Iterable, List
+from typing import Callable, Dict, Iterable, List, Optional
 
 from trech_torch.train_surrogate import main as train_surrogate
 
@@ -36,7 +37,7 @@ def _write_jsonl(path: Path, records: Iterable[dict]) -> None:
 
 
 def _make_run(path: Path, rows: List[Row], tag: str,
-              characteristic_mm: float, seed: int) -> None:
+              characteristic_mm: float, seed: int, key: str = "samples") -> None:
     path.mkdir(parents=True, exist_ok=True)
     _write_jsonl(path / "trech_scores.jsonl", [{
         "phase": "run_summary",
@@ -62,7 +63,7 @@ def _make_run(path: Path, rows: List[Row], tag: str,
             "event_id": begin,
             "hook": "validation_only_teacher",
             "tag": tag,
-            "payload": {"samples": rows[begin:begin + chunk]},
+            "payload": {key: rows[begin:begin + chunk]},
         })
     _write_jsonl(path / "trech_hook_emits.jsonl", records)
 
@@ -339,6 +340,194 @@ def _osmotic_crossing_rows(seed: int, count: int) -> List[Row]:
     return rows
 
 
+# --- Osmotic membrane response (testscenario_osmotic) -------------------------------------------
+# Unlike the rows above, the membrane operator's states come from real scenario runs: the opt-in
+# harvest (`harvest_membrane_teacher`) records each sampled vertex's geometry inputs (the volume and
+# area derivatives and umbrella bending term the engine's mesh methods compute), the measured
+# pressures and the retired law's rate. A synthetic draw could not reproduce how those inputs
+# co-vary on a folding membrane. Training runs use their own seeds and membrane conditions; the
+# holdout runs are independent seeds at further conditions, graded on their unaltered teacher rows.
+#
+# Rounds (DAgger). Round 0 fits on runs the retired law moved. Each later round's operator moves the
+# membrane in a new set of runs (training seeds + 100 * round, same conditions) while the retired
+# law labels every visited state without being applied (teacher role), and the next fit uses every
+# set so far. A membrane the operator folds differently reaches states the retired law never did
+# (sharper bends and steeper area gradients, in practice), and the next round covers them. Two
+# rollout rounds were needed: after one, two of six graded seeds still met untrained area gradients
+# during the fold phase and settled into a different fold pattern.
+OSMOTIC_SCENARIO = "examples/scenarios/testscenario_osmotic/testscenario_osmotic.js"
+OSMOTIC_MEMBRANE_TAG = "osmotic_membrane_teacher"
+# seed -> declared membrane constants of that run (omitted keys keep the scenario defaults).
+OSMOTIC_MEMBRANE_TRAINING_RUNS: Dict[int, Dict[str, float]] = {
+    41: {},
+    42: {"membrane_area_stiffness": 2.2, "membrane_bend_stiffness": 0.003},
+    43: {"membrane_area_stiffness": 4.0, "membrane_bend_stiffness": 0.0055, "membrane_mobility": 5.0},
+    44: {"membrane_pressure_mobility": 800.0, "membrane_mobility": 7.5},
+    45: {"membrane_pressure_mobility": 1250.0, "membrane_area_stiffness": 3.5,
+         "membrane_bend_stiffness": 0.0045},
+    46: {"membrane_pressure_mobility": 1100.0, "membrane_mobility": 5.2, "membrane_bend_stiffness": 0.0032},
+}
+OSMOTIC_MEMBRANE_HOLDOUT_RUNS: Dict[int, Dict[str, float]] = {
+    51: {},
+    52: {"membrane_pressure_mobility": 900.0, "membrane_area_stiffness": 3.3,
+         "membrane_bend_stiffness": 0.0036, "membrane_mobility": 6.6},
+}
+# Rollout round k runs training seeds + 100 * k and holds out seed 51 + 100 * k (default constants).
+OSMOTIC_MEMBRANE_ROLLOUT_OFFSET = 100
+OSMOTIC_MEMBRANE_ROLLOUT_ROUNDS = 2
+OSMOTIC_MEMBRANE_INTERMEDIATE_EPOCHS = 6000
+# Declared parameter ranges (testscenario_osmotic.ui.js). Training rows are relabelled over them so
+# the operator reads the constants as inputs instead of memorising the six training conditions.
+OSMOTIC_MEMBRANE_CONSTANT_RANGES = {
+    "pressure_mobility": (500.0, 1600.0),
+    "membrane_mobility": (3.0, 9.0),
+    "area_stiffness": (1.5, 5.0),
+    "bend_stiffness": (0.002, 0.007),
+}
+OSMOTIC_MEMBRANE_INPUTS = ["dvolume_drho", "darea_drho", "bend", "membrane_area", "membrane_area0",
+                           "pressure_inside", "pressure_outside", "pressure_mobility",
+                           "membrane_mobility", "area_stiffness", "bend_stiffness"]
+
+
+def osmotic_membrane_teacher_rate(row: Row) -> float:
+    """The retired `referenceIntegrateMembrane` radial rate d_rho/dt (per tick) of one vertex.
+
+    Gradient descent of (P_in - P_out) volume work, a quadratic lipid-area penalty and the umbrella
+    bending energy, at the vertex's mobility. tests/test_osmotic_membrane_teacher.py checks the
+    harvested rows against the same expression."""
+    pressure = row["pressure_mobility"] * (row["pressure_inside"] - row["pressure_outside"])
+    area = (2.0 * row["area_stiffness"] * (row["membrane_area"] / row["membrane_area0"] - 1.0)
+            / row["membrane_area0"])
+    return -row["membrane_mobility"] * (-pressure / row["membrane_mobility"] * row["dvolume_drho"]
+                                        + area * row["darea_drho"]
+                                        + 2.0 * row["bend_stiffness"] * row["bend"])
+
+
+def harvest_osmotic_membrane(binary: Path, out_dir: Path, seed: int,
+                             params: Dict[str, float], events: Optional[int] = None,
+                             membrane_source: str = "reference") -> Path:
+    """One teacher run of the osmotic cell with the harvest on.
+
+    membrane_source="reference": the retired law moves the membrane and its rates are recorded.
+    "operator": the committed operator moves it and the retired law labels the visited states."""
+    out_dir.parent.mkdir(parents=True, exist_ok=True)
+    cmd = [str(binary), "run", OSMOTIC_SCENARIO, "--seed", str(seed), "--output", str(out_dir),
+           "--param", f"membrane_source={json.dumps(membrane_source)}",
+           "--param", "harvest_membrane_teacher=true"]
+    for name, value in sorted(params.items()):
+        cmd += ["--param", f"{name}={json.dumps(value)}"]
+    if events:
+        cmd += ["--events", str(events)]
+    result = subprocess.run(cmd, capture_output=True, text=True)
+    if result.returncode:
+        raise SystemExit(f"osmotic membrane harvest failed (seed {seed}): {result.stderr[-2000:]}")
+    return out_dir
+
+
+def _harvested_membrane_rows(run_dir: Path) -> List[Row]:
+    rows: List[Row] = []
+    with (run_dir / "trech_hook_emits.jsonl").open(encoding="utf-8") as stream:
+        for line in stream:
+            record = json.loads(line)
+            if record.get("tag") != OSMOTIC_MEMBRANE_TAG:
+                continue
+            payload = record["payload"]
+            shared = {k: v for k, v in payload.items() if isinstance(v, (int, float))}
+            for sample in payload["rows"]:
+                rows.append({**shared, **sample})
+    return rows
+
+
+def osmotic_membrane_training_rows(run_dirs: List[Path], seed: int, count: int,
+                                   relabel_fraction: float = 0.75) -> List[Row]:
+    """Harvested vertex states, most of them relabelled at freshly drawn membrane constants.
+
+    A relabelled row keeps the harvested geometry and pressures and draws each constant uniformly
+    over its declared range (the lipid area as built within +-0.3 %, so a new seed's jittered
+    sphere stays inside the measured domain); its target is the teacher's rate there. The rest
+    keep the run's own constants and the run's own teacher rate."""
+    rng = random.Random(seed)
+    pool: List[Row] = []
+    for run_dir in run_dirs:
+        pool.extend(_harvested_membrane_rows(run_dir))
+    rows: List[Row] = []
+    for _ in range(count):
+        source = pool[rng.randrange(len(pool))]
+        row = {name: float(source[name]) for name in OSMOTIC_MEMBRANE_INPUTS}
+        if rng.random() < relabel_fraction:
+            for name, (lo, hi) in OSMOTIC_MEMBRANE_CONSTANT_RANGES.items():
+                row[name] = rng.uniform(lo, hi)
+            row["membrane_area0"] *= 1.0 + rng.uniform(-0.003, 0.003)
+        row["d_rho_dt"] = osmotic_membrane_teacher_rate(row)
+        rows.append(row)
+    return rows
+
+
+def _fit_osmotic_membrane(name: str, train_dir: Path, holdout_runs: List[Path], model_root: Path,
+                          hidden: int, epochs: int, note: str) -> None:
+    rc = train_surrogate([
+        "--runs", str(train_dir),
+        "--validation-runs", *[str(run) for run in holdout_runs],
+        "--source", "hook_emits", "--tag", OSMOTIC_MEMBRANE_TAG, "--expand", "rows",
+        "--inputs", ",".join(OSMOTIC_MEMBRANE_INPUTS), "--outputs", "d_rho_dt",
+        "--out-json", str(model_root / f"{name}.json"),
+        "--manifest", str(model_root / f"{name}.manifest.json"),
+        "--hidden", str(hidden), "--epochs", str(epochs), "--lr", "0.004",
+        # Full-batch Adam: the fit needs many steps, then an annealed step for the last digits.
+        "--lr-final-factor", "0.05", "--seed", "2026120501",
+        "--teacher", "validation-only osmotic referenceIntegrateMembrane pressure/area/bending law",
+        "--measured", "false", "--note", note,
+    ])
+    if rc != 0:
+        raise SystemExit(rc)
+
+
+def _parallel_harvest(binary: Path, root: Path, runs: Dict[int, Dict[str, float]],
+                      membrane_source: str) -> List[Path]:
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        futures = [pool.submit(harvest_osmotic_membrane, binary, root / f"seed_{seed}", seed, params,
+                               None, membrane_source) for seed, params in runs.items()]
+        return [future.result() for future in futures]
+
+
+def _train_osmotic_membrane(work_root: Path, model_root: Path, binary: Path, epochs: int,
+                            hidden: int, rows: int) -> None:
+    """Round 0 on retired-law runs, then rollout rounds on each intermediate operator's own runs.
+
+    Each intermediate model (6,000 steps) is written where the scenario loads it, so the next
+    rollout harvest runs it; the final fit overwrites it. Every fit holds out the unaltered
+    retired-law runs plus the rollout holdouts gathered so far."""
+    name = "osmotic_membrane_operator"
+    harvest_root = work_root / name / "harvest"
+    train_runs = _parallel_harvest(binary, harvest_root, OSMOTIC_MEMBRANE_TRAINING_RUNS, "reference")
+    holdout_runs = _parallel_harvest(binary, harvest_root, OSMOTIC_MEMBRANE_HOLDOUT_RUNS, "reference")
+    for round_index in range(OSMOTIC_MEMBRANE_ROLLOUT_ROUNDS + 1):
+        final = round_index == OSMOTIC_MEMBRANE_ROLLOUT_ROUNDS
+        if round_index > 0:
+            offset = OSMOTIC_MEMBRANE_ROLLOUT_OFFSET * round_index
+            train_runs += _parallel_harvest(
+                binary, harvest_root,
+                {seed + offset: params for seed, params in OSMOTIC_MEMBRANE_TRAINING_RUNS.items()},
+                "operator")
+            holdout_runs += _parallel_harvest(binary, harvest_root, {51 + offset: {}}, "operator")
+        train_dir = work_root / name / ("train" if final else f"train_round{round_index}")
+        _make_run(train_dir, osmotic_membrane_training_rows(train_runs, 2026120500 + round_index, rows),
+                  OSMOTIC_MEMBRANE_TAG, 0.10, 2026120500 + round_index, key="rows")
+        _fit_osmotic_membrane(
+            name, train_dir, holdout_runs, model_root, hidden,
+            epochs if final else OSMOTIC_MEMBRANE_INTERMEDIATE_EPOCHS,
+            "Micro per-vertex radial response of the osmotic cell membrane, distilled from the "
+            "retired referenceIntegrateMembrane law on vertex states harvested from full runs: "
+            "seeds 41-46 moved by the retired law at six membrane conditions, and seeds 141-146 and "
+            "241-246 moved by the round-0 and round-1 operators at the same conditions (the retired "
+            "law labels each visited state), constants relabelled over their declared ranges. "
+            "Holdout: seeds 51-52 (retired law, own conditions), 151 and 251 (operator rollouts), "
+            "unaltered teacher rows. The mesh geometry, substeps, pressure scoring and radius bounds "
+            "remain engine/numerical machinery; targets are not measurements."
+            if final else f"intermediate round {round_index}")
+
+
 # name -> (row generator, hook tag, characteristic size in mm). Used by `fresh_run` so committed
 # operators can be re-checked on runs they never saw (trech_torch.recheck_models).
 FRESH_RUN_PRODUCERS = {
@@ -390,6 +579,10 @@ def main() -> int:
                         default="build/dev/discrete_operator_teachers")
     parser.add_argument("--model-root", default="data/discrete_operators")
     parser.add_argument("--epochs", type=int, default=900)
+    parser.add_argument("--trech", default="build/rel/trech",
+                        help="engine binary for the osmotic membrane teacher harvest")
+    parser.add_argument("--membrane-rows", type=int, default=120000)
+    parser.add_argument("--membrane-hidden", type=int, default=64)
     parser.add_argument("--only", action="append", default=None,
                         help="retrain only the named operator(s) (repeatable); "
                              "default retrains all")
@@ -489,6 +682,10 @@ def main() -> int:
           f"{OSMOTIC_CERTAINTY_MARGIN} past the [0,1] bound so the engine clamp returns exact 1/0. "
           "Pore placement, inside/outside identity and seeded acceptance are engine/topology; "
           "targets are not measurements.")
+
+    if wanted("osmotic_membrane_operator"):
+        _train_osmotic_membrane(work_root, model_root, Path(args.trech).resolve(),
+                                max(args.epochs, 20000), args.membrane_hidden, args.membrane_rows)
     return 0
 
 

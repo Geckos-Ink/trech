@@ -116,7 +116,7 @@ Performance source: [`docs/validation/validation_report.json`](validation_report
 | [testscenario_magnetic_resonance_brain](#testscenario_magnetic_resonance_brain) | **E** | `reference_only` | — | 0 / 0 | 0.0 | — | — | 1 pass |
 | [testscenario_magnetic_resonance_imaging](#testscenario_magnetic_resonance_imaging) | **E** | `reference_only` | 0% | 0 / 1 | 2.2 | — | — | 1 pass |
 | [testscenario_magnetic_resonance_tissues](#testscenario_magnetic_resonance_tissues) | **E** | `reference_only` | — | 0 / 0 | 0.0 | — | — | 1 pass |
-| [testscenario_osmotic](#testscenario_osmotic) | **C** ⚠ | `operator_partial` | 100% | 2 / 0 | 1.3 | 2×dist | micro | 1 pass |
+| [testscenario_osmotic](#testscenario_osmotic) | **C** ⚠ | `operator_partial` | 100% | 3 / 0 | 1.2 | 3×dist | micro | 1 pass |
 | [testscenario_pascal](#testscenario_pascal) | **E** | `reference_only` | — | 0 / 0 | 2.9 | — | — | 1 pass |
 | [validation_glass_of_water](#validation_glass_of_water) | **G** | `configuration_or_transport` | — | 0 / 0 | 0.0 | — | — | none recorded |
 | [viz_refraction_demo](#viz_refraction_demo) | **G** | `configuration_or_transport` | — | 0 / 0 | 0.0 | — | — | 3 info, 11 pass |
@@ -1654,12 +1654,12 @@ Comparison/teacher models off the normal path: 5 (hand-authored response surface
 **Purity**
 
 - Status: ledger `operator_partial`, companion `operator_backed`.
-- Authored residual still forcing behaviour: pressure-driven area-conserving membrane response (integrateMembrane) is still authored on both paths
-- Ledger note: The default physics_source=operator runs a distilled micro ctx.evolve particle velocity response and a ctx.react channel-passage operator that infers which molecules cross from their size/polarity and the channel's declared width/polarity; the retired Langevin refresh and passage rule are reference* and reachable only with physics_source=reference. Free flight, bath walls and membrane reflection are numerical machinery.
-- Inference sites: 2 (`evolve` 1, `react` 1) · law-shaped math: 0 · inference share: 100%
-- Embedded coefficients: 13 in 1016 code lines (1.3/100) · top-level literals: 32 · geometry math: 19
+- Authored residual still forcing behaviour: pressure-driven area-conserving membrane response (referenceIntegrateMembrane) is still authored by default; its ctx.evolve operator candidate (membrane_source=operator) failed promotion on 2026-12-05
+- Ledger note: The default physics_source=operator runs a distilled micro ctx.evolve particle velocity response and a ctx.react channel-passage operator that infers which molecules cross from their size/polarity and the channel's declared width/polarity; the retired Langevin refresh and passage rule are reference* and reachable only with physics_source=reference. A micro ctx.evolve membrane operator candidate runs with membrane_source=operator and is graded against a shadow teacher membrane. Free flight, bath walls, membrane reflection, mesh geometry and the radius bounds are numerical machinery.
+- Inference sites: 3 (`evolve` 2, `react` 1) · law-shaped math: 0 · inference share: 100%
+- Embedded coefficients: 13 in 1097 code lines (1.2/100) · top-level literals: 30 · geometry math: 19
 - Geant4 fact reads: 0 · seeded RNG draws: 5 · hooks: yes
-- Comparison-only (excluded): functions `referenceApplyLangevinThermostat`, `referenceChannelPasses`, `referenceStepParticle`
+- Comparison-only (excluded): functions `observeTeacherOnOperatorState`, `referenceApplyLangevinThermostat`, `referenceChannelPasses`, `referenceIntegrateMembrane`, `referenceMembraneSteps`, `referenceStepParticle`
 - Utility/data includes (not counted): `js/trech_helpers.js`, `js/trech_math.js`, `js/trech_random.js`, `js/trech_material_facts.js`
 - Scale bands reached by declared models: micro
 
@@ -1668,6 +1668,7 @@ Comparison/teacher models off the normal path: 5 (hand-authored response surface
 | Normal-path model | Origin | Scale | Held-out R² (min) | n |
 | --- | --- | --- | --- | --- |
 | [`data/discrete_operators/osmotic_crossing_operator.json`](../../data/discrete_operators/osmotic_crossing_operator.json) | distilled from authored teacher | micro | 0.9693 | 6000 |
+| [`data/discrete_operators/osmotic_membrane_operator.json`](../../data/discrete_operators/osmotic_membrane_operator.json) | distilled from authored teacher | micro | 1.0000 | 200976 |
 | [`data/discrete_operators/osmotic_thermostat_operator.json`](../../data/discrete_operators/osmotic_thermostat_operator.json) | distilled from authored teacher | micro | 0.9998 | 6000 |
 
 **Performance**

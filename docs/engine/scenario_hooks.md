@@ -740,8 +740,12 @@ load. Changing either after startup requires a restart.
     (`hazard_cross_out`, `hazard_cross_in`) over `inside`/`outside` molecule identity. The
     passage model infers selectivity from declared size, polarity and channel width/polarity;
     certain passage and blocking are trained past the [0,1] bound so the clamp makes them exact.
-    Its membrane response is still an authored law (`physics_source=reference` runs the old
-    Langevin and passage rule).
+    Its membrane response is still an authored law by default. A third micro `ctx.evolve` model,
+    a candidate that has not passed promotion, runs with `membrane_source=operator`: one call per
+    substep over the 642 vertices, with the field declared as `{name: "rho", min, max}` so the
+    engine's bound holds the radius, the engine's mesh methods supplying each vertex's geometry
+    inputs, and `report_rates: true` so the scenario can count the vertices the bound held.
+    `physics_source=reference` runs the old Langevin and passage rule.
   - `testscenario_efflux.js` uses micro `ctx.evolve` for continuous particle transport and a
     separate micro `ctx.react` crossing model. Boundary-candidate selection and packet identity are
     topology/invariants; the old OU/advection/drift and crossing law is reachable solely with

@@ -339,6 +339,39 @@
         "structure": "pass",
         "trust_profile": "pass"
       },
+      "holdout_n": 200976,
+      "holdout_r2_min": 1.0,
+      "inputs": 11,
+      "kind": "generic_surrogate_v1",
+      "measured": false,
+      "outputs": 1,
+      "parameter_count": 4993,
+      "path": "data/discrete_operators/osmotic_membrane_operator.json",
+      "problems": [],
+      "profile": {
+        "holdout_r2": true,
+        "joint_reference": true,
+        "measured_flag": false,
+        "measured_hull": true,
+        "occupancy": true,
+        "per_output_rmse": true,
+        "prediction_interval": false,
+        "scale_bands": true
+      },
+      "sha256": "0d69f461bf5eceaacaaf9c1d614e34df1e7eda76640e4a96f1b6a2d6bb0f2183",
+      "status": "pass",
+      "structure": "mlp(64x2,silu)",
+      "trust": "complete"
+    },
+    {
+      "accuracy_warnings": [],
+      "gates": {
+        "carried_accuracy": "pass",
+        "finite_on_domain": "pass",
+        "portable_metadata": "pass",
+        "structure": "pass",
+        "trust_profile": "pass"
+      },
       "holdout_n": 6000,
       "holdout_r2_min": 0.9998,
       "inputs": 10,
@@ -1827,20 +1860,20 @@
   "schema": "trech_ml_model_audit_v1",
   "totals": {
     "carried_r2_negative": 2,
-    "distilled_measured_false": 25,
+    "distilled_measured_false": 26,
     "failing": 0,
-    "finite_on_domain": 55,
-    "models": 55,
-    "structure_ok": 55,
-    "trust_complete": 19,
+    "finite_on_domain": 56,
+    "models": 56,
+    "structure_ok": 56,
+    "trust_complete": 20,
     "trust_none": 28,
     "trust_partial": 8,
-    "with_holdout_r2": 27,
-    "with_joint_reference": 19,
-    "with_measured_hull": 27,
-    "with_occupancy": 27,
-    "with_per_output_rmse": 27,
+    "with_holdout_r2": 28,
+    "with_joint_reference": 20,
+    "with_measured_hull": 28,
+    "with_occupancy": 28,
+    "with_per_output_rmse": 28,
     "with_prediction_interval": 5,
-    "with_scale_bands": 27
+    "with_scale_bands": 28
   }
 }

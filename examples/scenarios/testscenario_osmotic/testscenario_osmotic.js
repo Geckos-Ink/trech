@@ -42,8 +42,12 @@
 // placement, channel width/polarity, species size/polarity), the bath walls,
 // the membrane reflection and pressure scoring. The retired JS laws are
 // `reference*` and run only with `physics_source=reference`. The membrane's
-// pressure/area/bending response (`integrateMembrane`) is still an authored law
-// on both paths (migration ledger row 6).
+// pressure/area/bending response is still the authored
+// `referenceIntegrateMembrane` law by default (migration ledger row 6). A learned
+// micro `ctx.evolve` candidate runs with `membrane_source=operator`: one call
+// per substep gives every vertex's radial rate from the engine-computed mesh
+// geometry, the measured pressures and the membrane's declared constants. It
+// failed promotion (2026-12-05; see docs/scenarios/testscenario_osmotic-todo.md).
 //
 // The scenario is reproducible because both Geant4 and the hook RNG are
 // seeded; no wall-clock or external state is consulted.
@@ -59,11 +63,18 @@ const geometry = helpers.geometry;
 
 const physicsSource = TRECH_PARAMETER("physics_source");
 const harvestMembraneTeacher = TRECH_PARAMETER("harvest_membrane_teacher");
+// The reference path is strict (no inference), so it always runs the retired membrane law.
+const membraneSource = physicsSource === "operator" ? TRECH_PARAMETER("membrane_source") : "reference";
+// Validation only: advance a second membrane by the retired law under the same measured pressures
+// and grade the operator's membrane against it (off the decision path; operator membrane only).
+const shadowMembraneTeacher = membraneSource === "operator" && TRECH_PARAMETER("shadow_membrane_teacher");
 const MEMBRANE_TRACE = TRECH_TRACE.channel("osmotic_membrane");
 const THERMOSTAT_MODEL = "osmotic_thermostat_operator";
 const CROSSING_MODEL = "osmotic_crossing_operator";
 const THERMOSTAT_ROLE = "osmotic_particle_motion";
 const CROSSING_ROLE = "osmotic_channel_passage";
+const MEMBRANE_MODEL = "osmotic_membrane_operator";
+const MEMBRANE_ROLE = "osmotic_membrane_response";
 const OSMOTIC_ELEMENT_KIND = "osmotic_solute";
 
 // --- Simulation parameters (relative units per docs/scenarios/testscenario_osmotic-todo.md) ---
@@ -113,10 +124,12 @@ const SCENARIO = {
   // impermeant particles make single-tick pressures very noisy).
   pressureRelaxation: 0.005,
   // Overdamped radial mobility per unit net pressure (the membrane's drag).
-  membranePressureMobility: 1000.0,
-  membraneAreaStiffness: 3.0,     // energy weight of (A/A0 - 1)^2 (lipid area ~conserved)
-  membraneBendStiffness: 0.004,   // energy weight of sum (rho_i - mean neighbour rho)^2
-  membraneMobility: 6.0,          // overdamped radial mobility per substep
+  // The four membrane constants are declared material properties (typed parameters, defaults
+  // 1000 / 3.0 / 0.004 / 6.0) so teacher runs can cover several membrane conditions.
+  membranePressureMobility: TRECH_PARAMETER("membrane_pressure_mobility"),
+  membraneAreaStiffness: TRECH_PARAMETER("membrane_area_stiffness"),  // energy weight of (A/A0 - 1)^2
+  membraneBendStiffness: TRECH_PARAMETER("membrane_bend_stiffness"),  // weight of sum (rho_i - mean nbr rho)^2
+  membraneMobility: TRECH_PARAMETER("membrane_mobility"),             // overdamped radial mobility
   membraneSubsteps: 6,
   membraneJitter: 0.004,          // seeded per-vertex irregularity (breaks symmetry)
   membraneRadiusMin: 0.45,        // hard clamp (fraction of R0) -> never inverts
@@ -190,7 +203,15 @@ const cfg = {
       element_kind: OSMOTIC_ELEMENT_KIND,
       required_context_keys: ["channel_radius", "channel_polarity"],
       path: "data/discrete_operators/osmotic_crossing_operator.json"
-    }
+    },
+    ...(membraneSource === "operator" ? [{
+      name: MEMBRANE_MODEL,
+      scale: "micro",
+      operator_role: MEMBRANE_ROLE,
+      required_context_keys: ["membrane_area", "membrane_area0", "pressure_inside", "pressure_outside",
+                              "pressure_mobility", "membrane_mobility", "area_stiffness", "bend_stiffness"],
+      path: "data/discrete_operators/osmotic_membrane_operator.json"
+    }] : []),
   ] : [],
   hooks: {
     maxStepCallbacks: 1,
@@ -198,7 +219,10 @@ const cfg = {
     maxEmitPayloadBytes: 262144
   }
 };
-if (harvestMembraneTeacher) cfg.hooks.inputs = { harvest_membrane_teacher: true };
+if (harvestMembraneTeacher || shadowMembraneTeacher) {
+  cfg.hooks.inputs = Object.assign(harvestMembraneTeacher ? { harvest_membrane_teacher: true } : {},
+                                   shadowMembraneTeacher ? { shadow_membrane_teacher: true } : {});
+}
 
 // --- Species table and channel structure ------------------------------------
 // polarity: +1 == the channel's polarity; -1 == wrong polarity. Which species
@@ -337,40 +361,140 @@ function membraneGeometry(membrane, dV, dA) {
   return TRECH_MESH_GEOMETRY(membrane.meshId, membrane.rho, dV, dA);
 }
 
-function integrateMembrane(membrane, pressureInside, pressureOutside, observeSubstep) {
-  TRECH_TRACE.authored("testscenario_osmotic.integrateMembrane");  // residual authored law (migration ledger)
-  const n = membrane.n;
-  const dV = new Float64Array(n), dA = new Float64Array(n);
-  const rhoMin = SCENARIO.membraneRadiusMin, rhoMax = SCENARIO.membraneRadiusMax;
+// Authored membrane law (membrane_source=reference, the default, and always on the strict
+// reference path): the residual law of migration ledger row 6 and the teacher of
+// osmotic_membrane_operator. One substep's radial step of every vertex, subtracted from
+// its radius: overdamped descent of the pressure work, the lipid-area penalty and bending.
+function referenceMembraneSteps(area, area0, dV, dA, bend, pressureInside, pressureOutside, steps) {
   const kA = SCENARIO.membraneAreaStiffness;
   const kB = SCENARIO.membraneBendStiffness, mobility = SCENARIO.membraneMobility;
   // Net outward pressure does work -(P_in - P_out) dV: its radial force on vertex
   // i is (P_in - P_out) * dV/dr_i (in R0 units: R0^2 * dV^/drho_i per R0).
   const pressureDrive = SCENARIO.membranePressureMobility * (pressureInside - pressureOutside);
+  const cV = -pressureDrive / mobility;
+  const cA = 2.0 * kA * (area / area0 - 1.0) / area0;
+  for (let i = 0; i < steps.length; i += 1) {
+    const grad = cV * dV[i] + cA * dA[i] + 2.0 * kB * bend[i];
+    steps[i] = mobility * grad / SCENARIO.membraneSubsteps;
+  }
+}
+
+function referenceIntegrateMembrane(membrane, pressureInside, pressureOutside, observeSubstep) {
+  TRECH_TRACE.authored("testscenario_osmotic.referenceIntegrateMembrane");  // residual authored law (ledger row 6)
+  const n = membrane.n;
+  const dV = new Float64Array(n), dA = new Float64Array(n);
+  const rhoMin = SCENARIO.membraneRadiusMin, rhoMax = SCENARIO.membraneRadiusMax;
   const rho = membrane.rho;
   const bend = new Float64Array(n);
+  const steps = new Float64Array(n);
   const radialSteps = observeSubstep ? new Float64Array(n) : null;
   for (let s = 0; s < SCENARIO.membraneSubsteps; s += 1) {
     // Timed separately in a debug trace (osmotic_membrane): the mesh geometry an operator would
     // still need as its inputs, versus the update an operator would replace.
     const geo = MEMBRANE_TRACE.span("membraneGeometry", () => membraneGeometry(membrane, dV, dA));
-    const cV = -pressureDrive / mobility;
-    const cA = 2.0 * kA * (geo.area / membrane.area0 - 1.0) / membrane.area0;
     // The engine's umbrella Laplacian over the mesh's edge neighbours (TRECH_MESH_UMBRELLA, C++
     // TriangleMesh::umbrella): bend[i] = lap_i - sum_j lap_j / |N(j)|, half of d/drho_i of
     // sum_j lap_j^2 (own term + each neighbour's term). The engine's neighbour lists are the
     // ones buildIcosphere builds, in the same order, so it matches the former loop bit for bit.
     MEMBRANE_TRACE.span("membraneBending", () => TRECH_MESH_UMBRELLA(membrane.meshId, rho, null, bend));
     const before = observeSubstep ? rho.slice() : null;
+    referenceMembraneSteps(geo.area, membrane.area0, dV, dA, bend, pressureInside, pressureOutside, steps);
     for (let i = 0; i < n; i += 1) {
-      const grad = cV * dV[i] + cA * dA[i] + 2.0 * kB * bend[i];
-      const step = mobility * grad / SCENARIO.membraneSubsteps;
+      const step = steps[i];
       rho[i] -= step;
       if (rho[i] < rhoMin) { rho[i] = rhoMin; membrane.clampHits += 1; }
       else if (rho[i] > rhoMax) { rho[i] = rhoMax; membrane.clampHits += 1; }
       if (radialSteps) radialSteps[i] = -step;
     }
     if (observeSubstep) observeSubstep(s, geo.area, before, rho, dV, dA, bend, radialSteps);
+  }
+  const geo = membraneGeometry(membrane, null, null);
+  membrane.volume = geo.volume;
+  membrane.area = geo.area;
+  let sum = 0.0;
+  for (let i = 0; i < n; i += 1) sum += rho[i];
+  membrane.meanRadius = SCENARIO.cellRadius * sum / n;
+}
+
+function observeTeacherOnOperatorState(membrane, substep, area, dV, dA, bend, pressureInside,
+                                       pressureOutside, observeSubstep) {
+  const n = membrane.n;
+  const steps = new Float64Array(n), radialSteps = new Float64Array(n), after = new Float64Array(n);
+  referenceMembraneSteps(area, membrane.area0, dV, dA, bend, pressureInside, pressureOutside, steps);
+  for (let i = 0; i < n; i += 1) {
+    radialSteps[i] = -steps[i];
+    after[i] = Math.min(SCENARIO.membraneRadiusMax,
+                        Math.max(SCENARIO.membraneRadiusMin, membrane.rho[i] - steps[i]));
+  }
+  observeSubstep(substep, area, membrane.rho.slice(), after, dV, dA, bend, radialSteps);
+}
+
+// The membrane's response with membrane_source=operator (a candidate, not yet the default): a
+// learned micro ctx.evolve operator gives each vertex's radial rate
+// d_rho_dt. JS keeps the declared structure and numerical machinery: the mesh geometry (the
+// engine's TRECH_MESH_GEOMETRY / TRECH_MESH_UMBRELLA methods supply each vertex's volume and area
+// derivatives and umbrella bending term), the six substeps, the measured pressures and the
+// membrane's declared constants. How those combine into motion is the operator's; the engine
+// integrates rho + rate*dt and holds it inside the declared radius bounds.
+function integrateMembraneWithOperator(ctx, state, observeSubstep) {
+  const membrane = state.membrane;
+  const n = membrane.n;
+  const dV = new Float64Array(n), dA = new Float64Array(n), bend = new Float64Array(n);
+  const rhoMin = SCENARIO.membraneRadiusMin, rhoMax = SCENARIO.membraneRadiusMax;
+  const dt = 1.0 / SCENARIO.membraneSubsteps;
+  const rho = membrane.rho;
+  const field = { rho: new Array(n) };
+  const aux = { dvolume_drho: new Array(n), darea_drho: new Array(n), bend: new Array(n) };
+  for (let s = 0; s < SCENARIO.membraneSubsteps; s += 1) {
+    const geo = MEMBRANE_TRACE.span("membraneGeometry", () => membraneGeometry(membrane, dV, dA));
+    MEMBRANE_TRACE.span("membraneBending", () => TRECH_MESH_UMBRELLA(membrane.meshId, rho, null, bend));
+    for (let i = 0; i < n; i += 1) {
+      field.rho[i] = rho[i];
+      aux.dvolume_drho[i] = dV[i];
+      aux.darea_drho[i] = dA[i];
+      aux.bend[i] = bend[i];
+    }
+    if (observeSubstep) {
+      // Harvest on the operator path: the retired law labels the states the operator visits
+      // (teacher role, never applied), so a retrained operator covers its own rollouts.
+      TRECH_TRACE.role("teacher", () => observeTeacherOnOperatorState(
+        membrane, s, geo.area, dV, dA, bend, state.pressureInsideEMA, state.pressureOutsideEMA,
+        observeSubstep));
+    }
+    const report = ctx.evolve({
+      dt,
+      fields: [{ name: "rho", min: rhoMin, max: rhoMax }],
+      state: field,
+      aux,
+      context: {
+        membrane_area: geo.area,
+        membrane_area0: membrane.area0,
+        pressure_inside: state.pressureInsideEMA,
+        pressure_outside: state.pressureOutsideEMA,
+        pressure_mobility: SCENARIO.membranePressureMobility,
+        membrane_mobility: SCENARIO.membraneMobility,
+        area_stiffness: SCENARIO.membraneAreaStiffness,
+        bend_stiffness: SCENARIO.membraneBendStiffness
+      },
+      operator_role: MEMBRANE_ROLE,
+      report_rates: true
+    });
+    if (!selectedModel(report, MEMBRANE_MODEL) || !report.rates || !report.rates.rho) {
+      throw new Error("membrane_source=operator requires the osmotic membrane ctx.evolve model");
+    }
+    const rates = report.rates.rho;
+    for (let i = 0; i < n; i += 1) {
+      // A vertex whose unbounded step would leave the safety bounds touched them (as counted by
+      // the retired law); the engine's bound already holds the value.
+      const unbounded = rho[i] + rates[i] * dt;
+      if (unbounded < rhoMin || unbounded > rhoMax) membrane.clampHits += 1;
+      rho[i] = field.rho[i];
+    }
+    state.membraneInferences += Number(report.inferenceCount || 0);
+    state.operatorOutOfDomain += Number(report.outOfDomainInferences || 0);
+    state.membraneNonFiniteSteps += Number(report.nonFiniteSteps || 0);
+    recordOperatorTrust(state, report);
+    state.membraneReport = report;
   }
   const geo = membraneGeometry(membrane, null, null);
   membrane.volume = geo.volume;
@@ -828,8 +952,19 @@ function ensureState(ctx) {
     ctx.state.operatorOutOfDomain = 0;
     ctx.state.operatorOodInputs = {};
     ctx.state.operatorStarvedInputs = {};
+    ctx.state.membraneInferences = 0;
+    ctx.state.membraneNonFiniteSteps = 0;
+    ctx.state.membraneReport = null;
     ctx.state.thermostatReport = null;
     ctx.state.crossingReport = null;
+    if (shadowMembraneTeacher) {
+      const m = ctx.state.membrane;
+      ctx.state.shadowMembrane = {
+        n: m.n, meshId: m.meshId, rho: m.rho.slice(), volume0: m.volume0, area0: m.area0,
+        volume: m.volume, area: m.area, meanRadius: m.meanRadius, clampHits: 0
+      };
+      ctx.state.shadowTracker = TRECH_CHECKS.testscenario_osmotic.shadowTracker();
+    }
     ctx.state.initialMembraneMeanRadius = ctx.state.membrane.meanRadius;
     ctx.state.minMembraneMeanRadius = ctx.state.membrane.meanRadius;
     ctx.state.initialized = true;
@@ -905,11 +1040,26 @@ globalThis.TRECH_HOOKS = {
     // changes the call or its result. It is the cost baseline for the queued membrane operator.
     const observeSubstep = harvestMembraneTeacher
       ? TRECH_CHECKS.testscenario_osmotic.membraneTeacher(
-          ctx, tick, physicsSource, SCENARIO, state.membrane.area0,
+          ctx, tick, physicsSource, membraneSource, SCENARIO, state.membrane.area0,
           state.pressureInsideEMA, state.pressureOutsideEMA)
       : null;
-    MEMBRANE_TRACE.span("integrateMembrane", () =>
-      integrateMembrane(state.membrane, state.pressureInsideEMA, state.pressureOutsideEMA, observeSubstep));
+    if (membraneSource === "operator") {
+      // The shadow teacher sees the same measured pressures the operator's membrane does.
+      if (state.shadowMembrane) {
+        TRECH_TRACE.role("teacher", () => referenceIntegrateMembrane(
+          state.shadowMembrane, state.pressureInsideEMA, state.pressureOutsideEMA, null));
+      }
+      MEMBRANE_TRACE.span("integrateMembrane", () =>
+        integrateMembraneWithOperator(ctx, state, observeSubstep));
+      if (state.shadowMembrane) {
+        TRECH_CHECKS.testscenario_osmotic.compareShadowMembrane(
+          state.shadowTracker, tick, state.membrane, state.shadowMembrane, SCENARIO.cellRadius);
+      }
+    } else {
+      MEMBRANE_TRACE.span("integrateMembrane", () =>
+        referenceIntegrateMembrane(state.membrane, state.pressureInsideEMA, state.pressureOutsideEMA,
+                                   observeSubstep));
+    }
     if (state.membrane.meanRadius < state.minMembraneMeanRadius) {
       state.minMembraneMeanRadius = state.membrane.meanRadius;
     }
@@ -1154,21 +1304,22 @@ globalThis.TRECH_HOOKS = {
       ? state.thermostatReport.trace[0] : null;
     const crossingStage = state.crossingReport && state.crossingReport.trace
       ? state.crossingReport.trace[0] : null;
-    const inferenceCount = state.thermostatInferences + state.crossingInferences;
+    const membraneStage = state.membraneReport && state.membraneReport.trace
+      ? state.membraneReport.trace[0] : null;
+    // Every operator stage that ran: particle motion, channel passage and (by default) the membrane.
+    const stages = [motionStage, crossingStage].concat(membraneSource === "operator" ? [membraneStage] : []);
+    const inferenceCount = state.thermostatInferences + state.crossingInferences + state.membraneInferences;
     const operatorTrust = physicsSource === "operator" ? {
-      // The particle state (motion and side) is advanced by operators only. The membrane's
-      // shape is still the authored integrateMembrane law on both paths (named below).
+      // The particle state (motion and side) is advanced by operators only. The membrane's shape
+      // is the authored referenceIntegrateMembrane law (named below) unless the membrane
+      // operator candidate runs (membrane_source=operator).
       authored_state_law: false,
-      remaining_authored_laws: ["integrateMembrane"],
-      domain_measured: !!(motionStage && crossingStage &&
-        motionStage.domainMeasured && crossingStage.domainMeasured),
+      remaining_authored_laws: membraneSource === "operator" ? [] : ["referenceIntegrateMembrane"],
+      domain_measured: stages.every((stage) => !!(stage && stage.domainMeasured)),
       trained_scale: "micro",
-      scale_mismatch: !!((motionStage && motionStage.scaleMismatch) ||
-        (crossingStage && crossingStage.scaleMismatch)),
-      holdout_r2: Math.min(motionStage ? motionStage.holdoutR2 : 0,
-                           crossingStage ? crossingStage.holdoutR2 : 0),
-      holdout_samples: Math.min(motionStage ? motionStage.holdoutSamples : 0,
-                                crossingStage ? crossingStage.holdoutSamples : 0),
+      scale_mismatch: stages.some((stage) => !!(stage && stage.scaleMismatch)),
+      holdout_r2: Math.min(...stages.map((stage) => stage ? stage.holdoutR2 : 0)),
+      holdout_samples: Math.min(...stages.map((stage) => stage ? stage.holdoutSamples : 0)),
       missing_inputs: [],
       starved_inputs: Object.keys(state.operatorStarvedInputs).sort(),
       inference_count: inferenceCount,
@@ -1179,7 +1330,8 @@ globalThis.TRECH_HOOKS = {
       selection: {
         mode: "contextual",
         status: "selected",
-        selectedModels: [THERMOSTAT_MODEL, CROSSING_MODEL]
+        selectedModels: [THERMOSTAT_MODEL, CROSSING_MODEL].concat(
+          membraneSource === "operator" ? [MEMBRANE_MODEL] : [])
       }
     } : {};
     ctx.emit("final_summary", {
@@ -1217,6 +1369,9 @@ globalThis.TRECH_HOOKS = {
         fidelity: physicsSource === "operator" ? "distilled" : "reference",
         motion_model: physicsSource === "operator" ? THERMOSTAT_MODEL : null,
         crossing_model: physicsSource === "operator" ? CROSSING_MODEL : null,
+        membrane_model: membraneSource === "operator" ? MEMBRANE_MODEL : null,
+        membrane_inferences: state.membraneInferences,
+        membrane_non_finite_steps: state.membraneNonFiniteSteps,
         motion_inferences: state.thermostatInferences,
         crossing_inferences: state.crossingInferences,
         out_of_domain_inferences: state.operatorOutOfDomain,
@@ -1226,7 +1381,8 @@ globalThis.TRECH_HOOKS = {
         hazards_clamped: state.hazardsClamped,
         out_of_domain_inputs: Object.keys(state.operatorOodInputs).sort(),
         starved_inputs: Object.keys(state.operatorStarvedInputs).sort(),
-        membrane_law: "authored integrateMembrane (both paths)"
+        membrane_law: membraneSource === "operator"
+          ? "operator candidate " + MEMBRANE_MODEL : "authored referenceIntegrateMembrane"
       },
       late_mean_kinetic_energy: lateMeanKE,
       tick: state.tick,
@@ -1268,6 +1424,10 @@ globalThis.TRECH_HOOKS = {
         tick_500: milestone500,
         tick_5000: milestone5000
       },
+      ...(state.shadowTracker ? {
+        membrane_shadow: TRECH_CHECKS.testscenario_osmotic.shadowSummary(
+          state.shadowTracker, state.membrane, state.shadowMembrane, SCENARIO.cellRadius)
+      } : {}),
       validation: TRECH_CHECKS["testscenario_osmotic"]["checks0"](dimensionalExclusionHolds, earlyCrossoversObserved, macroscopicFluxObserved, membraneCrenationObserved, membraneStable, osmoticShiftObserved, polarityExclusionHolds, pressureResponseObserved, thermalEnergyBounded)
     });
   }

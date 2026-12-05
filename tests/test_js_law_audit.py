@@ -89,6 +89,7 @@ def main() -> int:
             "function applyLangevinThermostat(",
             "function stepParticle(",
             "crossable:",
+            "function integrateMembrane(",
         ],
     }
     for relative, needles in forbidden.items():

@@ -778,6 +778,54 @@
     "seed": 2026212605,
     "rows": 6000
    }
+  },
+  {
+   "model": "data/discrete_operators/osmotic_membrane_operator.json",
+   "producer": {
+    "kind": "engine",
+    "scenario": "examples/scenarios/testscenario_osmotic/testscenario_osmotic.js",
+    "binary": "build/rel/trech",
+    "params": {
+     "membrane_source": "reference",
+     "harvest_membrane_teacher": true
+    },
+    "seed_params": {
+     "61": {},
+     "62": {
+      "membrane_pressure_mobility": 1350.0,
+      "membrane_area_stiffness": 2.6,
+      "membrane_bend_stiffness": 0.005,
+      "membrane_mobility": 4.5
+     }
+    }
+   },
+   "harvest": {
+    "source": "hook_emits",
+    "tag": "osmotic_membrane_teacher",
+    "expand": "rows"
+   },
+   "used_seeds": [
+    41,
+    42,
+    43,
+    44,
+    45,
+    46,
+    51,
+    52,
+    141,
+    142,
+    143,
+    144,
+    145,
+    146,
+    151
+   ],
+   "fresh_seeds": [
+    61,
+    62
+   ],
+   "note": "fresh full runs of the osmotic cell moved by the retired membrane law (validation-only teacher), one at the default membrane constants and one at a new condition; grades the distillation, not the physics. The training rows were relabelled at drawn constants, so no training run is regenerated."
   }
  ]
 }

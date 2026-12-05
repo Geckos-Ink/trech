@@ -895,6 +895,60 @@
    },
    "status": "pass",
    "training_regenerated": true
+  },
+  {
+   "details": {
+    "sigma_calibration": "carried uncertainty mis-states the test error for d_rho_dt; independent: the error bar was set on runs disjoint from these test runs"
+   },
+   "fresh_conditions": {
+    "61": {},
+    "62": {
+     "membrane_area_stiffness": 2.6,
+     "membrane_bend_stiffness": 0.005,
+     "membrane_mobility": 4.5,
+     "membrane_pressure_mobility": 1350.0
+    }
+   },
+   "fresh_rows": 100488,
+   "fresh_seeds": [
+    61,
+    62
+   ],
+   "gates": {
+    "beats_linear_baseline": "pass",
+    "carried_accuracy": "pass",
+    "evaluator_parity": "pass",
+    "finite_on_domain": "pass",
+    "holdout_reproduces": "skip",
+    "portable_metadata": "pass",
+    "run_leakage": "pass",
+    "sigma_calibration": "warn",
+    "structure": "pass",
+    "test_accuracy": "pass",
+    "test_domain_coverage": "pass",
+    "torchscript_parity": "skip",
+    "trust_profile": "pass"
+   },
+   "measured": false,
+   "model": "data/discrete_operators/osmotic_membrane_operator.json",
+   "producer": "engine",
+   "producer_reproduces_holdout": null,
+   "r2": {
+    "d_rho_dt": {
+     "carried": 0.999953,
+     "fresh": 0.99988
+    }
+   },
+   "recipe_hash": "sha256:041a6665d42e7f83",
+   "sha256": "0d69f461bf5eceaacaaf9c1d614e34df1e7eda76640e4a96f1b6a2d6bb0f2183",
+   "sigma": {
+    "d_rho_dt": {
+     "test_over_carried_rmse": 1.93643,
+     "within_1_sigma": 0.675175
+    }
+   },
+   "status": "warn",
+   "training_regenerated": false
   }
  ],
  "not_rechecked": "Every other committed model: the illustrative cascade maps and untrained teachers have no data producer; the particle observer (`tools/torch/build_particle_observer_models.py`, strict serial Geant4 harvests with frozen final cases) and the spectrum models (`projects/spectrum_prediction`) have their own builders and no fresh-run recipe yet (open work in the training roadmap). The glass-furnace and polyurethane operators ARE re-checked above on fresh operating points of the current scenarios, but their ORIGINAL runs (`build/glass_train/*`, `build/dev/operator_harvest/*`) cannot be regenerated: the glass operators were harvested from the 2D revision of glass_from_sand (36e979d, `CELL_COUNT = SIDE*SIDE`, today 3D) with unrecorded holdout knobs, so no holdout reproduction is claimed for them.",

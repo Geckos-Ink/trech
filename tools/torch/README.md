@@ -260,7 +260,18 @@ efflux and osmotic JS teachers, then invokes the generic trainer for:
   on mirrored (−v, −noise) row pairs because the bath's velocity memory turns any bias into a
   drift;
 - `osmotic_crossing_operator` (`ctx.react`, micro): channel passage, with certain passage and
-  blocking written 0.25 past the [0,1] hazard bound so the engine clamp makes them exact.
+  blocking written 0.25 past the [0,1] hazard bound so the engine clamp makes them exact;
+- `osmotic_membrane_operator` (`ctx.evolve`, micro; an opt-in candidate, not promoted): each
+  membrane vertex's radial rate. Unlike
+  the others its rows come from real scenario runs, because a synthetic draw cannot reproduce how
+  a folding membrane's geometry inputs co-vary. The tool runs the scenario itself (`--trech`,
+  default `build/rel/trech`) in three rounds (DAgger): round 0 fits on runs the authored law
+  moved; each intermediate operator then moves the membrane in further runs while the authored
+  law labels each visited state, and the next fit uses every set so far. Intermediate models are
+  written to the committed path so those runs load them; the final fit overwrites it. Most rows redraw the four membrane constants over their
+  declared ranges and take the teacher's rate there; the holdout runs keep their own rows.
+  About 30 minutes; `--membrane-rows` and `--membrane-hidden` set the sample and width.
+  [Scenario guide](../../docs/scenarios/testscenario_osmotic-todo.md#the-membrane-operator-candidate-2026-12-05)
 
 `--only <name>` (repeatable) retrains a subset.
 

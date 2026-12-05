@@ -35,6 +35,7 @@ RUN_H2O_FLUID = "out_h2o_fluid"
 RUN_PASCAL = "out_pascal"
 RUN_OSMOTIC = "out_osmotic"
 RUN_OSMOTIC_REFERENCE = "out_osmotic_reference"
+RUN_OSMOTIC_MEMBRANE_OPERATOR = "out_osmotic_membrane_operator"
 RUN_EFFLUX = "out_efflux"
 RUN_EFFLUX_REFERENCE = "out_efflux_reference"
 RUN_EFFLUX_DEPLOY = "out_efflux_learned_deploy"
@@ -2213,6 +2214,94 @@ class OsmoticShiftObserved(ValidationCase):
             })
 
 
+class OsmoticMembraneOperatorTracksTeacher(ValidationCase):
+    """The membrane operator candidate against a shadow teacher under identical forcing.
+
+    The suite's `out_osmotic_membrane_operator` run (`membrane_source=operator`,
+    `shadow_membrane_teacher=true`) advances a second membrane by the authored pressure/area/bending
+    law under the same measured pressures as the operator's membrane. Particle chaos therefore
+    cannot hide or fake a membrane-law gap: the two membranes see the same inputs every tick and
+    differ only through their own laws.
+
+    This is the candidate's promotion gate. While `PROMOTED` is False (the scenario's
+    `membrane_source` still defaults to `reference`) an unmet gate reports `info`, not `fail`;
+    flip it in the change that makes the operator the default.
+    """
+
+    name = "osmotic_membrane_operator_tracks_teacher"
+    description = (
+        "Promotion gate of the osmotic cell's micro ctx.evolve membrane operator candidate: it is "
+        "graded against a shadow membrane the authored referenceIntegrateMembrane law advances "
+        "under the same measured pressures for the whole run (per-vertex radius gap, "
+        "volume-fraction gap, crenation depth, lipid-area drift, no out-of-domain or non-finite "
+        "step). Reports info while the candidate is not the default."
+    )
+    category = "biology"
+    PROMOTED = False
+    # Bounds from the 2026-12-05 controls (migration ledger row 6): the authored law against itself
+    # with a 1e-3 initial radius perturbation reached a worst gap of 1.17 and a volume gap of
+    # 0.004, so gaps up to that size are the law's own sensitivity during folding.
+    MAX_RMS_GAP_MEAN = 0.5          # mean over ticks of the per-vertex RMS radius gap (R0 = 28)
+    MAX_RMS_GAP = 1.5               # worst tick
+    MAX_VOLUME_GAP = 0.03           # |V_op - V_teacher| / V0 at any tick
+    MAX_CRENATION_GAP = 2.0         # final max-min vertex radius, same units
+    MAX_AREA_DRIFT = 0.02           # |A/A0 - 1| of the operator's membrane at the end
+
+    def required_runs(self) -> List[str]:
+        return [RUN_OSMOTIC_MEMBRANE_OPERATOR]
+
+    def evaluate(self, ctx: "RunContext") -> CaseResult:
+        run = _need_run(ctx, RUN_OSMOTIC_MEMBRANE_OPERATOR)
+        if run is None:
+            return _skip(self.name, self.description, self.category, RUN_OSMOTIC_MEMBRANE_OPERATOR)
+        summary = _last_emit_payload(run, "final_summary") or {}
+        shadow = summary.get("membrane_shadow")
+        inference = summary.get("inference") or {}
+        if not shadow:
+            return CaseResult(
+                name=self.name, description=self.description, category=self.category,
+                status="fail", summary="no membrane_shadow in final_summary (run without "
+                                       "shadow_membrane_teacher=true and membrane_source=operator)")
+        operator = shadow.get("operator") or {}
+        teacher = shadow.get("teacher") or {}
+        crenation_gap = abs(float(operator.get("crenation_depth", 0.0)) -
+                            float(teacher.get("crenation_depth", 0.0)))
+        checks = {
+            "schema": shadow.get("schema") == "trech_osmotic_membrane_shadow_v1",
+            "whole_run": int(shadow.get("ticks") or 0) == int(summary.get("tick") or -1),
+            "operator_membrane": inference.get("membrane_model") == "osmotic_membrane_operator"
+                                 and int(inference.get("membrane_inferences") or 0) > 0,
+            "finite_steps": int(inference.get("membrane_non_finite_steps") or 0) == 0,
+            "in_domain": int(inference.get("out_of_domain_inferences") or 0) == 0,
+            "vertex_gap_mean": float(shadow.get("vertex_rms_radius_gap_mean", 1e9)) <= self.MAX_RMS_GAP_MEAN,
+            "vertex_gap_max": float(shadow.get("vertex_rms_radius_gap_max", 1e9)) <= self.MAX_RMS_GAP,
+            "volume_gap": float(shadow.get("volume_fraction_gap_max", 1e9)) <= self.MAX_VOLUME_GAP,
+            "crenation_gap": crenation_gap <= self.MAX_CRENATION_GAP,
+            "area_held": abs(float(operator.get("area_drift_fraction", 1.0))) <= self.MAX_AREA_DRIFT,
+        }
+        failed = [key for key, value in checks.items() if not value]
+        status = "pass" if not failed else ("fail" if self.PROMOTED else "info")
+        return CaseResult(
+            name=self.name, description=self.description, category=self.category,
+            status=status,
+            notes=[] if self.PROMOTED else ["candidate: membrane_source defaults to reference"],
+            summary=(f"checks={len(checks) - len(failed)}/{len(checks)} "
+                     f"rms_gap mean={float(shadow.get('vertex_rms_radius_gap_mean', 0)):.3g} "
+                     f"max={float(shadow.get('vertex_rms_radius_gap_max', 0)):.3g} "
+                     f"volume_gap={float(shadow.get('volume_fraction_gap_max', 0)):.3g} "
+                     f"shrink op/teacher={float(operator.get('volume_shrink_fraction', 0)):.3f}/"
+                     f"{float(teacher.get('volume_shrink_fraction', 0)):.3f}"
+                     + (f" failed={','.join(failed)}" if failed else "")),
+            measured={**checks, "crenation_gap": crenation_gap, "shadow": shadow},
+            expected={
+                "vertex_rms_radius_gap_mean": f"<= {self.MAX_RMS_GAP_MEAN}",
+                "vertex_rms_radius_gap_max": f"<= {self.MAX_RMS_GAP}",
+                "volume_fraction_gap_max": f"<= {self.MAX_VOLUME_GAP}",
+                "crenation_gap": f"<= {self.MAX_CRENATION_GAP}",
+                "operator_area_drift": f"<= {self.MAX_AREA_DRIFT}",
+            })
+
+
 class EffluxFirstOrderKinetics(ValidationCase):
     name = "efflux_first_order_kinetics"
     description = (
@@ -3285,7 +3374,8 @@ OSMOTIC_OPERATOR_PAIR = OperatorReferencePairSpec(
         "(none may), the cell's volume shrink and the late bath kinetic energy, "
         "while requiring independent holdouts, contextual selection and exact "
         "run-level inference accounting. The membrane's pressure/area/bending "
-        "response is still the authored law on both runs."
+        "response is the authored law on both runs (its operator candidate is graded "
+        "by osmotic_membrane_operator_tracks_teacher)."
     ),
     category="biology",
     runs=PairRunAliases(
@@ -6135,6 +6225,7 @@ ALL_CASES: List[ValidationCase] = [
     PascalPrincipleHolds(),
     OsmoticShiftObserved(),
     OperatorReferencePairCase(OSMOTIC_OPERATOR_PAIR),
+    OsmoticMembraneOperatorTracksTeacher(),
     EffluxFirstOrderKinetics(),
     OperatorReferencePairCase(EFFLUX_OPERATOR_PAIR),
     BeakerWaterPentaneInference(),

@@ -227,9 +227,9 @@
         "ctx.evolve",
         "ctx.react"
       ],
-      "residual": "pressure-driven area-conserving membrane response (integrateMembrane) is still authored on both paths",
-      "authored_laws": ["testscenario_osmotic.integrateMembrane"],
-      "note": "The default physics_source=operator runs a distilled micro ctx.evolve particle velocity response and a ctx.react channel-passage operator that infers which molecules cross from their size/polarity and the channel's declared width/polarity; the retired Langevin refresh and passage rule are reference* and reachable only with physics_source=reference. Free flight, bath walls and membrane reflection are numerical machinery."
+      "residual": "pressure-driven area-conserving membrane response (referenceIntegrateMembrane) is still authored by default; its ctx.evolve operator candidate (membrane_source=operator) failed promotion on 2026-12-05",
+      "authored_laws": ["testscenario_osmotic.referenceIntegrateMembrane"],
+      "note": "The default physics_source=operator runs a distilled micro ctx.evolve particle velocity response and a ctx.react channel-passage operator that infers which molecules cross from their size/polarity and the channel's declared width/polarity; the retired Langevin refresh and passage rule are reference* and reachable only with physics_source=reference. A micro ctx.evolve membrane operator candidate runs with membrane_source=operator and is graded against a shadow teacher membrane. Free flight, bath walls, membrane reflection, mesh geometry and the radius bounds are numerical machinery."
     },
     "examples/scenarios/testscenario_pascal/testscenario_pascal.js": {
       "status": "reference_only",
