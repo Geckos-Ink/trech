@@ -17,7 +17,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from trech_studio.engine.outputs import RunResult
 from trech_studio.scene.loader import scene_from_viz_data
 from trech_studio.scene.model import Beam, MaterialDef, RunParams, SceneModel, Shape, VolumeNode
-from trech_studio.scene.writer import scene_to_config, scene_to_js
+from trech_studio.scene.writer import live_config_patch, scene_to_config, scene_to_js
 
 
 def recorded_scene():
@@ -209,6 +209,27 @@ def test_export_refuses_lost_callbacks_and_external_dependencies(dependency):
     config.update(dependency)
     with pytest.raises(ValueError, match="original scenario"):
         scene_to_js(scene, config)
+
+
+def test_live_patch_holds_only_changed_sections_and_keeps_the_scenarios_callbacks():
+    scene, config = recorded_scene()
+    # A live lab's own run has registered hooks and a model; a patch leaves them with it.
+    config.update({"hooks": {"registered": ["onRunEnd"]},
+                   "models": [{"name": "stage", "path": "data/model.json"}]})
+    original = deepcopy(config)
+    assert live_config_patch(scene, config) == {}
+    scene.beams[0].energy_ev = 40000.
+    scene.volumes[0].position_mm = (2., 3., 4.)
+    patch = live_config_patch(scene, config)
+    assert sorted(patch) == ["beam", "geometry"]
+    # Whole sections: a merge patch replaces arrays, so the volume list goes complete.
+    assert patch["beam"]["energyMeV"] == .04 and patch["beam"]["spotRadiusMm"] == 2.
+    assert patch["geometry"]["volumes"][0]["placement"]["positionMm"] == [2., 3., 4.]
+    assert patch["geometry"]["volumes"][0]["shape"] == config["geometry"]["volumes"][0]["shape"]
+    patch["beam"]["direction"][0] = 9.
+    assert config == original
+    with pytest.raises(ValueError, match="recorded config"):
+        live_config_patch(scene, None)
 
 
 def test_loaded_scene_needs_matching_full_config():

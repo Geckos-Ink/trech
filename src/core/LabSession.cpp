@@ -320,6 +320,8 @@ LabCommandResult LabSession::applyCommandJson(const std::string& commandJson) {
       roundTelemetry_.targetSeconds = 1.0 / std::max(1, cfg_.lab.targetHz);
       LabCommandResult result;
       result.ignoredConfigKeys = cfg_.unknownKeys;
+      result.patched = true;
+      result.patchChanged = changed;
       result.message = changed ? "Patch applied." : "Patch accepted (no changes).";
       return result;
     } catch (const std::exception& ex) {

@@ -70,8 +70,9 @@ controls start from the recorded config and preserve untouched spectrum/polariza
 viewport updates after validation; recorded playback is hidden because it belongs to the original
 geometry. Run summary and Emits retain the original recorded results. Export and open the new JS
 to run the draft; Run continues targeting the source editor. Unsaved scene replacement/close offers
-Save(export), Discard or default-Cancel. Drafts cannot export a recorded preview. Live lab patches,
-gizmos and full companion/source round-trip remain roadmap work.
+Save(export), Discard or default-Cancel. Drafts cannot export a recorded preview. Inspector edits
+of a running live lab's output are sent to it as patches instead ([live lab](#live-lab)). Gizmos
+and full companion/source round-trip remain roadmap work.
 The new [NaCl dehydration and airflow fixtures](../docs/scenarios/process_references.md) use this path;
 their displayed crystal/temperature/pressure results are independent comparisons.
 
@@ -237,8 +238,8 @@ budget truncated any engine samples.
 For live labs, the engine also emits planned rounds, measured wall time and achieved Hz. The
 round count adapts online, and compatible batches reuse one initialized Geant4 kernel. The UI must
 still show measured `achieved_hz`, not imply that a planned count achieved 60 Hz. Geometry, beam,
-physics, scoring, or output edits after initialization currently require an explicit lab restart;
-the reinitialize/restart UX remains tracked work.
+physics, scoring, or output edits after initialization need a new kernel: Studio's live lab
+restarts the session for you ([live lab](#live-lab)), at the cost of a fresh Geant4 initialization.
 
 ## Scenario options
 
@@ -264,8 +265,14 @@ while it keeps running:
 - **Save an edited hook** (the scenario, an include, or a `TRECH_READ_JSON` data file it read).
   Studio runs one batch, and the engine first re-evaluates the scenario if those files' bytes
   changed. Edits saved by another editor are picked up the same way.
-- **Run ▸ Live lab: run batch** runs another batch on the current script; **Stop live lab**
-  ends the session.
+- **Edit the scene in the Inspector.** Each batch's scene loads into the viewport, so you can
+  select the beam or a volume and change it. Studio sends the changed config sections to the
+  lab as one `patch` command, shows your edit at once as a draft, and runs a batch. When that
+  batch finishes, the viewport redraws from the scene and trajectories the engine wrote, and
+  the selection stays.
+- **Run ▸ Live lab: run batch** runs another batch on the current script. **Run ▸ Live lab:
+  run continuously** keeps batches coming, one at a time, paced to the lab's target rate (each
+  waits for the rest of its `1/target_hz` slot). **Stop live lab** ends the session.
 
 The console shows each script generation, why it was made (`start`, `params`, `watch`) and the
 JavaScript engine it runs on (`on QuickJS`, or `on v8 15.9.128.11` with a V8 build), and one line
@@ -274,14 +281,32 @@ with [`examples/lab/live_hook_tuning.js`](../examples/lab/live_hook_tuning.js), 
 **Deposit threshold** from 0.5 to 0.1 MeV logs generation 2 and a `deposit_tally` with
 `"threshold_mev":0.1`.
 
-The engine decides what can change live. A value or edit that only the hooks read is accepted.
-One that changes the beam, geometry, physics, models or the set of hooks is refused, with a
-`live lab:` error in the console, and the previous script keeps running. Restart the live lab
-to use it. In the example, **Beam energy** is refused.
+The engine decides what can change live. A value or edit that only the hooks read runs on the
+same Geant4 kernel, as a new script generation. One that changes the beam, geometry, physics,
+scoring, models or the set of hooks needs a new kernel, and the engine says so
+(the [restart handshake](../docs/engine/cli.md#restart-handshake-kernel-bound-edits---patches-and-per-batch-capture)).
+Studio then restarts the lab with the same scenario, the Options values you last chose and
+every patch sent so far, and runs a batch on the new kernel. The console logs
+`live lab: restarted on a fresh Geant4 kernel for a kernel-bound params (restart 1, 0 patch(es))`.
+A batch that was already queued on the old kernel is dropped, not shown. In the example,
+changing **Beam energy** from 1.25 to 2 MeV restarts the lab, and the next scene shows the 2 MeV
+beam; lowering **Deposit threshold** does not.
 
-Batches write to `studio_lab_<scenario>_<id>/` under the Studio output root. The viewport does
-not yet redraw from live batches; open that folder with **File ▸ Open run output…** to view it.
-The Precision and resources and Chemistry options apply to normal runs only.
+A restart costs a full Geant4 initialization, and the script generation starts again at 1. A
+patch stays in force for the session, so after an Inspector beam edit the Options panel's beam
+value no longer changes the beam; stop and start the lab to clear patches. Live edits have no
+undo yet.
+
+The status bar shows the lab while it runs, for example
+`Live lab · gen 2 · QuickJS · 9.8/10 Hz · 20 events · 1 patch · 1 restart · continuous`: the
+script generation, JavaScript engine, measured and target rate, the last batch's event count,
+and the patches, restarts and continuous mode so far.
+
+Batches write to `studio_lab_<scenario>_<id>/` under the Studio output root. Every batch captures
+its scene and every particle's trajectories (`--viz-all`, capped by the render budget's
+trajectory limit), and the viewport redraws from them. Only observation is added: the capture
+changes no physics. If another scene draft is open, Studio keeps it and says so in the console
+instead of redrawing. The Precision and resources and Chemistry options apply to normal runs only.
 
 To run the scenario's JavaScript on V8 instead of QuickJS, use an engine built with
 `-DTRECH_ENABLE_V8=ON` and choose **V8** in **Precision and resources ▸ JavaScript engine**.
@@ -602,7 +627,8 @@ playback, weak-beam intensity styling, preview/capture precision reports, per-pa
 `material_frame` playback, adaptive lab-round telemetry, and true annular tube meshes (so a
 beaker stays hollow). Typed `TRECH_VALUE` scenario controls now populate the right-side Options
 panel through real engine inspection and feed validated selections back into batch runs. The
-Inspector now edits bounded transport drafts; live lab editing and gizmos remain open.
+Inspector now edits bounded transport drafts and, since 2026-12-05, a live lab's running
+scene (as patches); gizmos remain open.
 `SceneModel → .js` exports transport drafts with their full provenance config; callback/companion reconstruction and
 dependency packaging remain tracked in the [project roadmap](../AGENTS/studio/ROADMAP.md#studio-desktop-ui).
 Corrected 2026-07-16: `lava_lamp.js` supplies a duration-independent persistent thermofluid case.

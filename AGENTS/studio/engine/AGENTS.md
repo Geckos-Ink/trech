@@ -51,15 +51,26 @@ The authoring writer requires this full snapshot because viz geometry omits sour
 `TRECH_VALUE` declarations and passes JSON-typed `--param` back on Run — **never** regex-parses
 scenario source or computes physics. `lab.py` (`LabSession`) owns the real-time protocol
 (`patch`/`simulate`/`snapshot`/`params`/`reload`/`quit`, snapshot JSON at `lab.targetHz`,
-`round_plan` telemetry, `script_status` for `lab_script`, `refused` for `lab error:` lines). It
+`round_plan` telemetry, `script_status` for `lab_script`, `patch_status` for `lab_patch`,
+`restart_required` for `lab_restart_required`, `refused` for `lab error:` lines). It
 strips the interactive `trech-lab> ` prompt first: the engine prints it before reading each
-command, so it prefixes the first line of every reply. `live_lab.py` (`LiveScenarioLab`, menu
+command, so it prefixes the first line of every reply. `quit()` waits for the process to end
+(terminate, then kill), and the process signals carry their process, so output, errors or exit
+of a session already replaced are ignored. `live_lab.py` (`LiveScenarioLab`, menu
 **Run ▸ Start live lab**) runs `trech lab <scenario> --watch` with the Options values, sends
 later Options changes as one debounced `params` with only the changed values, and runs a batch
 after saving a file the active generation read; the engine's watch decides whether to reload.
-Each batch reports its round plan and the new `onRunEnd` emits (read from
-`trech_hook_emits.jsonl` by byte offset). The engine accepts or refuses every change; Studio
-never evaluates the scenario.
+`patch(subtree)` (Inspector edits) sends one `patch` and waits for its `lab_patch` status: a
+batch on the same kernel, or, when `restart_required` (or a `lab_restart_required` notice for a
+re-evaluation), a restart deferred to the event loop. The restart quits the session and starts
+it again with the values last asked for and every patch so far, written to
+`<output>/studio_lab_patches.json` and passed as `--patches`. Output from the replaced
+session after the notice (its queued batch, its refusal) is dropped, and the emit offset skips
+what it wrote (`trech_hook_emits.jsonl` is appended across sessions). `set_continuous(True)`
+keeps one batch in flight, each started after the rest of its `1/target_hz` slot. Each batch
+reports its round plan, the new `onRunEnd` emits (read by byte offset) and the scene manifest it
+wrote; `status()`/`describe_status()` feed the status-bar label. The engine accepts or refuses
+every change; Studio never evaluates the scenario.
 
 ### Output contracts Studio depends on (do not silently break)
 

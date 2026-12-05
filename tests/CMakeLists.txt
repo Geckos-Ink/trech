@@ -555,6 +555,12 @@ if (TRECH_ENABLE_GEANT4 AND Python3_Interpreter_FOUND)
     COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/test_lab_watch.py"
       "$<TARGET_FILE:trech>" "${PROJECT_SOURCE_DIR}/examples/lab/live_hook_tuning.js")
   set_tests_properties(trech_lab_watch PROPERTIES TIMEOUT 300)
+  # Restart handshake: lab_patch / lab_restart_required statuses, a --patches restart building
+  # its kernel from the patched config, and --viz capture kept across lab batches.
+  add_test(NAME trech_lab_patches
+    COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/test_lab_patches.py"
+      "$<TARGET_FILE:trech>" "${PROJECT_SOURCE_DIR}/examples/lab/live_hook_tuning.js")
+  set_tests_properties(trech_lab_patches PROPERTIES TIMEOUT 300)
 endif()
 # No `**` operator in repository scripts: V8 cannot route it through trech_dmath, so it would
 # break QuickJS/V8 bit identity (docs/engine/v8.md). Math.pow is identical in QuickJS.

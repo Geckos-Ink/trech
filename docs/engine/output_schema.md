@@ -51,6 +51,18 @@ A refused re-evaluation prints `lab error: re-evaluation refused: <reason>` on s
 `lab error: watched edit refused, the previous script stays active: <reason>`, once per
 on-disk state, and the batch still runs.
 
+The [restart handshake](cli.md#restart-handshake-kernel-bound-edits---patches-and-per-batch-capture)
+adds two objects:
+
+- `{"phase":"lab_patch", "changed", "patches", "restart_required"}` after every `patch`
+  command: whether the config changed, how many patches the session holds (those from
+  `--patches` included), and whether the initialized kernel cannot run the patched config
+  (always `false` before the first batch builds one). Patches applied from `--patches` print
+  only `Applied N patch(es) from <file>.`
+- `{"phase":"lab_restart_required", "trigger", "changes"}` before a re-evaluation refusal
+  caused by kernel-bound state: `trigger` as in `lab_script`, `changes` the `params` values of
+  that command (`{}` for `reload` and `--watch`).
+
 ### Lab script identity
 
 `lab_script` (object) appears on `run_start` and `run_end` provenance records and in

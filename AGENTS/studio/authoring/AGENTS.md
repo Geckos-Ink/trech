@@ -109,8 +109,23 @@ separate JS file; Run still targets the open source. Unsaved scene replacement/c
 Save(export)/Discard/Cancel, with Cancel as default; failed/cancelled export preserves the draft.
 Discard restores recorded geometry; reload the run to restore its playback. Draft preview capture
 is disabled until its exported scenario is run. Opening an output directory without a viz scene
-is refused before replacing any scene/results, preserving their pairing. Gizmos, live patches, companions and typed
+is refused before replacing any scene/results, preserving their pairing. Gizmos, companions and typed
 declarations are not reconstructed.
+
+**Live lab editing (2026-12-05):** when the loaded output is the active live lab's
+(`_live_output_loaded`), `_configure_scene_editing` enables the Inspector without the export
+bundle check, and `_apply_scene_edit` hands the candidate to `_apply_live_scene_edit`:
+`scene.writer.live_config_patch(scene, recorded_config)` returns the changed top-level config
+sections whole (a merge patch replaces arrays) and `None` for removed ones, writing the scene with
+`allow_callbacks=True` because the hooks stay with the running scenario. The patch goes to
+`LiveScenarioLab.patch`, and the candidate shows as a draft (not recorded in scene history: live
+edits have no undo). Each batch with a scene starts the 250 ms `_live_refresh` timer;
+`_refresh_live_view` calls `open_output_dir(out, live=True)` (no draft prompt, no bundle grading)
+and restores the selection. A different open draft is kept, with one console note. The lab
+starts with `--viz-all --viz-max-trajectories <render budget>`. A status-bar `QLabel`
+(`liveLabStatus`) shows `describe_status`, and **Run ▸ Live lab: run continuously** toggles
+`set_continuous`. Tests: `studio/tests/test_live_lab.py` (controller and the real-engine window
+loop), `studio/tests/test_scene_writer.py` (`live_config_patch`).
 Tests: `studio/tests/test_scene_editing.py` (atomic Apply validation, draft/recorded isolation,
 source/job preservation, scene-draft guard and undo/redo with real key events),
 `studio/tests/test_scene_history.py` (pure history) and `studio/tests/test_scene_writer.py` (exact unchanged config + edit isolation through real

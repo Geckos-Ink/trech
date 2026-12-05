@@ -20,13 +20,33 @@ dated record below, and queue its residuals in the same change.
 - **P2** · R1 · Deterministic host math residuals: run the `trech_deterministic_math` goldens on Linux/glibc (GCC) and Windows/MSVC, and record a strict hook run replayed byte for byte across two hosts. ([detail](#deterministic-host-math-2026-11-16))
 - **P2** · R7 · V8 backend residuals: validated only with Homebrew V8 15.9.128.11 on macOS arm64; build the pinned submodule with `scripts/build_v8.sh` (written, never run) and validate the monolith path, Linux/x86_64 and Windows; decide when V8 becomes the default engine (`TRECH_DEFAULT_JS_ENGINE`) after that matrix; per-dispatch fixed cost is higher on V8 (6.3 vs 4.7 µs for an empty hook: the config is re-parsed and ~25 `ctx` properties set per dispatch); `**` stays refused rather than rewritten to `Math.pow` at load; V8 code cache for lab re-evaluations; Studio has no engine selector (only the inherited `TRECH_JS_ENGINE`); run `trech_dmath_wasm` on x86_64/Linux Node. ([detail](#v8-javascript-backend-2026-11-21))
 - **P2** · R1 · Engine run parity coverage: `scripts/js_engine_run_parity.py` covers every PubChem-free hook scenario (22 in CTest since 2026-12-04; `glass_of_water_shaken` and `h2o_bulk_freeze_boil` not yet compared, over 240 s per QuickJS run; the four PubChem scenarios need a cache); extend to predictive runs with model inference, and to multi-threaded runs once their emit order replays (item above). Learning scenarios replay only under a pinned `TRECH_COMPUTE_BUDGET` ([lattice queue](../lattice/ROADMAP.md#priority-queue)). ([detail](#v8-javascript-backend-2026-11-21))
-- **P1** · R6 · Scenario-backed lab residuals: kernel-bound `params` (beam, geometry) still need a restart (same reinitialization item below); JS hook state and emits are scheduling-dependent with `run.threads > 1`; `--watch` checks files only before a batch (no push notification while idle), and a file the scenario reads through another channel (PubChem cache, model artifacts) is not watched or digested; Studio's viewport does not redraw from live batches (Studio authoring queue). ([detail](#live-lab-watch-studio-params-and-the--guard-2026-11-21))
-- **P1** · R6 · Safe `trech lab` reinitialization of geometry/beam/physics/scoring patches (now restart-required), then the restart handshake through Studio. ([detail](#2026-07-15-studio-fidelity-adaptive-lab-rounds-and-liquid-pair-checkpoint))
+- **P1** · R6 · Scenario-backed lab residuals: kernel-bound `params` (beam, geometry) still cost a process restart (Studio restarts automatically since 2026-12-05; in-process reinitialization is the item below); JS hook state and emits are scheduling-dependent with `run.threads > 1`; `--watch` checks files only before a batch (no push notification while idle), and a file the scenario reads through another channel (PubChem cache, model artifacts) is not watched or digested. ([detail](#live-lab-watch-studio-params-and-the--guard-2026-11-21))
+- **P1** · R6 · Safe in-process `trech lab` reinitialization of geometry/beam/physics/scoring patches. Since 2026-12-05 the lab announces a kernel-bound edit (`lab_patch.restart_required`, `lab_restart_required`) and Studio restarts the process with `--patches`, paying a full Geant4 initialization and losing hook state each time; a cheap beam edit (energy, particle, origin) needs no new geometry or physics and is the first case to rebuild in place. ([detail](#2026-07-15-studio-fidelity-adaptive-lab-rounds-and-liquid-pair-checkpoint), [handshake](#restart-handshake-and-per-batch-capture-2026-12-05))
 - **P2** · R1 · Track hooks: multi-worker dispatch order and per-worker guardrail counts; the track-ledger example is single-threaded only and has no preview media. ([detail](#runtime-cleanup-and-repeated-inference-work-2026-10-30))
 - **P2** · R2 · Widen the liquid-pair/evaporation training domain and close the n-pentane derived-index residual (1.218 vs 1.358) through the generic optics path. ([detail](#2026-07-15-studio-fidelity-adaptive-lab-rounds-and-liquid-pair-checkpoint))
 - **P3** · RX · Atomic stability research Phase A: correlated helium, deuteron interaction, relativistic/QED corrections and NIST benchmarks. ([detail](#atomic-stability-research))
 - **P3** · RX · IASF ledger, physical bases, open channels and validated transition elements; quantitative basis/model uncertainties and held-out predictive gain. ([detail](#atomic-stability-research))
 - **P3** · R7 · Relocatable/Windows research hosting for the Node launcher. ([detail](#atomic-stability-research))
+
+<a name="restart-handshake-and-per-batch-capture-2026-12-05"></a>
+
+## Restart handshake and per-batch capture (2026-12-05)
+
+- [x] `lab_patch` status after every `patch`, `lab_restart_required` before a kernel refusal of
+  a re-evaluation, `--patches <file>` (lab only) applied before the first batch and replayed by
+  every re-evaluation, and `--viz`/`--viz-all`/`--viz-max-trajectories` in lab mode, the
+  capture applied to re-evaluated configs too (`applyCaptureOverrides`), so it never looks
+  kernel-bound. Studio's live lab uses all of these to restart on kernel-bound edits and redraw each
+  batch ([Studio record](../../studio/authoring/ROADMAP.md#real-time-lab-loop-2026-12-05)).
+- Evidence: CTest `trech_lab_patches` (real Geant4). A beam param prints the notice with
+  `trigger: params`, then the refusal. A seed patch gives `restart_required: false` and runs;
+  a beam patch gives `true`, and its batch is refused. A restart with `--patches` records
+  2 MeV and seed 5 in provenance and in the scene manifest, and keeps them after a
+  re-evaluation. `--patches` is refused in run mode and for non-object entries.
+- Verification (macOS arm64, dev build): CTest 106/106 (new `trech_lab_patches`; `trech_cli_parse`
+  now accepts `--viz*` in lab mode and checks `--patches`); Studio pytest 457 passed with
+  `TRECH_BIN=build/dev/trech`, including both real-engine live lab tests.
+- [ ] In-process reinitialization: queued above.
 
 <a name="engine-run-parity-sweep-2026-12-04"></a>
 

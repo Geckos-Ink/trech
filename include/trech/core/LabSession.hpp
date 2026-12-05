@@ -22,6 +22,10 @@ struct LabCommandResult {
   // restores the authored default); the CLI owns the evaluation and calls adoptConfig().
   bool requestScriptReload = false;
   nlohmann::json scriptParameterChanges = nlohmann::json::object();
+  // `patch`: the payload merged into the session config; patchChanged when it changed it. The
+  // CLI then prints a `lab_patch` status naming whether the next batch needs a restart.
+  bool patched = false;
+  bool patchChanged = false;
   bool hasSnapshot = false;
   bool adaptiveSimulation = false;
   int simulationRounds = 0;
@@ -68,6 +72,9 @@ class LabSession {
   // Make `cfg` (normally a rebasedConfig result) the session config.
   void adoptConfig(TrechConfig cfg);
   bool scriptBacked() const { return scriptBacked_; }
+  // Accepted patches so far (each replayed on every re-evaluation, and written by Studio to a
+  // `--patches` file when it restarts the session).
+  std::size_t patchCount() const { return patches_.size(); }
   // Extra object merged into snapshots as lab.script (the CLI's script status).
   void setScriptStatus(nlohmann::json status);
 

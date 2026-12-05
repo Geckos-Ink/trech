@@ -206,9 +206,30 @@ int main() {
                "Expected a non-positive trajectory cap to fail.")) {
       return 1;
     }
-    const char* argvLabViz[] = {"trech", "lab", "--viz"};
-    if (expect(!trech::parseRunOptions(3, const_cast<char**>(argvLabViz)).valid,
-               "Expected --viz to fail in lab mode.")) {
+    // A lab captures every batch (Studio's live viewport); inspect has nothing to capture.
+    const char* argvLabViz[] = {"trech", "lab", "exp.js", "--viz-all", "--viz-max-trajectories", "32"};
+    const auto labViz = trech::parseRunOptions(6, const_cast<char**>(argvLabViz));
+    trech::TrechConfig labCaptured;
+    trech::applyCaptureOverrides(labCaptured, labViz);
+    if (expect(labViz.valid && labCaptured.viz.enable && labCaptured.viz.includeNonOptical &&
+                   labCaptured.viz.maxTrajectories == 32,
+               "Expected --viz-all to parse in lab mode and apply as a capture override.")) {
+      return 1;
+    }
+    const char* argvInspectViz[] = {"trech", "inspect", "exp.js", "--viz"};
+    if (expect(!trech::parseRunOptions(4, const_cast<char**>(argvInspectViz)).valid,
+               "Expected --viz to fail in inspect mode.")) {
+      return 1;
+    }
+    // --patches: lab only, with a value.
+    const char* argvPatches[] = {"trech", "lab", "exp.js", "--patches", "p.json"};
+    const auto patches = trech::parseRunOptions(5, const_cast<char**>(argvPatches));
+    const char* argvRunPatches[] = {"trech", "run", "exp.js", "--patches", "p.json"};
+    const char* argvNoPatches[] = {"trech", "lab", "exp.js", "--patches"};
+    if (expect(patches.valid && patches.labPatchesPath == "p.json" &&
+                   !trech::parseRunOptions(5, const_cast<char**>(argvRunPatches)).valid &&
+                   !trech::parseRunOptions(4, const_cast<char**>(argvNoPatches)).valid,
+               "Expected --patches to parse only in lab mode and to need a file.")) {
       return 1;
     }
   }

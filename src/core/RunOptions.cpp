@@ -62,6 +62,7 @@ std::string runUsage() {
       << "  --config <file>   Load initial JSON config (lab mode)\n"
       << "  --commands <file> Read JSON command stream from file (lab mode)\n"
       << "  --watch           Re-evaluate a lab scenario before a batch when its files change\n"
+      << "  --patches <file>  Apply JSON config patches (an array) before the first lab batch\n"
       << "  --output <dir>    Write outputs under directory (default: .)\n"
       << "  --seed <n>        Override RNG seed\n"
       << "  --events <n>      Override event count\n"
@@ -75,9 +76,9 @@ std::string runUsage() {
       << "                    primaries_uncollided_fraction, or volume_hit_fraction with\n"
       << "                    --precision-volume (with a precision target; run mode)\n"
       << "  --param <n>=<json> Override a typed TRECH_VALUE (run/inspect/lab scenario; repeatable)\n"
-      << "  --viz             Capture trajectories + scene manifest for 3D replay (run only)\n"
-      << "  --viz-all         As --viz, also recording non-optical particles (run only)\n"
-      << "  --viz-max-trajectories <n> Trajectory cap for a --viz capture (run only)\n"
+      << "  --viz             Capture trajectories + scene manifest for 3D replay (run, lab: per batch)\n"
+      << "  --viz-all         As --viz, also recording non-optical particles (run, lab)\n"
+      << "  --viz-max-trajectories <n> Trajectory cap for a --viz capture (run, lab)\n"
       << "  --strict-config   Refuse a config with keys the engine never reads\n"
       << "  --trace <spec>    Engine trace (observation only): <level>[:<cat>,...]; level off,\n"
       << "                    summary, info, debug or trace (default: $TRECH_TRACE). Writes\n"
@@ -308,6 +309,20 @@ RunOptions parseRunOptions(int argc, char** argv) {
       options.commandsPath = argv[++i];
       continue;
     }
+    if (arg == "--patches") {
+      if (options.command != CliCommand::Lab) {
+        options.valid = false;
+        options.error = "--patches is only supported in lab mode.";
+        return options;
+      }
+      if (i + 1 >= argc) {
+        options.valid = false;
+        options.error = "Missing value for --patches.";
+        return options;
+      }
+      options.labPatchesPath = argv[++i];
+      continue;
+    }
     if (arg == "--watch") {
       if (options.command != CliCommand::Lab || options.experimentPath.empty()) {
         options.valid = false;
@@ -442,9 +457,9 @@ RunOptions parseRunOptions(int argc, char** argv) {
       continue;
     }
     if (arg == "--viz" || arg == "--viz-all" || arg == "--viz-max-trajectories") {
-      if (options.command != CliCommand::Run) {
+      if (options.command != CliCommand::Run && options.command != CliCommand::Lab) {
         options.valid = false;
-        options.error = arg + " is only supported in run mode.";
+        options.error = arg + " is only supported in run and lab mode.";
         return options;
       }
       options.captureViz = true;
@@ -590,6 +605,10 @@ void applyRunOverrides(TrechConfig& cfg, const RunOptions& options) {
     }
     cfg.run.threads = 1;
   }
+  applyCaptureOverrides(cfg, options);
+}
+
+void applyCaptureOverrides(TrechConfig& cfg, const RunOptions& options) {
   if (options.captureViz) {
     cfg.viz.enable = true;
     if (options.captureVizNonOptical) {

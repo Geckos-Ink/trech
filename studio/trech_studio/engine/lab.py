@@ -24,13 +24,15 @@ Command actions (from the lab command schema):
 
 Output routing: ``lab_round_plan`` telemetry -> ``round_plan``; the scenario lab's
 ``lab_script`` status (generation, trigger, source digests, TRECH_VALUEs) -> ``script_status``;
-``lab error:`` lines (a refused re-evaluation or batch) -> ``refused``; other JSON objects ->
-``snapshot``; everything else -> ``message``. The interactive ``trech-lab>`` prompt that
-prefixes the first line of every reply is stripped first.
+``lab_patch`` (after each patch: whether it changed the config and whether the next batch needs a
+restart) -> ``patch_status``; ``lab_restart_required`` (a re-evaluation refused because it needs
+a fresh Geant4 kernel) -> ``restart_required``; ``lab error:`` lines (a refused re-evaluation or
+batch) -> ``refused``; other JSON objects -> ``snapshot``; everything else -> ``message``. The
+interactive ``trech-lab>`` prompt that prefixes the first line of every reply is stripped first.
 
-Status: the protocol is fully wired here; Studio's live scenario lab
-(``engine/live_lab.py``) drives ``params``/``reload``; the inspector is not yet emitting
-patches (ROADMAP M2).
+Studio's live scenario lab (``engine/live_lab.py``) drives ``params``/``reload`` and turns
+Inspector edits into ``patch`` commands; a patch or re-evaluation that needs a fresh kernel is
+handled by restarting the session with ``--patches``.
 """
 
 from __future__ import annotations
@@ -54,6 +56,8 @@ class LabSession(QObject):
     snapshot = Signal(dict)               # parsed snapshot JSON objects
     round_plan = Signal(dict)             # lab_round_plan throughput/precision telemetry
     script_status = Signal(dict)          # scenario lab: lab_script generation and identity
+    patch_status = Signal(dict)           # lab_patch: {changed, patches, restart_required}
+    restart_required = Signal(dict)       # lab_restart_required: {trigger, changes}
     refused = Signal(str)                 # "lab error: ..." (refused re-evaluation or batch)
     stopped = Signal(int)                 # exit code
     failed = Signal(str)
@@ -108,9 +112,10 @@ class LabSession(QObject):
 
         proc = QProcess(self)
         proc.setProcessChannelMode(QProcess.MergedChannels)
-        proc.readyReadStandardOutput.connect(self._drain)
-        proc.finished.connect(self._on_finished)
-        proc.errorOccurred.connect(self._on_error)
+        # Signals of a superseded process (a restart) are ignored: each slot checks its sender.
+        proc.readyReadStandardOutput.connect(lambda p=proc: self._drain(p))
+        proc.finished.connect(lambda code, status, p=proc: self._on_finished(p, code, status))
+        proc.errorOccurred.connect(lambda error, p=proc: self._on_error(p, error))
         self._proc = proc
         self._buf = ""
 
@@ -159,16 +164,26 @@ class LabSession(QObject):
     def generation(self) -> int:
         return int(self.script.get("generation", 0))
 
-    def quit(self) -> None:
-        if self.is_active():
-            self.send({"action": "quit"})
-            if self._proc is not None and not self._proc.waitForFinished(1500):
-                self._proc.terminate()
+    def quit(self, wait_ms: int = 1500) -> None:
+        """Ask the session to quit; terminate it, then kill it, if it does not stop in time.
+
+        Returns only once the process has exited, so a restart never overlaps two sessions
+        writing the same output directory.
+        """
+        proc = self._proc
+        if proc is None or proc.state() == QProcess.NotRunning:
+            return
+        self.send({"action": "quit"})
+        if not proc.waitForFinished(wait_ms):
+            proc.terminate()
+            if not proc.waitForFinished(3000):
+                proc.kill()
+                proc.waitForFinished(3000)
 
     # --- internals ----------------------------------------------------------------------
 
-    def _drain(self) -> None:
-        if self._proc is None:
+    def _drain(self, proc: Optional[QProcess] = None) -> None:
+        if self._proc is None or (proc is not None and proc is not self._proc):
             return
         self._buf += bytes(self._proc.readAllStandardOutput()).decode("utf-8", "replace")
         *lines, self._buf = self._buf.split("\n")
@@ -199,6 +214,10 @@ class LabSession(QObject):
                 elif phase == "lab_script":
                     self.script = obj
                     self.script_status.emit(obj)
+                elif phase == "lab_patch":
+                    self.patch_status.emit(obj)
+                elif phase == "lab_restart_required":
+                    self.restart_required.emit(obj)
                 else:
                     self.snapshot.emit(obj)
             else:
@@ -206,10 +225,12 @@ class LabSession(QObject):
         else:
             self.message.emit(raw)
 
-    def _on_finished(self, exit_code: int, _status: object) -> None:
+    def _on_finished(self, proc: QProcess, exit_code: int, _status: object) -> None:
+        if proc is not self._proc:
+            return
         self._proc = None
         self.stopped.emit(int(exit_code))
 
-    def _on_error(self, _error: object) -> None:
-        if self._proc is not None:
-            self.failed.emit(self._proc.errorString())
+    def _on_error(self, proc: QProcess, _error: object) -> None:
+        if proc is self._proc:
+            self.failed.emit(proc.errorString())

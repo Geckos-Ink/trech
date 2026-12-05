@@ -13,7 +13,7 @@ depend on it without cycles.
 from .model import Beam, MaterialDef, RunParams, SceneModel, Shape, Vec3, VolumeNode
 from .loader import scene_from_viz_json, scene_from_output_dir
 from .dependencies import SceneBundle
-from .writer import scene_to_bundle, scene_to_config, scene_to_js
+from .writer import live_config_patch, scene_to_bundle, scene_to_config, scene_to_js
 
 __all__ = [
     "Vec3",
@@ -28,5 +28,6 @@ __all__ = [
     "SceneBundle",
     "scene_to_bundle",
     "scene_to_config",
+    "live_config_patch",
     "scene_to_js",
 ]

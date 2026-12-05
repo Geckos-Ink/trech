@@ -100,6 +100,10 @@ struct RunOptions {
   // `trech lab <experiment.js> --watch`: before each batch, re-evaluate the scenario when a
   // file it read changed on disk (same transactional rules as the `reload` command).
   bool labWatch = false;
+  // `trech lab --patches <file.json>`: config merge patches (a JSON array of objects, or one
+  // object) applied in order before the first batch, as if sent as `patch` commands. Studio
+  // restarts a lab with every patch it sent so far when one needs a fresh Geant4 kernel.
+  std::string labPatchesPath;
   // `--js-engine quickjs|v8`: the JavaScript engine for every runtime this command creates
   // (empty keeps TRECH_JS_ENGINE or the build default). Validated here, applied by the CLI.
   std::string jsEngine;
@@ -179,6 +183,10 @@ std::string runUsage();
 std::string resolveArtifactPath(const std::string& declared, const std::string& experimentPath);
 RunOptions parseRunOptions(int argc, char** argv);
 void applyRunOverrides(TrechConfig& cfg, const RunOptions& options);
+// The observation-only capture overrides (`--viz`, `--viz-all`, `--viz-max-trajectories`) alone:
+// part of applyRunOverrides, and re-applied by the lab to each re-evaluated scenario config so a
+// captured session keeps capturing (the capture is part of the kernel signature).
+void applyCaptureOverrides(TrechConfig& cfg, const RunOptions& options);
 // Resolves the trace options (CLI over $TRECH_TRACE*; default file <output>/trech_trace.jsonl)
 // and installs them. Returns true when tracing is active.
 bool configureTraceFromOptions(const RunOptions& options);

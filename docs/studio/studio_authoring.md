@@ -107,7 +107,13 @@ preview capture is disabled until there are new recorded results. Before replaci
 scene or closing, Save exports it, Discard restores recorded geometry, and Cancel (the default)
 keeps it open. Failed/cancelled exports also keep the draft. Reload the run to restore playback
 after Discard. Opening an output directory without `trech_viz_scene.json` leaves the current run
-and scene together. Live lab patches, gizmos and arbitrary source reconstruction remain open.
+and scene together. Gizmos and arbitrary source reconstruction remain open.
+
+**Editing a live lab (since 2026-12-05).** When the open run is a running live lab's output
+(**Run ▸ Start live lab**), Apply doesn't make an export draft. It sends the changed config
+sections to the lab as a `patch`, and the next batch redraws the scene the engine built. A beam,
+geometry or material edit needs a new Geant4 kernel, so the lab restarts first. Live edits have
+no undo yet. See the [Studio guide](../../studio/README.md#live-lab).
 
 **Custom materials (since 2026-11-26).** A custom material is a `materials[]` entry in the
 engine config: a name, a density and components that Geant4 mixes when the scenario runs. Select

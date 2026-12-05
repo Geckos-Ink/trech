@@ -68,8 +68,7 @@ later step regress an earlier contract.
 
 **R6 Studio: observe and edit the cascade**
 
-- Safe `trech lab` reinitialization of geometry/beam/physics/scoring patches (now restart-required), then the restart handshake through Studio. — [engine/runtime](engine/runtime/ROADMAP.md#priority-queue)
-- Real-time lab loop: Inspector edits become `patch` commands to a live `trech lab` and `simulate` streams snapshots back (engine reinitialization is a runtime P1). — [studio/authoring](studio/authoring/ROADMAP.md#priority-queue)
+- Safe in-process `trech lab` reinitialization of geometry/beam/physics/scoring patches; since 2026-12-05 Studio restarts the lab process on them (the real-time lab loop landed then). — [engine/runtime](engine/runtime/ROADMAP.md#priority-queue)
 
 **R8 Formal laws (Lean)**
 

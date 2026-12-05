@@ -168,6 +168,43 @@ and scores record which script generation drove it as
 first batch after each load. Use `run.threads: 1` when hooks accumulate state, as for
 `trech run`.
 
+### Restart handshake: kernel-bound edits, `--patches` and per-batch capture
+
+A Geant4 kernel is built once per session, so an edit to geometry, beam, physics, scoring,
+output or models can't run on it. The lab tells a client when that happens, so the client can
+start a new session that carries the edit:
+
+- After every `patch` command the lab prints
+  `{"phase":"lab_patch","changed":true,"patches":2,"restart_required":true}`. `changed` says
+  whether the patch changed the config, `patches` counts the patches accepted so far and
+  `restart_required` says whether the next batch needs a new kernel. A seed or event-count
+  patch gives `false`; a beam patch gives `true`, and a `simulate` on it is refused.
+- A re-evaluation (`params`, `reload` or `--watch`) that the kernel cannot take first prints
+  `{"phase":"lab_restart_required","trigger":"params","changes":{"beam_energy_mev":3.0}}`, then
+  the usual `lab error: re-evaluation refused: …` line.
+- `--patches <file>` starts a lab with earlier patches already applied: a JSON array of patch
+  objects (or one object), merged in order before the first batch, so the new kernel is built
+  from the patched config. The lab prints `Applied N patch(es) from <file>.` and replays them
+  over every later re-evaluation, as it does for `patch` commands. The flag is lab only.
+
+The client restarts with the same scenario, the parameter values it last asked for
+(`--param`) and every patch so far (`--patches`). Studio's live lab does this for you. The
+restart costs a fresh Geant4 initialization; no session yet rebuilds its kernel in place.
+
+`--viz`, `--viz-all` and `--viz-max-trajectories` work in a lab as in `trech run`. Every batch
+rewrites `trech_viz_scene.json` and `trech_viz_trajectories.jsonl` for that batch, so a viewer
+can redraw after each one. The capture survives re-evaluations, because it is observation
+only and the kernel doesn't depend on it.
+
+```sh
+echo '[{"beam":{"energyMeV":2.0}}]' > build/dev/patches.json
+./build/dev/trech lab examples/lab/live_hook_tuning.js --watch --viz-all \
+  --patches build/dev/patches.json --output build/dev/out_live_lab
+```
+
+Here the first batch's provenance config and its scene manifest both carry the 2 MeV beam,
+not the scenario's 1.25 MeV.
+
 A live lab can run its hooks on V8 too: `trech lab examples/lab/live_hook_tuning.js --watch
 --js-engine v8`. Every re-evaluation then uses V8, and each `lab_script` record names the engine
 as `js_engine`. This matters when the hooks do real computation per batch, such as a

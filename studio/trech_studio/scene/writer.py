@@ -170,14 +170,16 @@ def _order_volumes(volumes: List[Dict]) -> List[Dict]:
 
 
 def scene_to_config(scene: SceneModel, base_config: Optional[Dict] = None, *,
-                    allow_dependencies: bool = False) -> Dict:
+                    allow_dependencies: bool = False, allow_callbacks: bool = False) -> Dict:
     """Return a detached config containing the scene's authored edits.
 
     A loaded scene needs its complete provenance config. Unchanged fields retain the exact
     canonical values (including eV/MeV rounding, isotope composition and source spread).
     Registered callbacks are rejected rather than dropped. External model dependencies are
     rejected too unless ``allow_dependencies`` is set by ``scene_to_bundle``, which then
-    repoints them at packaged copies. Volumes are written parents-first (``_order_volumes``).
+    repoints them at packaged copies. ``allow_callbacks`` is for ``live_config_patch`` only: the
+    result is never exported, and the running scenario keeps its callbacks. Volumes are written
+    parents-first (``_order_volumes``).
     New scenes without ``raw`` can use engine defaults for unrepresented config fields.
     """
     if (scene.raw or scene.source_path) and base_config is None:
@@ -185,7 +187,7 @@ def scene_to_config(scene: SceneModel, base_config: Optional[Dict] = None, *,
     config = deepcopy(base_config) if base_config is not None else {}
     if not isinstance(config, dict):
         raise ValueError("The recorded config must be an object")
-    if config.get("hooks", {}).get("registered"):
+    if config.get("hooks", {}).get("registered") and not allow_callbacks:
         raise ValueError("This run uses JS callbacks; edit/save the original scenario to retain its processes")
     if not allow_dependencies and (
             config.get("models") or config.get("stratify", {}).get("modelPath")
@@ -413,3 +415,20 @@ def _config_to_js(config: Dict, js_engine: Optional[str] = None) -> str:
             "// Geometry/config export; recorded results and derived appearance are not authored physics.\n"
             + js_engine_header(js_engine) +
             "globalThis.TRECH_CONFIG = " + json.dumps(config, indent=2, ensure_ascii=True, allow_nan=False) + ";\n")
+
+
+def live_config_patch(scene: SceneModel, recorded_config: Dict) -> Dict:
+    """The config merge patch that makes a live lab's next batch use ``scene``.
+
+    ``recorded_config`` is the latest batch's config (``RunResult.recorded_config``). The scene
+    is written the way an export writes it (same validation), but its registered callbacks and
+    model dependencies stay with the running scenario, so they are allowed. The patch holds
+    each changed top-level section whole (JSON merge patch replaces arrays, so a volume edit
+    sends the volume list) and ``None`` for a removed section; an unchanged scene gives ``{}``.
+    """
+    if not isinstance(recorded_config, dict):
+        raise ValueError("The live lab's recorded config is missing; wait for a batch to finish")
+    edited = scene_to_config(scene, recorded_config, allow_dependencies=True, allow_callbacks=True)
+    patch = {key: deepcopy(value) for key, value in edited.items() if recorded_config.get(key) != value}
+    patch.update({key: None for key in recorded_config if key not in edited})
+    return patch

@@ -252,6 +252,26 @@ int runLabSession(const trech::RunOptions& options, int argc, char** argv) {
   }
   trech::LabSession& session = *sessionStorage;
   if (script) session.setScriptStatus(script->status());
+  // `--patches`: earlier patches (Studio's restart handshake) applied as `patch` commands before
+  // the first batch, so this kernel is built from the patched config and later re-evaluations
+  // replay them.
+  if (!options.labPatchesPath.empty()) {
+    try {
+      const auto patches = nlohmann::json::parse(readFileContents(options.labPatchesPath));
+      const auto list = patches.is_array() ? patches : nlohmann::json::array({patches});
+      for (const auto& patch : list) {
+        if (!patch.is_object()) throw std::runtime_error("--patches must hold JSON objects");
+        const auto applied = session.applyCommandJson(nlohmann::json{{"action", "patch"}, {"patch", patch}}.dump());
+        if (!applied.ok) throw std::runtime_error("--patches: " + applied.message);
+        warnIgnoredConfigKeys(applied.ignoredConfigKeys);
+      }
+      failure.config = session.config();
+      failure.configJson = trech::configToJsonString(session.config());
+      std::cout << "Applied " << list.size() << " patch(es) from " << options.labPatchesPath << ".\n";
+    } catch (const std::exception& error) {
+      return failSetup(error);
+    }
+  }
 #ifdef TRECH_HAS_GEANT4
   trech::GeantLabRunner& geantRunner = *geantRunnerStorage;
 #endif
@@ -275,13 +295,18 @@ int runLabSession(const trech::RunOptions& options, int argc, char** argv) {
   }
 
   // Transactional: evaluate beside the active runtime, check the kernel, then swap. Returns
-  // the refusal, or "" once the new generation is active.
+  // the refusal, or "" once the new generation is active. A refusal because the new config
+  // needs a fresh Geant4 kernel also prints a `lab_restart_required` status (Studio restarts
+  // the session with the same parameters and patches).
   auto reloadScript = [&](const nlohmann::json& changes, const std::string& trigger) -> std::string {
     try {
       auto candidate = script->prepare(changes);
       auto next = session.rebasedConfig(candidate.config);
+      trech::applyCaptureOverrides(next, options);
 #ifdef TRECH_HAS_GEANT4
       if (!geantRunner.accepts(next)) {
+        std::cout << nlohmann::json{{"phase", "lab_restart_required"}, {"trigger", trigger},
+                                    {"changes", changes}}.dump() << "\n";
         throw std::runtime_error(
             "the re-evaluated scenario changes initialized Geant4 state (geometry, beam, "
             "physics, scoring, output, models or the set of registered hooks); restart the "
@@ -327,6 +352,17 @@ int runLabSession(const trech::RunOptions& options, int argc, char** argv) {
     warnIgnoredConfigKeys(result.ignoredConfigKeys);
     if (!result.message.empty()) {
       std::cout << result.message << "\n";
+    }
+    if (result.patched) {
+      // Whether the next batch can run on this kernel (event count, seed and planner changes
+      // can) or needs a restart (geometry, beam, physics, scoring, output, models).
+      bool restart = false;
+#ifdef TRECH_HAS_GEANT4
+      restart = !geantRunner.accepts(session.config());
+#endif
+      std::cout << nlohmann::json{{"phase", "lab_patch"}, {"changed", result.patchChanged},
+                                  {"patches", session.patchCount()}, {"restart_required", restart}}.dump()
+                << "\n";
     }
     if (result.hasSnapshot) {
       std::cout << result.snapshotJson << "\n";

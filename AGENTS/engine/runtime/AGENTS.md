@@ -283,15 +283,32 @@ session and re-evaluates the scenario between batches (`reload`, `params`, and w
   changed-only `params`, and runs a batch after saving a file the active generation read (the
   engine's watch does the reload). [`engine/lab.py`](../../../studio/trech_studio/engine/lab.py)
   strips the `trech-lab> ` prompt that prefixes the first line of each interactive reply and
-  routes `lab_script` and `lab error:` lines.
+  routes `lab_script`, `lab_patch`, `lab_restart_required` and `lab error:` lines.
+- **Restart handshake (2026-12-05).** The kernel is never rebuilt in place. After each `patch`
+  the CLI prints `lab_patch` (`changed`, `patches` = `LabSession::patchCount()`,
+  `restart_required` = `!GeantLabRunner::accepts(config)`); `LabCommandResult` carries
+  `patched`/`patchChanged`. `reloadScript` prints `lab_restart_required` (`trigger`, `changes`)
+  before throwing its kernel refusal. `--patches <file>` (lab only, `RunOptions::labPatchesPath`)
+  applies a JSON array of patch objects through `applyCommandJson` after `setScriptStatus` and
+  before the first batch, so the first kernel is built from them and `rebasedConfig` replays them.
+  `--viz`/`--viz-all`/`--viz-max-trajectories` are accepted in lab mode; `applyCaptureOverrides`
+  (split out of `applyRunOverrides`) is also applied to every re-evaluated config, so capture
+  never makes a re-evaluation look kernel-bound. Studio's `LiveScenarioLab` restarts the
+  process with `--param` values and `--patches` on either status.
 - **Tests:** [`tests/test_lab_script_host.cpp`](../../../tests/test_lab_script_host.cpp) (stable
   address, overrides, refused out-of-range/unknown/syntax-error re-evaluations leave the hooks
   intact, edited-hook reload, null default, onInit once, identity changes, read-time digests,
   data files, triggers, watch change detection and refused-state suppression);
   [`tests/test_lab_watch.py`](../../../tests/test_lab_watch.py) (CTest `trech_lab_watch`, real
   Geant4: watched hook edits, one refusal for a beam edit, revert-is-no-change);
+  [`tests/test_lab_patches.py`](../../../tests/test_lab_patches.py) (CTest `trech_lab_patches`,
+  real Geant4: `lab_restart_required` before a beam-param refusal, `lab_patch` statuses for seed
+  and beam patches, a `--patches` restart whose provenance and scene carry the patch and whose
+  re-evaluations replay it, `--viz-all` capture kept across re-evaluations, `--patches` refusals);
   [`studio/tests/test_live_lab.py`](../../../studio/tests/test_live_lab.py) (protocol routing,
-  controller diffing, real-engine params/refusal/save loop when a build exists);
+  controller diffing, patch/restart handshake, paced continuous batches, status line, and with
+  a build the real-engine params/restart/save/patch loop and the window's Inspector → patch →
+  redraw loop);
   [`tests/test_lab_session.cpp`](../../../tests/test_lab_session.cpp) (actions, rebase order,
   kernel signature); [`tests/test_cli_parse.cpp`](../../../tests/test_cli_parse.cpp).
   Real-kernel example: [`examples/lab/live_hook_tuning.js`](../../../examples/lab/live_hook_tuning.js).

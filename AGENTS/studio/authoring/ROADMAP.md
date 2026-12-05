@@ -12,7 +12,6 @@ where they disagree. Keys and route steps: [priority keys](../../ROADMAP.md#prio
 [implementation route](../../ROADMAP.md#implementation-route). When an item lands, delete it here, add a
 dated record below, and queue its residuals in the same change.
 
-- **P1** · R6 · Real-time lab loop: Inspector edits become `patch` commands to a live `trech lab`, and live batches redraw the viewport instead of only logging to the console (engine reinitialization is a runtime P1). Options-panel `params`, saved-edit reloads (`--watch`) and generation/refusal logging landed 2026-11-21 in **Run ▸ Start live lab**; a status widget for the active generation and a timed batch loop at `lab.targetHz` are still missing. ([detail](#milestone-2--real-time-scenario-editing))
 - **P2** · R6 · All-scenario render parity: moving apparatus meshes, scalar colour bars, chart/text overlays, simultaneous streams and an all-family capture matrix. ([detail](#js-process-editing-and-comparison-scenarios-2026-10-30))
 - **P2** · R6 · Transform gizmos (translate/rotate/scale) on the selected volume. ([detail](#milestone-2--real-time-scenario-editing))
 - **P3** · R6 · Per-field diagnostics cover geometry substitutions and ignored keys only: a draft edit is not re-checked before it runs (a `trech inspect` pass on Apply could report unknown keys and materials live), and run-level records (hook failures, precision refusals) have no field to land on. ([detail](#milestone-2--real-time-scenario-editing))
@@ -20,8 +19,40 @@ dated record below, and queue its residuals in the same change.
 - **P2** · R6 · Code editor: inline error markers, dynamic aliases/computed properties, template interpolation and complete config-schema completion (from Milestone 0). ([detail](../ROADMAP.md#milestone-0--the-basis-this-scaffold-landed-2026-07-11))
 - **P3** · R6 · Dependency packaging refuses model files the recorded run never opened (strict mode or a disabled optics/stratifier loader records no SHA-256), so such transport runs cannot be exported with their declared model; files a model names internally are not followed. ([detail](#milestone-2--real-time-scenario-editing))
 - **P3** · R6 · Custom material residuals (2026-11-26): Studio cannot check a `G4_*` component or world/volume material name offline (the engine drops an unknown component with a warning and reports `material_fallback` only after the exported scenario runs); ship Geant4's NIST material list with Studio or ask `trech inspect` to resolve names. A material cannot be renamed in the Inspector (references would need rewriting). ([detail](#milestone-2--real-time-scenario-editing))
-- **P3** · R6 · JavaScript engine selector residuals: the engine is read back from provenance, which records only the hook engine, so a hook-free run that ran its scenario script on V8 shows no engine (the live lab names each generation's engine in its console lines since 2026-12-02, but has no status widget for it). ([detail](#js-process-editing-and-comparison-scenarios-2026-10-30), [recorded engine](#recorded-javascript-engine-2026-12-02))
+- **P3** · R6 · JavaScript engine selector residuals: the engine is read back from provenance, which records only the hook engine, so a hook-free run that ran its scenario script on V8 shows no engine (the live lab names each generation's engine in its console lines since 2026-12-02 and in its status bar since 2026-12-05). ([detail](#js-process-editing-and-comparison-scenarios-2026-10-30), [recorded engine](#recorded-javascript-engine-2026-12-02))
+- **P3** · R6 · Live lab editing residuals (2026-12-05): live Inspector edits have no undo, and a patch stays in force until the lab is stopped (no way to drop one); a patch masks a later Options value on the same config path (after an Inspector beam edit, **Beam energy** no longer changes the beam) without saying so; every batch reloads the whole output (scene, trajectories, emits, run summary), a cost never measured against `targetHz`, and live batches show no precision report. ([detail](#real-time-lab-loop-2026-12-05))
 - **P3** · R6 · Live authoring extensions: asynchronous inspection, draft persistence, crash recovery, atomic multi-file saves, source-content provenance, widget layout, workflow jobs, validated model/kernel hot swap. ([detail](#js-process-editing-and-comparison-scenarios-2026-10-30))
+
+<a name="real-time-lab-loop-2026-12-05"></a>
+
+## Real-time lab loop (2026-12-05)
+
+The Milestone 2 real-time loop: the live lab's batches draw in the viewport, and the Inspector
+edits the running scene. Kernel-bound edits restart the lab process; in-process
+reinitialization stays a [runtime P1](../../engine/runtime/ROADMAP.md#priority-queue).
+
+- [x] Engine restart handshake: `lab_patch` (`changed`, `patches`, `restart_required`) after
+  each `patch`, `lab_restart_required` (`trigger`, `changes`) before a kernel refusal of a
+  re-evaluation, `--patches <file>` to start a lab with earlier patches, and `--viz*` capture in
+  lab mode kept across re-evaluations ([CLI guide](../../../docs/engine/cli.md#restart-handshake-kernel-bound-edits---patches-and-per-batch-capture)).
+- [x] `LiveScenarioLab`: `patch()` waits for the status and runs a batch or restarts; a restart
+  relaunches with the values last asked for and every patch (`studio_lab_patches.json`), drops
+  the replaced session's queued batch and refusal, and skips its emits.
+  `set_continuous` paces one batch at a time to `1/target_hz`; `status()` / `describe_status()`.
+  `LabSession.quit()` waits for the process, and signals of a replaced process are ignored.
+- [x] Window: the lab captures `--viz-all` (trajectory cap from the render budget); each batch
+  redraws the viewport through `open_output_dir(live=True)`, keeping the selection. Inspector
+  edits of the live output become `live_config_patch` patches. The status bar shows
+  `Live lab · gen 2 · QuickJS · 9.8/10 Hz · 20 events · 1 patch · 1 restart · continuous`, and
+  **Run ▸ Live lab: run continuously** toggles the timed loop.
+- Evidence: `studio/tests/test_live_lab.py` with the dev engine. The real-engine session ran
+  six batches: a beam param (1.25 → 2 MeV) and a beam patch (3 MeV) each restarted it once, with
+  no error. Scenes read 1.25, 1.25, 2, 2, 3, 3 MeV; deposits were equal within a kernel and
+  differed across the beam change; a seed patch ran on the same kernel. In the window test, a
+  live batch loaded, an Inspector energy edit to 3 MeV was sent as a patch, and the redrawn
+  scene was the engine's 3 MeV one. CTest `trech_lab_patches` covers the engine side.
+- Residuals queued above: no undo, patches masking Options values, per-batch reload cost and no
+  live precision report.
 
 <a name="recorded-javascript-engine-2026-12-02"></a>
 
@@ -186,7 +217,8 @@ quantitative comparison physics remains unvalidated as recorded in the [referenc
   recovery. Current
   Inspector drafts require a matching, exportable transport run; callback/model-bearing scenarios
   continue through the source editor and typed Options.
-- [ ] **Real-time lab loop:** inspector edits become `{"action":"patch",…}` commands to a live
+- [x] **Real-time lab loop** (delivered 2026-12-05, [record](#real-time-lab-loop-2026-12-05);
+  the history below is kept): inspector edits become `{"action":"patch",…}` commands to a live
   `trech lab` session; `simulate` streams snapshots back into the viewport (the 60 Hz path).
   The engine-side adaptive round planner is landed: omitted counts learn seconds/round online and
   fit the next batch to `targetHz`; `studio/trech_studio/engine/lab.py` routes `lab_round_plan` telemetry separately.

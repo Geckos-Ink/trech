@@ -27,6 +27,7 @@ from PySide6.QtGui import QKeySequence
 from PySide6.QtWidgets import (
     QDockWidget,
     QFileDialog,
+    QLabel,
     QMainWindow,
     QMessageBox,
     QWidget,
@@ -37,7 +38,7 @@ from ..engine.outputs import RunResult, load_run_result
 from ..engine.parameters import inspect_keeping_valid_overrides, inspect_scenario
 from ..engine.chemistry import read_scene, write_scene, stage_scene_parameters
 from ..engine.runner import EngineRunner
-from ..engine.live_lab import LiveScenarioLab, describe_batch
+from ..engine.live_lab import LiveScenarioLab, describe_batch, describe_status
 from ..engine.quantum import QuantumReferenceJob, geometry_request
 from ..engine.preview import PreviewExport
 from ..engine.spectra import SCENARIO as SPECTRUM_SCENARIO, SpectrumTrainingJob
@@ -48,7 +49,7 @@ from ..scene.loader import placeholder_scene, scene_from_output_dir, scene_from_
 from ..scene.history import SceneHistory
 from ..scene.model import SceneModel
 from ..scene.dependencies import run_search_dirs
-from ..scene.writer import scene_to_bundle
+from ..scene.writer import live_config_patch, scene_to_bundle
 from ..precision import build_precision_report
 from ..settings import StudioSettings
 from ..run_summary import (build_run_summary, engine_field_diagnostics, geometry_resolution_marks,
@@ -103,6 +104,13 @@ class StudioWindow(QMainWindow):
         # Live scenario lab: Options changes and saved hook edits re-evaluate the running
         # scenario between batches on one Geant4 kernel (engine/live_lab.py).
         self._live_lab = LiveScenarioLab(self._engine, self)
+        # Live batches redraw the viewport from the lab's output, at most every 250 ms.
+        self._live_refresh = QTimer(self)
+        self._live_refresh.setSingleShot(True)
+        self._live_refresh.setInterval(250)
+        self._live_refresh.timeout.connect(self._refresh_live_view)
+        self._live_selection = ("world", "")
+        self._live_draft_noted = False
         self._preview_export = PreviewExport(settings.repo_root, self)
         self._scene: SceneModel = placeholder_scene()
         self._scene_is_draft = False
@@ -232,6 +240,9 @@ class StudioWindow(QMainWindow):
         run_menu.addSeparator()
         run_menu.addAction("Start live lab ▶", self._start_live_lab)
         run_menu.addAction("Live lab: run batch", self._live_lab.batch)
+        self._live_continuous_action = run_menu.addAction("Live lab: run continuously")
+        self._live_continuous_action.setCheckable(True)
+        self._live_continuous_action.toggled.connect(self._live_lab.set_continuous)
         run_menu.addAction("Stop live lab", self._live_lab.stop)
         preview_menu = bar.addMenu("&Preview")
         preview_menu.addAction("Export image…", lambda: self._export_preview(False))
@@ -307,6 +318,12 @@ class StudioWindow(QMainWindow):
         self._live_lab.info.connect(self.console.log_info)
         self._live_lab.error.connect(lambda msg: self.console.log_stderr(f"live lab: {msg}"))
         self._live_lab.batch_finished.connect(lambda result: self.console.log_info(describe_batch(result)))
+        self._live_lab.batch_finished.connect(self._on_live_batch)
+        self._live_status = QLabel(describe_status(self._live_lab.status()))
+        self._live_status.setObjectName("liveLabStatus")
+        self._live_status.setVisible(False)
+        self.statusBar().addPermanentWidget(self._live_status)
+        self._live_lab.status_changed.connect(self._show_live_status)
         self.scenario_options.values_changed.connect(self._live_lab.values_changed)
 
     def _announce_engine(self) -> None:
@@ -339,8 +356,23 @@ class StudioWindow(QMainWindow):
         if hasattr(self.viewport, "set_scene"):
             self.viewport.set_scene(scene)
 
+    def _live_output_loaded(self) -> bool:
+        """The loaded run is the active live lab's output: Inspector edits become patches."""
+        lab = getattr(self, "_live_lab", None)
+        loaded = getattr(self, "_loaded_output_dir", None)
+        return bool(lab is not None and lab.is_active() and lab.output_dir is not None and loaded is not None
+                    and Path(loaded).resolve() == Path(lab.output_dir).resolve())
+
     def _configure_scene_editing(self) -> None:
         result = getattr(self, "_loaded_run", None)
+        if self._live_output_loaded() and result is not None:
+            try:
+                live_config_patch(self._scene, result.recorded_config())
+            except ValueError as exc:
+                self.inspector.set_editing(False, str(exc))
+            else:
+                self.inspector.set_editing(True, draft=self._scene_is_draft, config=result.recorded_config())
+            return
         try:
             if (result is None or result.recorded_config() is None or result.viz_scene_path is None
                     or self._scene.source_path is None
@@ -353,6 +385,9 @@ class StudioWindow(QMainWindow):
             self.inspector.set_editing(True, draft=self._scene_is_draft, config=result.recorded_config())
 
     def _apply_scene_edit(self, candidate: SceneModel, kind: str, name: str) -> None:
+        if self._live_output_loaded():
+            self._apply_live_scene_edit(candidate, kind, name)
+            return
         result = getattr(self, "_loaded_run", None)
         try:
             if result is None:
@@ -374,6 +409,62 @@ class StudioWindow(QMainWindow):
         self._scene_history.record(self._scene, before_selection, candidate, (kind, name), label)
         self._install_scene_draft(candidate, kind, name, result)
         self.console.log_info("Applied scene draft. Recorded playback hidden; source files and active jobs are unchanged.")
+
+    def _apply_live_scene_edit(self, candidate: SceneModel, kind: str, name: str) -> None:
+        """An Inspector edit of the live lab's output: send it as a config patch.
+
+        The edited scene shows at once as a draft; the next batch's output replaces it with
+        what the engine built (a kernel-bound edit restarts the lab first).
+        """
+        result = self._loaded_run
+        if candidate == self._scene:
+            self.inspector.show_edit_error("No scene fields changed.")
+            return
+        try:
+            patch = live_config_patch(candidate, result.recorded_config())
+        except ValueError as exc:
+            self.inspector.show_edit_error(str(exc))
+            return
+        if not patch:
+            self.inspector.show_edit_error("No config fields changed.")
+            return
+        if kind == "beam":
+            old_index = next(i for i, b in enumerate(self._scene.beams) if (b.name or b.particle) == name)
+            beam = candidate.beams[old_index]
+            name = beam.name or beam.particle
+        if not self._live_lab.patch(patch):
+            self.inspector.show_edit_error("The live lab did not accept the patch; is it still running?")
+            return
+        self._live_selection = (kind, name)
+        self._install_scene_draft(candidate, kind, name, result)
+        self.statusBar().showMessage("Sent to the live lab; the next batch redraws this scene.")
+
+    def _on_live_batch(self, result: dict) -> None:
+        if result.get("viz_scene") and not self._live_refresh.isActive():
+            self._live_refresh.start()
+
+    def _refresh_live_view(self) -> None:
+        """Show the live lab's latest batch: its scene, trajectories and results."""
+        out = self._live_lab.output_dir
+        if out is None or not (Path(out) / "trech_viz_scene.json").is_file():
+            return
+        if getattr(self, "_scene_dirty", False) and not self._live_output_loaded():
+            if not self._live_draft_noted:
+                self.console.log_info("live lab batches are not shown while another scene draft is open; "
+                                      "export or discard it to follow the lab")
+                self._live_draft_noted = True
+            return
+        kind, name = self._live_selection
+        self.open_output_dir(Path(out), live=True)
+        if self._node_exists(self._scene, kind, name):
+            self.inspector.show_node(kind, name)
+            self.outliner.select_node(kind, name)
+
+    def _show_live_status(self, status: dict) -> None:
+        self._live_status.setText(describe_status(status))
+        self._live_status.setVisible(status.get("state") != "stopped" or bool(status.get("restarts")))
+        if status.get("state") == "stopped" and self._live_continuous_action.isChecked():
+            self._live_continuous_action.setChecked(False)
 
     def _node_exists(self, scene: SceneModel, kind: str, name: str) -> bool:
         if kind == "world":
@@ -549,14 +640,17 @@ class StudioWindow(QMainWindow):
         """The scenario's declared validation, read through the engine's own loader."""
         return inspect_scenario(self._engine, scenario, parameter_args=parameter_args).validation
 
-    def open_output_dir(self, output_dir: Path) -> None:
+    def open_output_dir(self, output_dir: Path, live: bool = False) -> None:
+        """Load a run's output. ``live``: the live lab's latest batch, whose scene replaces a
+        draft that was already sent to it as a patch (no prompt), and whose bundle checks
+        (they re-inspect the scenario) are left for an explicit open."""
         output_dir = Path(output_dir)
         scene = scene_from_output_dir(output_dir)
         if scene is None:
             self.console.log_stderr(f"no trech_viz_scene.json in {output_dir}; current run remains open")
             return
         result = load_run_result(output_dir)
-        if not self._resolve_scene_draft():
+        if not live and not self._resolve_scene_draft():
             return
         self._apply_scene(scene)
         self._loaded_run = result
@@ -572,7 +666,7 @@ class StudioWindow(QMainWindow):
         self.processes.set_streams(result.emits)
         self.processes.set_recipe_reports(result.emits, result.recorded_config())
         summary = build_run_summary(result, self.models.registry)
-        if not summary.is_empty:
+        if not summary.is_empty and not live:
             inspect = self._bundle_declarations if self._engine.available else None
             summary.sections.append(bundle_check_section(grade_run(result, inspect, self.settings.repo_root)))
         self.run_summary.show_summary(summary)
@@ -1051,8 +1145,13 @@ class StudioWindow(QMainWindow):
         if not self._refresh_scenario_parameters(experiment, preserve_values=True):
             return
         out_dir = self.settings.output_root / f"studio_lab_{experiment.stem}_{uuid.uuid4().hex[:8]}"
+        # Every batch captures its scene and trajectories (observation only) so the viewport can
+        # redraw it; the trajectory cap follows the render budget.
+        tracks, _segments = self.adaptive_controls.render_budget().trajectory_limits()
+        capture = ["--viz-all", "--viz-max-trajectories", str(max(1, int(tracks or 256)))]
+        self._live_draft_noted = False
         if self._live_lab.start(experiment, self.scenario_options.values(), out_dir,
-                                extra_args=(self.adaptive_controls.js_engine_args() +
+                                extra_args=(capture + self.adaptive_controls.js_engine_args() +
                                             self.trace_log.command_args(out_dir))):
             self.trace_log.begin(out_dir, f"live lab {experiment.name}")
 
