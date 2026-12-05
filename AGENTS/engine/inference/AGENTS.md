@@ -400,7 +400,13 @@ score must keep both or update the pair). The arbiter works as follows:
 - one `DomainLearner` per method learns that method's log error from the elements it predicted;
 - the method with the lowest predicted error is chosen, but only under the learned policy, and an
   element leaves the recent leader only when the advantage exceeds the error learners' own
-  uncertainty;
+  uncertainty, the margin √(v_best + v_leader) of their prequential log-error variances
+  (`arbiterLeavesLeader`, Lean pair `Trech.Methods.Hysteresis`: never a method predicted worse
+  than the leader, a zero margin is the lowest predicted error, a kept leader is at most the
+  margin worse). `MethodArbiterResult::errorVariance` reports the variances each call used. That
+  variance is the spread of single-element log errors, not the uncertainty of a predicted mean,
+  so with noisy elements the margin keeps most cells on the leader (measured in
+  `trech_formal_laws`; queued in the [inference roadmap](ROADMAP.md#priority-queue));
 - the learned policy competes with the recent leader (lowest decayed log error) and is used while
   it wins on both the decayed log-ratio and the decayed total squared error;
 - before any evidence separates the methods, the lower median of distinct predictions is used;

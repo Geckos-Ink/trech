@@ -167,7 +167,12 @@ pulse is not, which is where carrying a velocity matters.
 The comparison is **prequential**. Predict from the evidence accumulated so far, score
 against the new reference, then update. One learner per candidate estimates local log
 error. The arbiter also tracks a recent global leader and uses the more detailed
-per-context policy when its past results justify it. Before evidence separates methods,
+per-context policy when its past results justify it. Within that policy a cell leaves the
+leader only when the predicted advantage exceeds a margin set by how well the error learners
+have predicted so far, so the policy never picks a method predicted worse than the leader.
+The margin has a cost: a kept leader can be predicted up to the margin worse than the best
+method, and with noisy per-cell errors the margin is wide
+([hysteresis law](formal_laws.md)). Before evidence separates methods,
 the lower median of distinct predictions is used. Candidate failures and abstentions
 are recorded. Compare candidates on common cells as well as checking how many cells
 each covers. The oracle score uses the best prediction after seeing the answer and

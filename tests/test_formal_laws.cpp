@@ -3614,6 +3614,125 @@ void priorPairs() {
                                    {static_cast<double>(movedUnselected)}, {1.0}, {static_cast<double>(rankError.size())}, 0.0));
 }
 
+void hysteresisPairs() {
+  // Trech.Methods.Hysteresis on the classic MethodArbiter. (1) arbiterLeavesLeader against
+  // `select` on random inputs: it leaves exactly when best + sqrt(vb + vl) < leader, keeps the
+  // leader for an infinite variance (no evidence) or a NaN; a zero margin is the lowest predicted
+  // error; a kept leader exceeds the best by at most the margin; a larger margin never leaves
+  // where a smaller one stays. (2) An arbiter whose methods win in different domains: on every
+  // element of every learned-policy call the selection equals `select` recomputed from the
+  // reported predicted errors and variances, is never predicted worse than the leader, and leaves
+  // the leader only with an advantage above the margin.
+  const double inf = std::numeric_limits<double>::infinity(), nan = std::numeric_limits<double>::quiet_NaN();
+  std::mt19937_64 rng(0x4E57E2E5u);
+  std::uniform_real_distribution<double> logs(-6.0, 2.0), var(0.0, 2.0), unit(0.0, 1.0);
+  auto variance = [&]() {
+    const double u = unit(rng);
+    return u < 0.15 ? 0.0 : u < 0.25 ? inf : u < 0.3 ? nan : var(rng);
+  };
+  std::vector<double> ruleGot, ruleWant, zeroGot, zeroWant, regret, regretBound, antitoneViolations;
+  for (int i = 0; i < 20000; ++i) {
+    double best = logs(rng), leader = logs(rng);
+    if (best > leader) std::swap(best, leader);  // IsBest: the best is no worse than the leader
+    if (unit(rng) < 0.02) best = nan;
+    const double vb = variance(), vl = variance();
+    const bool leaves = trech::ml::arbiterLeavesLeader(best, leader, vb, vl);
+    const bool spec = std::isfinite(best) && !std::isnan(vb) && !std::isnan(vl) && std::isfinite(vb) && std::isfinite(vl) &&
+                      best + std::sqrt(vb + vl) < leader;  // Hysteresis.select
+    ruleGot.push_back(leaves ? 1.0 : 0.0); ruleWant.push_back(spec ? 1.0 : 0.0);
+    if (!std::isfinite(best)) continue;
+    const bool zero = trech::ml::arbiterLeavesLeader(best, leader, 0.0, 0.0);
+    zeroGot.push_back(zero ? best : leader); zeroWant.push_back(std::min(best, leader));  // select_zero_margin
+    if (std::isfinite(vb) && std::isfinite(vl)) {
+      const double margin = std::sqrt(vb + vl);
+      regret.push_back((leaves ? best : leader) - best); regretBound.push_back(margin);  // regret_le_margin
+      const double wider = vb + var(rng);
+      if (trech::ml::arbiterLeavesLeader(best, leader, wider, vl) && !leaves) antitoneViolations.push_back(1.0);  // leaves_antitone
+    }
+  }
+  expect(formal::checkAgreement("hysteresis.rule", "Trech.Methods.Hysteresis.select", ruleGot, ruleWant, 0.0, 0.0));
+  expect(formal::checkAgreement("hysteresis.zero_margin", "Trech.Methods.Hysteresis.select_zero_margin", zeroGot, zeroWant, 0.0, 0.0));
+  expect(formal::checkWithinBounds("hysteresis.regret_le_margin", "Trech.Methods.Hysteresis.regret_le_margin", regret,
+                                   std::vector<double>(regret.size(), 0.0), regretBound, 1e-12));
+  expect(formal::checkAgreement("hysteresis.antitone", "Trech.Methods.Hysteresis.leaves_antitone",
+                                {static_cast<double>(antitoneViolations.size())}, {0.0}, 0.0, 0.0));
+
+  // (2) The engine: "left" is accurate at small x, "right" at large x, "mid" moderate everywhere.
+  trech::ml::MethodArbiterOptions o;
+  o.methods = {"left", "mid", "right"};
+  o.features = {"x"};
+  trech::ml::MethodArbiter arbiter(o);
+  std::uint64_t state = 0x9E3779B97F4A7C15ULL;
+  auto noise = [&]() {
+    state = state * 6364136223846793005ULL + 1442695040888963407ULL;
+    return 2.0 * (static_cast<double>(state >> 11) / 9007199254740992.0) - 1.0;
+  };
+  const std::size_t n = 128, M = 3;
+  const double floor = 1e-6;  // the arbiter's error floor for unit scale
+  auto toLog = [&](double err) { return std::log(err + floor); };
+  std::vector<double> engineGot, engineWant, noMarginGot, worseThanLeader, advantage, marginOf;
+  std::size_t learnedCalls = 0, keptWorse = 0, left = 0;
+  double engineSq = 0.0, noMarginSq = 0.0, leaderSq = 0.0;  // realized, on the checked elements
+  for (int call = 0; call < 60; ++call) {
+    trech::ml::MethodArbiterBatch b;
+    b.time = call;
+    b.count = n;
+    for (std::size_t e = 0; e < n; ++e) {
+      const double x = (static_cast<double>(e) + 0.5) / static_cast<double>(n);
+      const double truth = std::sin(4.0 * x);
+      // Errors cross the moderate method's near x = 0.35 and 0.65: there the advantage is small.
+      const double sl = 0.01 + 0.2 * x, sr = 0.01 + 0.2 * (1.0 - x);
+      b.features.push_back(x);
+      b.predictions.insert(b.predictions.end(), {truth + sl * noise(), truth + 0.08 * noise(), truth + sr * noise()});
+      b.reference.push_back(truth);
+    }
+    const auto r = arbiter.step(b);
+    if (r.policy != "learned_domains") continue;
+    ++learnedCalls;
+    const auto l = static_cast<std::size_t>(std::find(o.methods.begin(), o.methods.end(), r.leader) - o.methods.begin());
+    for (std::size_t e = 0; e < n; ++e) {
+      int a = -1;
+      double bestErr = inf;
+      for (std::size_t m = 0; m < M; ++m)
+        if (std::isfinite(r.predictedError[e * M + m]) && r.predictedError[e * M + m] < bestErr) { bestErr = r.predictedError[e * M + m]; a = static_cast<int>(m); }
+      const double pl = r.predictedError[e * M + l];
+      if (a < 0 || !std::isfinite(pl)) continue;  // no law (or none for the leader): no hysteresis
+      const auto ai = static_cast<std::size_t>(a);
+      const double bestLog = toLog(bestErr), leaderLog = toLog(pl);
+      const double margin = std::sqrt(r.errorVariance[ai] + r.errorVariance[l]);
+      const bool leaves = ai != l && bestLog + margin < leaderLog;  // Hysteresis.select
+      const int want = leaves ? a : static_cast<int>(l);
+      engineGot.push_back(r.selection[e]); engineWant.push_back(want);
+      noMarginGot.push_back(ai != l && bestLog < leaderLog ? a : static_cast<int>(l));
+      const auto sel = static_cast<std::size_t>(r.selection[e]);
+      worseThanLeader.push_back(std::max(0.0, toLog(r.predictedError[e * M + sel]) - leaderLog));  // select_le_leader
+      if (sel != l) { ++left; advantage.push_back(leaderLog - toLog(r.predictedError[e * M + sel])); marginOf.push_back(margin); }
+      if (sel == l && ai != l && bestLog < leaderLog) ++keptWorse;  // keeps_worse, in the engine
+      auto sq = [&](std::size_t m) { const double d = b.predictions[e * M + m] - b.reference[e]; return d * d; };
+      engineSq += sq(sel); noMarginSq += sq(ai != l && bestLog < leaderLog ? ai : l); leaderSq += sq(l);
+    }
+  }
+  const double checked = static_cast<double>(engineGot.size());
+  std::printf("hysteresis: %zu learned-policy calls, %zu elements left the leader, %zu kept a leader predicted worse; "
+              "realized RMSE %.5f (no margin %.5f, leader only %.5f)\n",
+              learnedCalls, left, keptWorse, std::sqrt(engineSq / checked), std::sqrt(noMarginSq / checked), std::sqrt(leaderSq / checked));
+  if (!learnedCalls || !left || !keptWorse) {
+    std::fprintf(stderr, "hysteresisPairs: the run must use the learned policy, leave the leader and keep a worse one\n");
+    ++failures;
+  }
+  expect(formal::checkAgreement("hysteresis.engine_select", "Trech.Methods.Hysteresis.select", engineGot, engineWant, 0.0, 0.0));
+  expect(formal::checkAgreement("hysteresis.select_le_leader", "Trech.Methods.Hysteresis.select_le_leader", worseThanLeader,
+                                std::vector<double>(worseThanLeader.size(), 0.0), 0.0, 0.0));
+  // advantage_of_leave: margin < advantage on every element that left (strict: upper bound of margin is the advantage).
+  std::vector<double> gap;
+  for (std::size_t i = 0; i < advantage.size(); ++i) gap.push_back(advantage[i] - marginOf[i]);
+  expect(formal::checkWithinBounds("hysteresis.advantage_of_leave", "Trech.Methods.Hysteresis.advantage_of_leave", gap,
+                                   std::vector<double>(gap.size(), std::numeric_limits<double>::min()),
+                                   std::vector<double>(gap.size(), inf), 0.0));
+  // keeps_worse: the margin matters. Without it the engine's selections differ.
+  expect(formal::checkAgreement("hysteresis.no_margin_negative_control", "", noMarginGot, engineGot, 0.0, 0.0), false);
+}
+
 void arbiterPairs() {
   // Trech.Methods.Arbiter.squaredScore_mean_lt on the engine's MethodArbiter: with noisy references,
   // the method that predicts the conditional mean scores lowest and leads; biased methods lose.
@@ -3991,6 +4110,7 @@ int main(int argc, char** argv) {
     routePairs();
     arbiterPairs();
     priorPairs();
+    hysteresisPairs();
     decayPairs();
     javascriptPairs();
     runRecordContract();

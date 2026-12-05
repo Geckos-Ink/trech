@@ -27,6 +27,16 @@ constexpr double kErrorFloor = 1e-6;
 double rmseOf(double sq, double n) { return n > 0 ? std::sqrt(sq / n) : kNaN; }
 }  // namespace
 
+// Trech.Methods.Hysteresis.select: leave the leader exactly when p best + margin < p leader, with
+// margin = sqrt(v best + v leader) (Hysteresis.margin). Never a method predicted worse than the
+// leader (select_le_leader); a zero margin is the lowest predicted error (select_zero_margin); the
+// predicted excess of a kept leader is at most the margin (regret_le_margin). An infinite
+// variance gives an infinite margin and a NaN a false comparison: both keep the leader.
+bool arbiterLeavesLeader(double bestLog, double leaderLog, double bestVariance, double leaderVariance) {
+  const double margin = std::sqrt(bestVariance + leaderVariance);
+  return bestLog + margin < leaderLog;
+}
+
 struct MethodArbiter::Impl {
   MethodArbiterOptions o;
   std::size_t M = 0, F = 0, K = 1, fallback = 0;
@@ -196,6 +206,8 @@ MethodArbiterResult MethodArbiter::stepUntraced(const MethodArbiterBatch& b) {
       if (s.restored && remoteness[e] > 1.0) ++remoteLaws[e];
     }
   }
+  r.errorVariance.resize(M);
+  for (std::size_t m = 0; m < M; ++m) r.errorVariance[m] = s.uncertainty(m);
   const auto order = s.leaderOrder();
   const bool useLearned = s.informative && s.policyScore > 0.0 && s.policyTotal[1] <= s.policyTotal[0];
   r.policy = useLearned ? "learned_domains" : s.informative ? "recent_leader" : "candidate_median";
@@ -232,13 +244,14 @@ MethodArbiterResult MethodArbiter::stepUntraced(const MethodArbiterBatch& b) {
     if (unseen) { r.unseen[e] = 1; s.unseenSelections += 1.0; }
     // Hysteresis from evidence: leave the leader only when the predicted advantage exceeds the
     // error learners' own prequential uncertainty (log units, both methods combined).
+    // Trech.Methods.Hysteresis (arbiterLeavesLeader); best_log: the best on raw predicted
+    // errors stays the best in log units.
     if (learnedSel[e] != leaderSel[e] && leaderSel[e] >= 0) {
       const auto a = static_cast<std::size_t>(learnedSel[e]), l = static_cast<std::size_t>(leaderSel[e]);
       const double pl = r.predictedError[e * M + l];
-      if (std::isfinite(pl)) {
-        const double margin = std::sqrt(s.uncertainty(a) + s.uncertainty(l));
-        if (!(s.toLog(r.predictedError[e * M + a]) + margin < s.toLog(pl))) learnedSel[e] = leaderSel[e];
-      }
+      if (std::isfinite(pl) &&
+          !arbiterLeavesLeader(s.toLog(r.predictedError[e * M + a]), s.toLog(pl), r.errorVariance[a], r.errorVariance[l]))
+        learnedSel[e] = leaderSel[e];
     }
     const int best = useLearned ? learnedSel[e] : leaderSel[e];
     r.learned[e] = useLearned && std::isfinite(bestError) && !unseen ? 1 : 0;

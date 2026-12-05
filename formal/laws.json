@@ -217,6 +217,38 @@
       "conformance": {"test": "tests/test_formal_laws.cpp", "checks": ["prior.lower_median_rank", "prior.new_median_near", "prior.stays_iff", "prior.duplicate_one_vote", "prior.moves_without_selection"]}
     },
     {
+      "id": "arbiter.learned_hysteresis",
+      "role": "method_property",
+      "statement": "Under the learned policy an element leaves the leader l for the candidate a with the lowest predicted log error p exactly when p a + sqrt(v a + v l) < p l, v being each error learner's prequential variance. It selects a or l only, never a method predicted worse than the leader; leaving needs an advantage above the margin, so with a nonnegative margin the new method is predicted strictly better; a zero margin (both variances zero) gives the lowest predicted error; a kept leader exceeds the lowest by at most the margin, and a positive margin can keep a leader predicted worse ({0, 1/2} with margin 1 keeps 1/2); a larger margin never leaves where a smaller one stays, and the margin grows with either variance. log(error + floor) keeps the best candidate the best.",
+      "lean": {
+        "file": "formal/Trech/Methods/Hysteresis.lean",
+        "declarations": [
+          "Trech.Methods.Hysteresis.select",
+          "Trech.Methods.Hysteresis.margin",
+          "Trech.Methods.Hysteresis.select_eq_or",
+          "Trech.Methods.Hysteresis.select_le_leader",
+          "Trech.Methods.Hysteresis.advantage_of_leave",
+          "Trech.Methods.Hysteresis.leave_strictly_better",
+          "Trech.Methods.Hysteresis.select_zero_margin",
+          "Trech.Methods.Hysteresis.regret_le_margin",
+          "Trech.Methods.Hysteresis.keeps_worse",
+          "Trech.Methods.Hysteresis.leaves_antitone",
+          "Trech.Methods.Hysteresis.stays_of_large_margin",
+          "Trech.Methods.Hysteresis.margin_nonneg",
+          "Trech.Methods.Hysteresis.margin_mono",
+          "Trech.Methods.Hysteresis.margin_ge_left",
+          "Trech.Methods.Hysteresis.margin_ge_right",
+          "Trech.Methods.Hysteresis.margin_eq_zero_iff",
+          "Trech.Methods.Hysteresis.best_log"
+        ]
+      },
+      "classic": [
+        {"path": "src/ml/MethodArbiter.cpp", "cites": "Trech.Methods.Hysteresis"},
+        {"path": "include/trech/ml/MethodArbiter.hpp", "cites": "Trech.Methods.Hysteresis"}
+      ],
+      "conformance": {"test": "tests/test_formal_laws.cpp", "checks": ["hysteresis.rule", "hysteresis.zero_margin", "hysteresis.regret_le_margin", "hysteresis.antitone", "hysteresis.engine_select", "hysteresis.select_le_leader", "hysteresis.advantage_of_leave", "hysteresis.no_margin_negative_control"]}
+    },
+    {
       "id": "domains.routing_partition",
       "role": "method_property",
       "statement": "The domain learner's routing tree sends every row to exactly one current domain: the leaves' regions are disjoint and cover the input, so the per-domain row counts add up to the batch; replacing one leaf by a subtree (a split) or a split node by a leaf (a merge) changes the domain only of rows that were in the replaced domains.",

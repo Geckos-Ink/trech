@@ -92,7 +92,7 @@ statistics favour it.
    - **Error learning.** One `DomainLearner` per method learns its log error from the cells it
      predicted, before the call is learned.
    - **Two policies.** The learned per-domain selection leaves the recent leader only when the
-     predicted advantage exceeds the error learners' own uncertainty. It is applied while it
+     predicted advantage exceeds the error learners' own uncertainty (`Trech.Methods.Hysteresis`). It is applied while it
      beats the recent leader (lowest decayed log error) on both the decayed log-ratio and the
      decayed total squared error.
    - **Prior.** Before any evidence, the lower median of distinct candidate predictions is used.

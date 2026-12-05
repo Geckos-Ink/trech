@@ -69,6 +69,10 @@ struct MethodArbiterResult {
   std::vector<std::uint8_t> unseen;
   std::vector<double> value;            // [element][output] of the selected method
   std::vector<double> predictedError;   // [element][method], NaN when no law yet
+  // Per method: the decayed prequential variance (log units) of its error learner when this
+  // call selected, +inf before the learner is graded. The hysteresis margin is
+  // sqrt(variance[best] + variance[leader]) (arbiterLeavesLeader).
+  std::vector<double> errorVariance;
   std::string policy;                   // "learned_domains", "recent_leader" or "candidate_median"
   std::string leader;                   // method with the lowest decayed realized error
   bool graded = false;
@@ -77,6 +81,13 @@ struct MethodArbiterResult {
   double arbitratedRmse = 0.0, oracleRmse = 0.0;
   nlohmann::json report;                // learner call: domains with their winning method
 };
+
+// The learned policy's hysteresis (Trech.Methods.Hysteresis, formal/Trech/Methods/Hysteresis.lean):
+// an element leaves the leader for the method with the lowest predicted log error only when
+// bestLog + sqrt(bestVariance + leaderVariance) < leaderLog. False (keep the leader) when the
+// advantage is not larger, a variance is infinite (an ungraded learner: no evidence, infinite
+// margin) or any value is NaN.
+bool arbiterLeavesLeader(double bestLog, double leaderLog, double bestVariance, double leaderVariance);
 
 class MethodArbiter {
  public:
