@@ -22,16 +22,15 @@ dated record below, and queue its residuals in the same change.
 
 - **P1** · R3 · Row 2 — CNT material → device → circuit cascade (cheap deterministic scenarios with validation cases). ([detail](#scenario-migration-ledger--exact-authored-laws-and-learned-targets))
 - **P1** · R3 · Row 3 — magnetic-resonance forward dynamics. ([detail](#scenario-migration-ledger--exact-authored-laws-and-learned-targets))
-- **P1** · R3 · Row 6 remainder — osmosis membrane response: replace the authored `referenceIntegrateMembrane` pressure/area/bending law with membrane-node operators (efflux promoted 2026-07-26; osmotic particle velocity response and channel passage promoted 2026-11-26). A per-substep `ctx.evolve` candidate (`osmotic_membrane_operator`, `membrane_source=operator`) landed 2026-12-05 and failed promotion: against a shadow teacher under the same pressures, four of six seeds track closely, but seeds 404 and 505 settle into a different fold pattern (worst vertex gap 2.7 and 7.7 on a radius of 28, volume gap 9 % and 17 %), three seeds including the default meet area/volume gradients outside the trained range (so `osmotic_membrane_operator_tracks_teacher` and the pair's zero-OOD gate fail), every seed folds slightly shallower than the teacher, and the run costs 48 s against 17 s. Controls show the law's own fold-phase sensitivity (10⁻³ start → 1.17) and a constant +10⁻⁶ bias (≤ 0.33) are too small to explain it; two DAgger rounds each found new out-of-hull states. Next: a fit that stays accurate in strongly folded and radius-bound states (sample them deliberately, more capacity, or an input form that extrapolates, such as rates scaled by the per-vertex derivatives), then re-grade over ≥ 6 seeds and flip `membrane_source` and `PROMOTED`. Re-check the granularity (one call per tick) when it passes. ([detail](#scenario-migration-ledger--exact-authored-laws-and-learned-targets))
 - **P2** · R3 · Seed-averaged osmotic pair: `osmotic_operators_match_reference` grades one trajectory per side, so its water/shrink tolerances (10 molecules, 0.20) are set from a three-seed sweep. Over seeds 31073101/101/202 the operator's mean shrink was 0.43 against the reference's 0.49 (0.405/0.324/0.550 vs 0.423/0.500/0.557), a possible low bias from the motion operator's residual glucose drift (≈0.013). Grade the means over ≥8 seeds per side and tighten the tolerances. ([detail](#scenario-migration-ledger--exact-authored-laws-and-learned-targets))
-- **P2** · R2 · The osmotic operators take no particle-derived input: the bath runs on a 0 MeV geantino and the velocity and passage responses (and the membrane candidate) are distilled from the authored teacher alone. Condition them on Geant4-derived material facts, as the efflux crossing operator does with attenuation coefficients and event activation. ([detail](#scenario-migration-ledger--exact-authored-laws-and-learned-targets))
+- **P2** · R2 · The osmotic operators take no particle-derived input: the bath runs on a 0 MeV geantino and the velocity and passage responses (and, since 2026-12-05, the membrane response) are distilled from the authored teacher alone. Condition them on Geant4-derived material facts, as the efflux crossing operator does with attenuation coefficients and event activation. ([detail](#scenario-migration-ledger--exact-authored-laws-and-learned-targets))
 - **P3** · R3 · The osmotic channel-passage operator's clamped verdict is inexact for 23 of 178,761 fresh rows more than 0.05 from the size threshold, all of them a very small (radius ≈0.2) wrong-polarity molecule in a very wide channel (≈1.15). No declared species is there; fix it before the queued pore-width runs reach that corner. ([detail](#scenario-migration-ledger--exact-authored-laws-and-learned-targets))
 - **P2** · R3 · The promoted efflux operators let one essential (retained) molecule cross at seed 201 (29/30 retained, `essentials_retained` false; found 2026-11-22 while pairing the closed-loop deploy run). The suite runs only the default seed, where 30/30 hold. Grade the crossing operator's selectivity over several seeds and fix the leak in the operator, not with a JS guard. ([detail](../../engine/inference/ROADMAP.md#efflux-closed-loop-deployment-2026-11-22))
 - **P2** · R3 · Row 4 — catalytic and oscillatory chemistry (elephant's toothpaste, Briggs–Rauscher). ([detail](#scenario-migration-ledger--exact-authored-laws-and-learned-targets))
 - **P2** · R3 · Row 7 — lava lamp and two-liquid phase/transport (needs the bounded integrator prerequisite). ([detail](#scenario-migration-ledger--exact-authored-laws-and-learned-targets))
 - **P2** · R3 · Row 8 — molecular water, PBF water and pressure baths (needs the bounded integrator prerequisite). ([detail](#scenario-migration-ledger--exact-authored-laws-and-learned-targets))
 - **P2** · R3 · Row 1 — polyurethane mechanics and shared foam bonds (candidate implemented, promotion failed). ([detail](#scenario-migration-ledger--exact-authored-laws-and-learned-targets))
-- **P3** · R3 · The osmotic membrane candidate is shadow-graded at the default constants only (suite and six-seed sweep) and fresh-run rechecked at two conditions; its training rows pair harvested geometry with constants redrawn over the declared ranges. The fresh recheck (seeds 61/62) gives R² 0.99988 but an error 1.9× the carried holdout RMSE (`sigma_calibration` warn), mostly from the new condition. Before promotion, also grade shadow rollouts at the corners of the declared ranges (for example the lowest area stiffness with the highest pressure mobility). ([detail](#scenario-migration-ledger--exact-authored-laws-and-learned-targets))
+- **P2** · R3 · Osmotic membrane operator beyond the default constants (promoted 2026-12-05, twelve seeds at the default constants within a worst gap of 0.19). At six corners of the declared constant ranges every run reports out-of-domain inferences (a constant exactly on its declared edge lies just outside the drawn training values) and the all-edges corner (seed 404, area stiffness 1.5, pressure mobility 1600, bend 0.002, mobility 9) misses the volume gate (0.058 against 0.03; worst gap 1.27). The fresh recheck at a new condition (seeds 61/62) gives R² 0.99998 but an error 4.2× the carried holdout RMSE (`sigma_calibration` warn). Draw the relabelled constants slightly past the declared edges, add corner rollouts to the DAgger rounds, carry an error bar measured on varied-condition runs, and grade the corners in the suite. ([detail](#scenario-migration-ledger--exact-authored-laws-and-learned-targets))
 - **P3** · R3 · Extend `efflux_first_order_kinetics` and `osmotic_shift_observed` with independent compound, concentration, temperature and pore-width runs; grade selectivity, clearance rate/half-life, flux direction, pressure delta, turgor/crenation and solute retention (the open part of row 6). ([detail](#scenario-migration-ledger--exact-authored-laws-and-learned-targets))
 
 ## Scenario migration ledger — exact authored laws and learned targets
@@ -113,7 +112,7 @@ needs.
   cathodes and recovers all 180 waters. `h2o_cycle_operator_matches_reference` passes 4/4 observer
   gaps and 22/22 trust/accounting checks; the original conservation/Geant4 gate remains green.
 
-- [partial: efflux promoted 2026-07-26; osmotic particles promoted 2026-11-26; membrane candidate 2026-12-05, not promoted] **6 — Cellular efflux and osmosis**
+- [x] **6 — Cellular efflux and osmosis** (efflux promoted 2026-07-26; osmotic particles 2026-11-26; osmotic membrane 2026-12-05; validation breadth stays queued)
   ([`testscenario_efflux.js`](../../../examples/scenarios/testscenario_efflux/testscenario_efflux.js),
   [`testscenario_osmotic.js`](../../../examples/scenarios/testscenario_osmotic/testscenario_osmotic.js)).
   **Efflux landed:** `physics_source=operator` is now the default. A committed micro
@@ -143,8 +142,9 @@ needs.
   output the new velocity directly carried a 0.008 glucose bias, which the velocity memory
   amplified 25× into a drift that pinned outside glucose to a bath wall and stopped the shrink;
   the committed fit learns the velocity change on mirrored (−v, −noise) pairs.
-  **Osmosis remains:** replace the `integrateMembrane` (now `referenceIntegrateMembrane`)
-  pressure/area/bending response with membrane-node operators (candidate below, not promoted); pores and inside/outside accounting remain declared topology.
+  **Osmotic membrane landed (2026-12-05):** the retired `integrateMembrane` (now
+  `referenceIntegrateMembrane`) pressure/area/bending response is a membrane-node operator (record
+  below); pores and inside/outside accounting remain declared topology.
   **Cost study (2026-11-28)** before choosing the operator's granularity:
   [`scripts/bench_membrane_operator_cost.py`](../../../scripts/bench_membrane_operator_cost.py),
   report [`docs/validation/membrane_operator_cost.json`](../../../docs/validation/membrane_operator_cost.json).
@@ -207,8 +207,21 @@ needs.
   2.71 and 7.65 on 404/505, OOD on three, shallower folds on all six; all nine scenario flags on
   every run. Controls: authored law against itself (10⁻⁹ start: no growth; 10⁻³: worst 1.17,
   volume 0.004) and with a +10⁻⁶ rate offset (≤ 0.33). Candidate run 48 s vs 17 s. Fresh-run
-  recheck recipe at seeds 61/62. Blockers and next steps are the P1 queue item.
-  [User guide](../../../docs/scenarios/testscenario_osmotic-todo.md#the-membrane-operator-candidate-2026-12-05)
+  recheck recipe at seeds 61/62.
+  **Membrane operator promoted (2026-12-05, same day).** The engine gained a basis output head
+  (`network.basis` in `generic_surrogate_v2`; C++ `parseBasis`/`predictBasis`, trainer
+  `--basis-terms`, [`basis_head.py`](../../../tools/torch/trech_torch/basis_head.py)): each output is
+  network-inferred coefficients times raw term values, so terms never leave the trained region and
+  are skipped by coverage. Refitted as linear in `dvolume_drho`, `darea_drho`, `bend` with
+  coefficients from the eight shared inputs (same three DAgger rounds, float64): holdout RMSE
+  5.1e-7, R² 0.999998. A first basis fit with a bias channel learned a −3e-7 offset and drifted
+  seed 404 (worst 2.0); without it, twelve seeds (31073101, 101–505, 606–1111) track the shadow
+  within worst 0.012–0.186, volume gap ≤ 0.007, zero OOD, all nine flags. `membrane_source`
+  defaults to `operator`, `PROMOTED` is True and the law audit lists the scenario
+  `operator_backed` (purity grade C → B). Per-workspace coefficient memo (exact, keyed by model,
+  load and bitwise inputs) cut the run from 51 s to 21.6 s (authored membrane 15.4 s). Corners and
+  the recheck's sigma warning are the P2 queue item.
+  [User guide](../../../docs/scenarios/testscenario_osmotic-todo.md#the-membrane-operator-2026-12-05)
   Extend `efflux_first_order_kinetics` and `osmotic_shift_observed` with independent compound,
   concentration, temperature and pore-width runs; grade selectivity, clearance rate/half-life,
   flux direction, pressure delta, turgor/crenation and solute retention.

@@ -342,10 +342,10 @@
       "holdout_n": 200976,
       "holdout_r2_min": 1.0,
       "inputs": 11,
-      "kind": "generic_surrogate_v1",
+      "kind": "generic_surrogate_v2",
       "measured": false,
       "outputs": 1,
-      "parameter_count": 4993,
+      "parameter_count": 4931,
       "path": "data/discrete_operators/osmotic_membrane_operator.json",
       "problems": [],
       "profile": {
@@ -358,9 +358,9 @@
         "prediction_interval": false,
         "scale_bands": true
       },
-      "sha256": "0d69f461bf5eceaacaaf9c1d614e34df1e7eda76640e4a96f1b6a2d6bb0f2183",
+      "sha256": "6d18c79006229b90adc08a892934fb74fcf9bd2b066072c988f71e511d615c3c",
       "status": "pass",
-      "structure": "mlp(64x2,silu)",
+      "structure": "mlp(hidden=64,64,silu)+basis(3)",
       "trust": "complete"
     },
     {

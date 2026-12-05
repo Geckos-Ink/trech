@@ -866,8 +866,8 @@
    "families": [
     "fluid"
    ],
-   "grade": "C",
-   "physics_status": "operator_partial",
+   "grade": "B",
+   "physics_status": "operator_backed",
    "validation": "pass"
   },
   "testscenario_pascal": {

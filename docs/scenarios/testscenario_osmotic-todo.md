@@ -40,10 +40,11 @@ JavaScript keeps what is structure or numerical machinery: pore placement, the c
 species declarations, free flight (x += v·dt), the bath walls, the reflection of a molecule that
 does not cross, and pressure scoring. The retired laws are `reference*` functions, run only with
 `--param physics_source='"reference"'`, and the reference run reproduces the previous output
-byte for byte. **The membrane's response is still the authored law by default**
-(`referenceIntegrateMembrane`): the pressure, area and bending terms that shrink and fold the
-cell. A trained membrane operator exists since 2026-12-05 as an opt-in candidate that has not
-passed promotion; see [the membrane operator candidate](#the-membrane-operator-candidate-2026-12-05).
+byte for byte. **Since 2026-12-05 the membrane's response is an operator too**: the pressure,
+area and bending terms that shrink and fold the cell come from a learned per-vertex operator,
+and the retired `referenceIntegrateMembrane` law runs only with
+`--param membrane_source='"reference"'` or on the reference path; see
+[the membrane operator](#the-membrane-operator-2026-12-05).
 
 ### Harvesting membrane-node training rows
 
@@ -66,10 +67,10 @@ stiffnesses, the substep duration and the radius bounds are shared by all rows i
 Version 2 (2026-12-05) renamed `area`, `area0` and `mobility` to these membrane-specific names
 and added `membrane_source`.
 
-By default the authored law moves the membrane and its own updates are recorded. With
-`membrane_source=operator` the operator candidate moves the membrane and the authored law labels
-each visited state without being applied: `d_rho_dt` and `rho_after` are what the law *would*
-have done there. That second mode is how the operator was trained on its own rollouts (below).
+By default the operator moves the membrane and the authored law labels each visited state
+without being applied: `d_rho_dt` and `rho_after` are what the law *would* have done there. That
+mode is how the operator was trained on its own rollouts (below). With
+`membrane_source=reference` the authored law moves the membrane and its own updates are recorded.
 
 Use the standard trainer's `--source hook_emits --tag osmotic_membrane_teacher --expand rows`
 arguments to merge the shared inputs into each row. Split by complete runs and use
@@ -86,14 +87,13 @@ membrane conditions. Their defaults are the values the scenario always used:
 | `membrane_area_stiffness` | 3.0 | 1.5–5 | Weight of the lipid-area change (A/A0 − 1)² |
 | `membrane_bend_stiffness` | 0.004 | 0.002–0.007 | Weight of the umbrella bending energy |
 
-### The membrane operator candidate (2026-12-05)
+### The membrane operator (2026-12-05)
 
 A learned micro `ctx.evolve` operator,
 [`osmotic_membrane_operator`](../../data/discrete_operators/osmotic_membrane_operator.json)
-(role `osmotic_membrane_response`), can move the membrane instead of the authored law. It runs
-only with `--param membrane_source='"operator"'` (and operator particles): it **failed
-promotion** (results below), so the authored law stays the default. Each of the six substeps per
-tick makes one call over the 642 vertices:
+(role `osmotic_membrane_response`), moves the membrane by default. The retired law runs with
+`--param membrane_source='"reference"'` and always on the strict `physics_source=reference` path.
+Each of the six substeps per tick makes one call over the 642 vertices:
 
 * **Inputs per vertex:** the volume derivative `dvolume_drho`, the area derivative `darea_drho`
   and the umbrella bending term `bend`. The engine's mesh methods compute them
@@ -105,14 +105,24 @@ tick makes one call over the 642 vertices:
   result inside the declared radius bounds (0.45–1.25 of the initial radius). The scenario
   counts a vertex that the bound held as a clamp hit, as the retired law did.
 
-On that path, how the pressure, area and bending terms combine into motion is the operator's.
-The authored law is `referenceIntegrateMembrane`, used by default and always on the strict
-`physics_source=reference` path. Both write the same emits as before the change, byte for byte
-over 1,500 ticks, except the final summary's new membrane fields.
+How the pressure, area and bending terms combine into motion is the operator's. With
+`membrane_source=reference`, and on the reference path, the output is byte for byte what the
+scenario wrote before the operator existed (checked over 1,500 ticks), apart from the final
+summary's new membrane fields.
+
+**Its form: a basis head.** The operator is linear in the three per-vertex inputs, with
+coefficients a network infers from the shared inputs:
+`d_rho_dt = c₁·dvolume_drho + c₂·darea_drho + c₃·bend`. This is the engine's
+[basis output head](../inference/ml_models.md#basis-output-head-linear-in-chosen-inputs). A strongly
+folded vertex with steep gradients therefore never takes the network outside the states it
+learned: the network sees only the membrane-wide context, and the gradients only multiply its
+coefficients. There is no constant term: a vertex with no volume, area or bending gradient does
+not move. Because every vertex in one call shares its context, the engine computes the
+coefficients once per call and reuses them (an exact saving: the same doubles).
 
 **How it was trained.** `python3 tools/torch/distill_discrete_scenario_operators.py --only
-osmotic_membrane_operator` (needs `build/rel/trech`, about 30 minutes) builds it in three rounds
-(a scheme known as DAgger):
+osmotic_membrane_operator` (needs `build/rel/trech` and torch; about 75 minutes) builds it in
+three rounds (a scheme known as DAgger):
 
 1. Round 0 harvests six full runs moved by the retired law (seeds 41–46) at six membrane
    conditions, and fits on them.
@@ -121,20 +131,14 @@ osmotic_membrane_operator` (needs `build/rel/trech`, about 30 minutes) builds it
    both sets.
 3. Round 1's operator moves six more runs (seeds 241–246), and the final fit uses all eighteen.
 
-A membrane the operator folds slightly differently reaches states the retired law never did:
-steeper area gradients and sharper bends. After round 0, rollouts met `darea_drho` or `bend`
-values outside the trained range on up to 0.19 % of inferences. After one rollout round, two of
-six graded seeds still did during the fold phase, and settled into a different fold pattern from
-the teacher's (below), so a second rollout round was added.
-
 Most training rows keep the harvested geometry and pressures but redraw the four constants over
 their declared ranges and the as-built area within ±0.3 %, with the retired law's rate at that
-point as the target. The operator therefore reads the constants instead of memorising six
-conditions. The holdout is four runs it never saw, graded on their unaltered teacher rows: seeds
-51 and 52 (retired law, their own conditions) and 151 and 251 (rollouts of the intermediate
-operators). The network is a 2×64 SiLU MLP, trained by full-batch Adam for 20,000 steps with an
-annealed step. Steps matter here: in a trial fit, 4,000 steps left a holdout error 3.5 times
-larger than 20,000.
+point as the target, so the operator reads the constants instead of memorising six conditions.
+The holdout is four runs it never saw, graded on their unaltered teacher rows: seeds 51 and 52
+(retired law, their own conditions) and 151 and 251 (rollouts of the intermediate operators).
+The coefficient network is a 2×64 SiLU MLP over the eight shared inputs, fitted in float64 by
+full-batch Adam for 20,000 steps with an annealed step. Holdout error: 5.1 × 10⁻⁷ per tick
+(R² 0.999998) against a typical rate of 4 × 10⁻⁴.
 
 **How it is graded.** Particle motion is chaotic, so two runs of the same seed with different
 membrane laws soon follow different particle histories, and a single-seed comparison measures
@@ -143,45 +147,40 @@ second membrane, advanced by the retired law under the *same* measured pressures
 runs beside the operator's membrane and never acts on the particles. The final summary then
 carries `membrane_shadow`: the per-vertex RMS radius gap (mean and worst over the run), the
 largest volume-fraction gap, both membranes' shrink, crenation depth, area drift and clamp hits,
-and a gap series every 500 ticks. The suite runs the candidate this way
-(`out_osmotic_membrane_operator`), and the case `osmotic_membrane_operator_tracks_teacher` grades
-it. It reports `info` while the candidate is not the default and becomes a failing gate once it
-is.
+and a gap series every 500 ticks. The suite runs it (`out_osmotic_membrane_operator`), and the
+case `osmotic_membrane_operator_tracks_teacher` fails if the worst gap exceeds 1.5 (mean 0.5),
+the volume gap 0.03, the crenation gap 2.0 or the area drift 0.02, or if any inference is out of
+domain or non-finite.
 
-**Results (2026-12-05).** The final fit's holdout error is 2.8 × 10⁻⁶ per tick (R² 0.99995)
-against a typical rate of 4 × 10⁻⁴. Six seeds with the shadow teacher, default constants:
+**Results (2026-12-05).** Twelve seeds with the shadow teacher at the default constants, on a
+radius of 28:
 
-| Seed | Worst vertex gap (radius 28) | Worst volume gap | Shrink, operator / teacher | Crenation depth, operator / teacher | Out-of-domain inferences |
-| --- | --- | --- | --- | --- | --- |
-| 31073101 | 0.84 | 0.008 | 0.447 / 0.449 | 15.44 / 15.53 | 6,970 |
-| 101 | 0.19 | 0.008 | 0.348 / 0.352 | 12.92 / 13.02 | 0 |
-| 202 | 0.07 | 0.003 | 0.566 / 0.567 | 18.95 / 18.97 | 0 |
-| 303 | 0.56 | 0.018 | 0.430 / 0.431 | 15.59 / 15.79 | 0 |
-| 404 | 2.71 | 0.093 | 0.476 / 0.470 | 18.09 / 19.61 | 39,485 |
-| 505 | 7.65 | 0.166 | 0.334 / 0.255 | 14.99 / 17.83 | 32,040 |
+| Seeds | Worst vertex gap | Worst volume gap | Crenation, operator vs teacher | Out-of-domain inferences |
+| --- | --- | --- | --- | --- |
+| 31073101, 101, 202, 303, 404, 505 | 0.021–0.059 | ≤ 0.0018 | within 0.04 | 0 |
+| 606, 707, 808, 909, 1010, 1111 | 0.012–0.186 | ≤ 0.0069 | within 0.01 | 0 |
 
-Every run keeps all nine `osmotic_shift_observed` flags. Four seeds follow the teacher closely.
-On 404 and 505 the gap opens during the fold phase (ticks 1,000–2,000) and stays open: the two
-membranes settle into different fold patterns, and there the teacher folds onto the radius bound
-while the operator does not. Each run that diverges, and the default seed, met area or volume
-gradients outside the trained range. On all six seeds the operator folds slightly less deeply
-than the teacher.
+Every run keeps all nine `osmotic_shift_observed` flags. For scale, the authored law against
+itself, started 10⁻³ away, reaches a worst gap of 1.17 during folding. Cost: the default run takes
+21.6 s against 15.4 s with the authored membrane, on the same machine.
 
-Two controls separate the operator's error from the law's own sensitivity:
-
-* *The authored law against itself.* A shadow started 10⁻⁹ away never departs. Started 10⁻³ away,
-  the gap grows during folding to at most 1.17 (volume gap 0.004) and then shrinks again. The
-  fold phase amplifies differences, but not to the 404/505 gaps.
-* *A constant bias.* The fit's mean error is about +1 × 10⁻⁶ per tick (outward). The authored
-  law with that offset added stays within 0.33 of an unbiased shadow on 404, 505, 101 and the
-  default seed. The divergence therefore comes from state-dependent error in strongly folded
-  states, not from the bias.
-
-Each rollout round found new states outside the trained range instead of closing it, so more
-rounds of the same kind are unlikely to be enough. Cost: the candidate's default run takes 48 s
-against 17 s for the authored law on the same machine. What blocks promotion, and what to try
-next, is queued in the
+**Beyond the default constants.** Six runs at the corners of the declared ranges (for example the
+lowest area stiffness with the highest pressure mobility) still keep all nine flags, and five
+of the six stay inside the gap gates. The most extreme corner, all four constants at their edges,
+reaches a worst gap of 1.27 and a volume gap of 0.058, above the 0.03 gate. Every corner run
+reports out-of-domain inferences, because a constant exactly at the edge of its declared range
+lies just outside the drawn training values. A fresh-run recheck at a new condition (seeds 61
+and 62) gives R² 0.99998 but an error 4.2 times the carried holdout error. Both are queued in the
 [migration ledger](../../AGENTS/scenarios/migrations/ROADMAP.md#priority-queue).
+
+**The first candidate (same day, not promoted).** The first operator was a plain 2×64 MLP that took the
+three gradients as ordinary inputs. Its holdout error was 2.8 × 10⁻⁶, yet two of six seeds
+settled into a different fold pattern from the teacher's (worst gap 2.7 and 7.7, volume gap 0.09
+and 0.17), and three seeds met `darea_drho` values outside the trained range. Each DAgger round found
+new out-of-range states instead of closing them. The basis head removed that failure. A first
+basis fit with a constant term still let seed 404 drift (worst gap 2.0): its constant had
+learned an offset of −3 × 10⁻⁷ per tick that slowly shrank the membrane. Dropping the constant
+term removed the offset.
 
 ### Cost of a membrane operator (2026-11-28)
 

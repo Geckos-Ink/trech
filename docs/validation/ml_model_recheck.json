@@ -935,16 +935,16 @@
    "producer_reproduces_holdout": null,
    "r2": {
     "d_rho_dt": {
-     "carried": 0.999953,
-     "fresh": 0.99988
+     "carried": 0.999998,
+     "fresh": 0.999982
     }
    },
-   "recipe_hash": "sha256:041a6665d42e7f83",
-   "sha256": "0d69f461bf5eceaacaaf9c1d614e34df1e7eda76640e4a96f1b6a2d6bb0f2183",
+   "recipe_hash": "sha256:f9d8216377b0a61a",
+   "sha256": "6d18c79006229b90adc08a892934fb74fcf9bd2b066072c988f71e511d615c3c",
    "sigma": {
     "d_rho_dt": {
-     "test_over_carried_rmse": 1.93643,
-     "within_1_sigma": 0.675175
+     "test_over_carried_rmse": 4.19779,
+     "within_1_sigma": 0.499224
     }
    },
    "status": "warn",

@@ -2215,7 +2215,7 @@ class OsmoticShiftObserved(ValidationCase):
 
 
 class OsmoticMembraneOperatorTracksTeacher(ValidationCase):
-    """The membrane operator candidate against a shadow teacher under identical forcing.
+    """The membrane operator against a shadow teacher under identical forcing.
 
     The suite's `out_osmotic_membrane_operator` run (`membrane_source=operator`,
     `shadow_membrane_teacher=true`) advances a second membrane by the authored pressure/area/bending
@@ -2223,21 +2223,21 @@ class OsmoticMembraneOperatorTracksTeacher(ValidationCase):
     cannot hide or fake a membrane-law gap: the two membranes see the same inputs every tick and
     differ only through their own laws.
 
-    This is the candidate's promotion gate. While `PROMOTED` is False (the scenario's
-    `membrane_source` still defaults to `reference`) an unmet gate reports `info`, not `fail`;
-    flip it in the change that makes the operator the default.
+    This was the operator's promotion gate, met on 2026-12-05 (basis-head operator, six seeds);
+    with `PROMOTED` True an unmet gate fails. Setting it False would report `info` again, for a
+    future candidate that is not yet the default.
     """
 
     name = "osmotic_membrane_operator_tracks_teacher"
     description = (
-        "Promotion gate of the osmotic cell's micro ctx.evolve membrane operator candidate: it is "
+        "The osmotic cell's micro ctx.evolve membrane operator (the default since 2026-12-05) is "
         "graded against a shadow membrane the authored referenceIntegrateMembrane law advances "
         "under the same measured pressures for the whole run (per-vertex radius gap, "
         "volume-fraction gap, crenation depth, lipid-area drift, no out-of-domain or non-finite "
-        "step). Reports info while the candidate is not the default."
+        "step)."
     )
     category = "biology"
-    PROMOTED = False
+    PROMOTED = True
     # Bounds from the 2026-12-05 controls (migration ledger row 6): the authored law against itself
     # with a 1e-3 initial radius perturbation reached a worst gap of 1.17 and a volume gap of
     # 0.004, so gaps up to that size are the law's own sensitivity during folding.

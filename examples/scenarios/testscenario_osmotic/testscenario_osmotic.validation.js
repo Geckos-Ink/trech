@@ -34,7 +34,7 @@ TRECH_VALIDATIONS["testscenario_osmotic"] = {
     {"id": "membrane_stable", "tag": "final_summary", "field": "validation.membrane_stable", "op": "eq", "expected": true}
   ],
   "physics_status": "operator_backed",
-  "limitations": "The pressure-driven, area-conserving membrane response (referenceIntegrateMembrane) is still an authored law by default; its distilled operator candidate (membrane_source=operator) failed promotion against a shadow teacher membrane. Particle velocity response and channel passage are distilled operators (not measurements) and take no particle-derived (Geant4) input.",
+  "limitations": "The pressure-driven, area-conserving membrane response is a distilled ctx.evolve operator (basis head, linear in the per-vertex gradients) graded against a shadow teacher membrane at the default constants over six seeds; its targets are the retired authored law, not measurements. Particle velocity response and channel passage are distilled operators (not measurements) and take no particle-derived (Geant4) input.",
   "reference": "tools/validation/trech_validation/cases.py"
 };
 

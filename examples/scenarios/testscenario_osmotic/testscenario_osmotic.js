@@ -42,12 +42,13 @@
 // placement, channel width/polarity, species size/polarity), the bath walls,
 // the membrane reflection and pressure scoring. The retired JS laws are
 // `reference*` and run only with `physics_source=reference`. The membrane's
-// pressure/area/bending response is still the authored
-// `referenceIntegrateMembrane` law by default (migration ledger row 6). A learned
-// micro `ctx.evolve` candidate runs with `membrane_source=operator`: one call
-// per substep gives every vertex's radial rate from the engine-computed mesh
-// geometry, the measured pressures and the membrane's declared constants. It
-// failed promotion (2026-12-05; see docs/scenarios/testscenario_osmotic-todo.md).
+// pressure/area/bending response is a learned micro `ctx.evolve` operator
+// (`membrane_source=operator`, the default since 2026-12-05; migration ledger
+// row 6): one call per substep gives every vertex's radial rate from the
+// engine-computed mesh geometry, the measured pressures and the membrane's
+// declared constants. The retired law is `referenceIntegrateMembrane`, reachable
+// with `membrane_source=reference` or `physics_source=reference`
+// (docs/scenarios/testscenario_osmotic-todo.md).
 //
 // The scenario is reproducible because both Geant4 and the hook RNG are
 // seeded; no wall-clock or external state is consulted.
@@ -361,7 +362,7 @@ function membraneGeometry(membrane, dV, dA) {
   return TRECH_MESH_GEOMETRY(membrane.meshId, membrane.rho, dV, dA);
 }
 
-// Authored membrane law (membrane_source=reference, the default, and always on the strict
+// Retired authored membrane law (membrane_source=reference, and always on the strict
 // reference path): the residual law of migration ledger row 6 and the teacher of
 // osmotic_membrane_operator. One substep's radial step of every vertex, subtracted from
 // its radius: overdamped descent of the pressure work, the lipid-area penalty and bending.
@@ -429,7 +430,7 @@ function observeTeacherOnOperatorState(membrane, substep, area, dV, dA, bend, pr
   observeSubstep(substep, area, membrane.rho.slice(), after, dV, dA, bend, radialSteps);
 }
 
-// The membrane's response with membrane_source=operator (a candidate, not yet the default): a
+// The membrane's response with membrane_source=operator (the default since 2026-12-05): a
 // learned micro ctx.evolve operator gives each vertex's radial rate
 // d_rho_dt. JS keeps the declared structure and numerical machinery: the mesh geometry (the
 // engine's TRECH_MESH_GEOMETRY / TRECH_MESH_UMBRELLA methods supply each vertex's volume and area
@@ -1310,9 +1311,9 @@ globalThis.TRECH_HOOKS = {
     const stages = [motionStage, crossingStage].concat(membraneSource === "operator" ? [membraneStage] : []);
     const inferenceCount = state.thermostatInferences + state.crossingInferences + state.membraneInferences;
     const operatorTrust = physicsSource === "operator" ? {
-      // The particle state (motion and side) is advanced by operators only. The membrane's shape
-      // is the authored referenceIntegrateMembrane law (named below) unless the membrane
-      // operator candidate runs (membrane_source=operator).
+      // The particle state (motion and side) is advanced by operators only, and by default so is
+      // the membrane's shape; membrane_source=reference restores the authored
+      // referenceIntegrateMembrane law (named below).
       authored_state_law: false,
       remaining_authored_laws: membraneSource === "operator" ? [] : ["referenceIntegrateMembrane"],
       domain_measured: stages.every((stage) => !!(stage && stage.domainMeasured)),
@@ -1382,7 +1383,7 @@ globalThis.TRECH_HOOKS = {
         out_of_domain_inputs: Object.keys(state.operatorOodInputs).sort(),
         starved_inputs: Object.keys(state.operatorStarvedInputs).sort(),
         membrane_law: membraneSource === "operator"
-          ? "operator candidate " + MEMBRANE_MODEL : "authored referenceIntegrateMembrane"
+          ? "operator " + MEMBRANE_MODEL : "authored referenceIntegrateMembrane"
       },
       late_mean_kinetic_energy: lateMeanKE,
       tick: state.tick,

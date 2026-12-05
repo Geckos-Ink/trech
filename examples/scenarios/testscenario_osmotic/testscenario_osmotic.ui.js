@@ -3,8 +3,8 @@ TRECH_PARAMETERS({
 "physics_source": function() { return Object.assign({}, {
   label: "Osmotic physics source", group: "Inference",
   description: "operator = learned ctx.evolve particle motion + ctx.react channel passage (normal path); " +
-               "reference = retired JS Langevin/passage law for audit only. The membrane is the authored " +
-               "law on both unless membrane_source=operator.",
+               "reference = retired JS Langevin/passage law for audit only. The reference path also runs the " +
+               "retired membrane law; see membrane_source.",
   choices: ["reference", "operator"], default: "operator"
 }, {type: "choice"}); },
 "harvest_membrane_teacher": function() { return Object.assign({}, {
@@ -14,10 +14,10 @@ TRECH_PARAMETERS({
 }, {type: "boolean"}); },
 "membrane_source": function() { return Object.assign({}, {
   label: "Membrane response source", group: "Inference",
-  description: "reference = the authored pressure/area/bending law (normal path until the operator is " +
-               "promoted); operator = the learned per-vertex ctx.evolve membrane candidate. Only read with " +
+  description: "operator = the learned per-vertex ctx.evolve membrane response (normal path); " +
+               "reference = the retired authored pressure/area/bending law for audit. Only read with " +
                "physics_source=operator: the reference path is strict and always runs the authored law.",
-  choices: ["reference", "operator"], default: "reference"
+  choices: ["reference", "operator"], default: "operator"
 }, {type: "choice"}); },
 "shadow_membrane_teacher": function() { return Object.assign({}, {
   label: "Shadow membrane teacher", group: "Inference",

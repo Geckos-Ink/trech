@@ -249,6 +249,11 @@ guarantee. The trainer's `--logit-outputs` requires finite train/holdout targets
 (0,1), with no implicit clipping/pseudocounts. Existing identity/exp and unlinked-v1 paths retain
 their arithmetic and schema. See the [trainer contract](../../tools/torch/README.md).
 
+A `generic_surrogate_v2` model may instead carry a basis output head (`network.basis`): each
+output is network-inferred coefficients times the raw values of named term inputs, so it is
+exactly linear in those terms, and the coverage checks grade only the network inputs. See the
+[basis output head](../inference/ml_models.md#basis-output-head-linear-in-chosen-inputs).
+
 `generic_surrogate_v3` models are permutation-invariant set networks (DeepSets or message
 passing) over element blocks of the same flat named inputs; `ctx.predict` and the batched
 operators call them like any other model. Absent elements (mask feature ≤ 0.5) take no part.
@@ -740,8 +745,9 @@ load. Changing either after startup requires a restart.
     (`hazard_cross_out`, `hazard_cross_in`) over `inside`/`outside` molecule identity. The
     passage model infers selectivity from declared size, polarity and channel width/polarity;
     certain passage and blocking are trained past the [0,1] bound so the clamp makes them exact.
-    Its membrane response is still an authored law by default. A third micro `ctx.evolve` model,
-    a candidate that has not passed promotion, runs with `membrane_source=operator`: one call per
+    Its membrane response is a third micro `ctx.evolve` model (the default since 2026-12-05;
+    `membrane_source=reference` restores the authored law), a basis-head model linear in each
+    vertex's gradients: one call per
     substep over the 642 vertices, with the field declared as `{name: "rho", min, max}` so the
     engine's bound holds the radius, the engine's mesh methods supplying each vertex's geometry
     inputs, and `report_rates: true` so the scenario can count the vertices the bound held.

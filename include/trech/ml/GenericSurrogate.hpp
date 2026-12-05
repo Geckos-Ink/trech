@@ -5,6 +5,7 @@
 #include <memory>
 #include <string>
 #include <unordered_map>
+#include <cstdint>
 #include <vector>
 
 namespace torch::jit {
@@ -89,7 +90,11 @@ class GenericSurrogate {
   // allocating the per-layer activation buffers inside every call costs more
   // than the arithmetic does.  A Workspace carries NO state between calls --
   // every buffer is fully overwritten before it is read -- so reusing one
-  // changes nothing but the malloc traffic.
+  // changes nothing but the malloc traffic.  One exception, exact by
+  // construction: a basis-head model memoises its coefficient channels for the
+  // last network-input vector it saw (keyed by model, load and the bitwise
+  // standardized inputs), because per-element calls typically share their
+  // context; a hit returns the very doubles a recomputation would.
   struct Workspace {
     std::vector<double> a;
     std::vector<double> b;
@@ -100,6 +105,11 @@ class GenericSurrogate {
     std::vector<double> aggregate;
     std::vector<double> scratchA;
     std::vector<double> scratchB;
+    // Basis heads only: memo of the last coefficient evaluation.
+    const void* basisOwner = nullptr;
+    std::uint64_t basisSerial = 0;
+    std::vector<double> basisKey;
+    std::vector<double> basisCoefficients;
   };
 
   // Positional prediction into caller-owned storage: allocates nothing once the
@@ -431,6 +441,25 @@ class GenericSurrogate {
   std::vector<OutputAccuracy> outputAccuracy_;
   bool hasOutputAccuracy_ = false;
   std::vector<Layer> layers_;
+  // Optional v2 `network.basis` output head: the dense network sees only
+  // `basisNetworkInputs_` and emits coefficient channels; each output is the sum of
+  // its coefficients times the raw values of its term inputs (plus an optional bias
+  // channel). Term inputs never enter the network, so the response is exactly
+  // linear in them and they are left out of the coverage checks.
+  struct BasisOutput {
+    std::vector<std::size_t> terms;  // input indices multiplied by a channel each
+    bool bias = false;               // one more channel added as a constant
+    std::size_t firstChannel = 0;
+  };
+  bool hasBasis_ = false;
+  std::uint64_t loadSerial_ = 0;  // distinct per successful load (basis memo key)
+  std::vector<std::size_t> basisNetworkInputs_;
+  std::vector<double> basisChannelMean_;
+  std::vector<double> basisChannelStd_;
+  std::vector<BasisOutput> basisOutputs_;
+  std::vector<bool> basisTermInput_;  // per input: true when it is a term (not a network input)
+  bool parseBasis(const void* networkPtr, std::size_t nIn, std::size_t nOut);
+  bool predictBasis(const double* inputs, double* out, Workspace& workspace) const;
   bool valid_ = false;
 
   bool predictTorchVector(const double* inputs, std::size_t inputCount,

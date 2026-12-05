@@ -9,6 +9,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstring>
+#include <atomic>
 #include <fstream>
 #include <limits>
 #include <sstream>
@@ -402,6 +404,21 @@ bool GenericSurrogate::buildFromGeneric(const void* jsonPtr) {
   } else if (j.contains("group_lift")) {
     note_ = "group_lift requires a generic_surrogate_v3 set network";
     return false;
+  } else if (network.contains("basis")) {
+    if (!encoded) {
+      note_ = "network.basis requires generic_surrogate_v2";
+      return false;
+    }
+    if (!parseBasis(&network.at("basis"), nIn, nOut)) return false;
+    if (!parseLayers(&network.at("layers"), basisNetworkInputs_.size(), &layers_, "dense")) {
+      layers_.clear();
+      return false;
+    }
+    if (layers_.back().rows != basisChannelMean_.size()) {
+      note_ = "basis network final layer width != basis channel count";
+      layers_.clear();
+      return false;
+    }
   } else {
     if (!parseLayers(&network.at("layers"), nIn, &layers_, "dense")) {
       layers_.clear();
@@ -419,13 +436,115 @@ bool GenericSurrogate::buildFromGeneric(const void* jsonPtr) {
   }
   loadTrainingProvenance(&j);
   modelId_ = j.value("model", std::string("generic_surrogate_v1"));
+  {
+    static std::atomic<std::uint64_t> serials{0};
+    loadSerial_ = ++serials;
+  }
   valid_ = true;
   note_ = "generic model loaded (" + std::to_string(nIn) + " in -> " +
           std::to_string(nOut) + " out, " +
           (setNetwork ? std::string(networkKind()) + " over " +
                             std::to_string(set_.elements) + " elements"
                       : std::to_string(layers_.size()) + " layer(s)") +
+          (hasBasis_ ? ", basis head over " + std::to_string(basisChannelMean_.size()) +
+                           " coefficient channel(s)"
+                     : std::string()) +
           (domainMeasured_ ? ", measured domain" : "") + ")";
+  return true;
+}
+
+bool GenericSurrogate::parseBasis(const void* basisPtr, std::size_t nIn, std::size_t nOut) {
+  const auto& basis = *static_cast<const nlohmann::json*>(basisPtr);
+  auto fail = [this](const std::string& why) {
+    hasBasis_ = false;
+    basisNetworkInputs_.clear();
+    basisChannelMean_.clear();
+    basisChannelStd_.clear();
+    basisOutputs_.clear();
+    basisTermInput_.clear();
+    note_ = "network.basis " + why;
+    return false;
+  };
+  if (!basis.is_object() || !basis.contains("network_inputs") ||
+      !basis.at("network_inputs").is_array() || !basis.contains("outputs") ||
+      !basis.at("outputs").is_array() || basis.at("outputs").size() != nOut) {
+    return fail("needs network_inputs and one outputs entry per output feature");
+  }
+  auto indexOf = [this](const nlohmann::json& name) -> long {
+    if (!name.is_string()) return -1;
+    const auto it = std::find(inputNames_.begin(), inputNames_.end(), name.get<std::string>());
+    return it == inputNames_.end() ? -1 : static_cast<long>(it - inputNames_.begin());
+  };
+  std::vector<bool> isNetwork(nIn, false);
+  for (const auto& name : basis.at("network_inputs")) {
+    const long i = indexOf(name);
+    if (i < 0 || isNetwork[static_cast<std::size_t>(i)]) {
+      return fail("network_inputs must name distinct input features");
+    }
+    isNetwork[static_cast<std::size_t>(i)] = true;
+    basisNetworkInputs_.push_back(static_cast<std::size_t>(i));
+  }
+  if (basisNetworkInputs_.empty()) return fail("needs at least one network input");
+  basisTermInput_.assign(nIn, false);
+  std::size_t channels = 0;
+  for (std::size_t o = 0; o < nOut; ++o) {
+    const auto& entry = basis.at("outputs")[o];
+    if (!entry.is_object() || !entry.contains("terms") || !entry.at("terms").is_array()) {
+      return fail("outputs entries need a terms array");
+    }
+    BasisOutput out;
+    out.firstChannel = channels;
+    for (const auto& name : entry.at("terms")) {
+      const long i = indexOf(name);
+      // A term is multiplied, never fed to the network: that is what makes the
+      // response exactly linear in it (and why coverage skips it).
+      if (i < 0 || isNetwork[static_cast<std::size_t>(i)]) {
+        return fail("terms must name input features that are not network inputs");
+      }
+      if (std::find(out.terms.begin(), out.terms.end(), static_cast<std::size_t>(i)) !=
+          out.terms.end()) {
+        return fail("terms repeat an input");
+      }
+      out.terms.push_back(static_cast<std::size_t>(i));
+      basisTermInput_[static_cast<std::size_t>(i)] = true;
+    }
+    if (entry.contains("bias") && !entry.at("bias").is_boolean()) {
+      return fail("bias must be a boolean");
+    }
+    out.bias = entry.value("bias", false);
+    if (out.terms.empty() && !out.bias) return fail("an output needs terms or a bias");
+    if (outputTransforms_[o] != OutputTransform::kIdentity) {
+      return fail("outputs must use the identity transform");
+    }
+    channels += out.terms.size() + (out.bias ? 1 : 0);
+    basisOutputs_.push_back(std::move(out));
+  }
+  for (std::size_t i = 0; i < nIn; ++i) {
+    if (!isNetwork[i] && !basisTermInput_[i]) {
+      return fail("input " + inputNames_[i] + " is neither a network input nor a term");
+    }
+  }
+  auto numbers = [&](const char* key, std::vector<double>* out) {
+    if (!basis.contains(key) || !basis.at(key).is_array() || basis.at(key).size() != channels) {
+      return false;
+    }
+    for (const auto& v : basis.at(key)) {
+      if (!v.is_number() || !std::isfinite(v.get<double>())) return false;
+      out->push_back(v.get<double>());
+    }
+    return true;
+  };
+  if (!numbers("channel_mean", &basisChannelMean_) || !numbers("channel_std", &basisChannelStd_)) {
+    return fail("channel_mean/channel_std must be finite arrays, one per coefficient channel");
+  }
+  // The head replaces output destandardisation: a non-trivial output scaler would
+  // be silently ignored, so it is refused instead.
+  for (std::size_t o = 0; o < nOut; ++o) {
+    if (outputMean_[o] != 0.0 || outputStd_[o] != 1.0) {
+      return fail("models leave output_mean/output_std at 0/1");
+    }
+  }
+  hasBasis_ = true;
   return true;
 }
 
@@ -1022,6 +1141,12 @@ bool GenericSurrogate::loadImpl(const std::string& path) {
   outputAccuracy_.clear();
   hasOutputAccuracy_ = false;
   layers_.clear();
+  hasBasis_ = false;
+  basisNetworkInputs_.clear();
+  basisChannelMean_.clear();
+  basisChannelStd_.clear();
+  basisOutputs_.clear();
+  basisTermInput_.clear();
   networkKind_ = NetworkKind::kDense;
   set_ = SetNetwork{};
   groupLift_ = GroupLift{};
@@ -1274,6 +1399,63 @@ bool GenericSurrogate::predictTorchVectorImpl(const double* inputs,
   }
 }
 
+bool GenericSurrogate::predictBasis(const double* inputs, double* out,
+                                    Workspace& workspace) const {
+  const std::size_t nNet = basisNetworkInputs_.size();
+  std::vector<double>& key = workspace.a;
+  key.resize(nNet);
+  for (std::size_t k = 0; k < nNet; ++k) {
+    const std::size_t i = basisNetworkInputs_[k];
+    key[k] = (inputs[i] - inputMean_[i]) / inputStd_[i];
+  }
+  // Per-element calls usually share their network inputs (the context), so the
+  // coefficients are reused when the standardized inputs match bit for bit:
+  // the same doubles a recomputation would give, at no network cost.
+  const bool hit = workspace.basisOwner == this && workspace.basisSerial == loadSerial_ &&
+                   workspace.basisKey.size() == nNet &&
+                   std::memcmp(workspace.basisKey.data(), key.data(), nNet * sizeof(double)) == 0;
+  if (!hit) {
+    std::vector<double>* current = &workspace.a;
+    std::vector<double>* next = &workspace.b;
+    workspace.basisKey.assign(key.begin(), key.end());
+    for (const Layer& layer : layers_) {
+      next->resize(layer.rows);
+      evalLayer(layer, current->data(), next->data());
+      std::swap(current, next);
+    }
+    workspace.basisCoefficients.resize(current->size());
+    for (std::size_t c = 0; c < current->size(); ++c) {
+      workspace.basisCoefficients[c] =
+          std::fma((*current)[c], basisChannelStd_[c], basisChannelMean_[c]);
+    }
+    workspace.basisOwner = this;
+    workspace.basisSerial = loadSerial_;
+  }
+  const std::vector<double>& coefficients = workspace.basisCoefficients;
+  // Decode every output before publishing any.
+  std::vector<double>& decoded = workspace.b;
+  decoded.resize(basisOutputs_.size());
+  for (std::size_t o = 0; o < basisOutputs_.size(); ++o) {
+    const BasisOutput& head = basisOutputs_[o];
+    double value = 0.0;
+    std::size_t channel = head.firstChannel;
+    for (const std::size_t term : head.terms) {
+      value = std::fma(coefficients[channel], inputs[term], value);
+      ++channel;
+    }
+    if (head.bias) value += coefficients[channel];
+    if (!std::isfinite(value)) return false;
+    decoded[o] = value;
+  }
+  std::copy(decoded.begin(), decoded.end(), out);
+  if (trace::active()) {
+    mltrace::forward("generic_surrogate", modelPath_, networkKind(),
+                     std::vector<double>(inputs, inputs + inputNames_.size()),
+                     std::vector<double>(out, out + basisOutputs_.size()), true);
+  }
+  return true;
+}
+
 bool GenericSurrogate::predictInto(const double* inputs,
                                    std::size_t inputCount, double* out,
                                    std::size_t outCount,
@@ -1293,6 +1475,7 @@ bool GenericSurrogate::predictInto(const double* inputs,
     // Ping-pong between the two workspace buffers: after the first call each
     // resize() is a no-op, so a per-step operator over N elements performs
     // zero allocations.  Every element read below is written first.
+    if (hasBasis_) return predictBasis(inputs, out, workspace);
     std::vector<double>* current = &workspace.a;
     std::vector<double>* next = &workspace.b;
     current->resize(inputCount);
@@ -1468,6 +1651,18 @@ GenericSurrogate::Coverage GenericSurrogate::coverageVector(
   if (checkJoint) workspace.a.resize(inputNames_.size());
   for (std::size_t i = 0; i < inputNames_.size(); ++i) {
     const double x = (i < inputs.size()) ? inputs[i] : 0.0;  // missing -> 0
+    // A basis term only multiplies a coefficient, so the response is exactly linear
+    // in it at any value: it is not a coordinate of the region the network learned.
+    // Its joint coordinate is 0, as the trainer writes it in the covering centres.
+    if (hasBasis_ && basisTermInput_[i]) {
+      if (checkJoint) workspace.a[i] = 0.0;
+      if (!std::isfinite(x)) {
+        cov.outOfDomainInputs.push_back(inputNames_[i]);
+        cov.extrapolation = std::numeric_limits<double>::infinity();
+        cov.maxStandardizedDeviation = std::numeric_limits<double>::infinity();
+      }
+      continue;
+    }
     const double z = (x - inputMean_[i]) / inputStd_[i];  // std_ floored at load
     if (checkJoint) workspace.a[i] = z;
     if (!std::isfinite(x)) {

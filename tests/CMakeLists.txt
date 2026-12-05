@@ -298,6 +298,11 @@ if (Python3_Interpreter_FOUND)
     NAME trech_surrogate_output_links
     COMMAND ${TRECH_ML_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/test_surrogate_output_links.py
   )
+  # Basis output head: coefficients times raw terms, exactly linear in its terms (basis_head.py).
+  add_test(
+    NAME trech_surrogate_basis_head
+    COMMAND ${TRECH_ML_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/test_surrogate_basis_head.py
+  )
   add_test(
     NAME trech_joint_domain
     COMMAND ${TRECH_ML_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/test_joint_domain.py

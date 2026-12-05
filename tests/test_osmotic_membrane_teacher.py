@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Harvested membrane updates agree with the teacher and leave the run unchanged.
 
-Covers the three membrane/particle combinations: operator particles with the authored membrane (the
-default), the strict reference path, and operator particles with the membrane operator candidate
-(`membrane_source=operator`: the authored law labels the operator's states without being applied).
-Also checks that the validation-only shadow teacher membrane changes nothing but the
+Covers the three membrane/particle combinations: operator particles with the membrane operator (the
+default since 2026-12-05: the authored law labels the operator's states without being applied),
+operator particles with the retired authored membrane (`membrane_source=reference`), and the strict
+reference path. Also checks that the validation-only shadow teacher membrane changes nothing but the
 `membrane_shadow` summary block.
 """
 from __future__ import annotations
@@ -63,20 +63,20 @@ def main() -> None:
         assert harvest == run(binary, root / "repeat", harvest_membrane_teacher=True)
         records = [json.loads(line) for line in harvest]
         assert [line for line, rec in zip(harvest, records) if rec["tag"] != TAG] == baseline
-        verify_samples([rec["payload"] for rec in records if rec["tag"] == TAG], "operator", "reference")
+        verify_samples([rec["payload"] for rec in records if rec["tag"] == TAG], "operator", "operator")
         provenance = [json.loads(line) for line in (root / "harvest" / "trech_provenance.jsonl").read_text().splitlines()]
         config = json.loads(provenance[-1]["config_json"])
         assert config["hooks"]["inputs"]["harvest_membrane_teacher"] is True
+        authored = run(binary, root / "authored", membrane_source="reference")
+        authored_harvest = run(binary, root / "authored_harvest", membrane_source="reference",
+                               harvest_membrane_teacher=True)
+        assert [line for line in authored_harvest if json.loads(line)["tag"] != TAG] == authored
+        verify_samples([rec["payload"] for rec in map(json.loads, authored_harvest) if rec["tag"] == TAG],
+                       "operator", "reference")
         reference = run(binary, root / "reference", physics_source="reference", harvest_membrane_teacher=True)
         verify_samples([rec["payload"] for rec in map(json.loads, reference) if rec["tag"] == TAG],
                        "reference", "reference")
-        candidate = run(binary, root / "candidate", membrane_source="operator")
-        rollout = run(binary, root / "rollout", membrane_source="operator", harvest_membrane_teacher=True)
-        assert [line for line in rollout if json.loads(line)["tag"] != TAG] == candidate
-        verify_samples([rec["payload"] for rec in map(json.loads, rollout) if rec["tag"] == TAG],
-                       "operator", "operator")
-        check_shadow(candidate, run(binary, root / "shadow", membrane_source="operator",
-                                    shadow_membrane_teacher=True))
+        check_shadow(baseline, run(binary, root / "shadow", shadow_membrane_teacher=True))
 
 
 def check_shadow(baseline: list[str], shadow: list[str]) -> None:

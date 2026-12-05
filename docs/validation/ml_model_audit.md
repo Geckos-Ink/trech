@@ -39,7 +39,7 @@ Static validation of every committed `generic_surrogate` model under `data/`, `p
 | `data/discrete_operators/efflux_transport_operator.json` | mlp(64x2,silu) 20→6 | 5894 | yes | yes | yes | 0.9993 (6000) | yes | yes | false | complete | pass |
 | `data/discrete_operators/h2o_cycle_transition_operator.json` | mlp(32x2,silu) 16→2 | 1666 | yes | yes | — | 0.9973 (6000) | yes | yes | false | partial | warn |
 | `data/discrete_operators/osmotic_crossing_operator.json` | mlp(64x2,silu) 7→2 | 4802 | yes | yes | yes | 0.9693 (6000) | yes | yes | false | complete | pass |
-| `data/discrete_operators/osmotic_membrane_operator.json` | mlp(64x2,silu) 11→1 | 4993 | yes | yes | yes | 1.0000 (200976) | yes | yes | false | complete | pass |
+| `data/discrete_operators/osmotic_membrane_operator.json` | mlp(hidden=64,64,silu)+basis(3) 11→1 | 4931 | yes | yes | yes | 1.0000 (200976) | yes | yes | false | complete | pass |
 | `data/discrete_operators/osmotic_thermostat_operator.json` | mlp(64x2,silu) 10→3 | 5059 | yes | yes | yes | 0.9998 (6000) | yes | yes | false | complete | pass |
 | `data/elephants_toothpaste_cascade/macro_eruption_response.json` | linear 4→9 | 45 | — | — | — | — | — | — | — | none | warn |
 | `data/elephants_toothpaste_cascade/nano_reagent_descriptors.json` | linear 10→4 | 44 | — | — | — | — | — | — | — | none | warn |

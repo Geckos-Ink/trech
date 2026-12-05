@@ -180,6 +180,84 @@ int main() {
     }
   }
 
+  // Basis output head: the network sees only its network inputs and emits
+  // coefficient channels; each output is coefficients times raw term values (+ bias).
+  // Terms are exactly linear at any value, so coverage ignores them.
+  {
+    // c = network(s): channel 0 (term u) = 2*z_s, channel 1 (term v) = -1 + 0*z_s,
+    // channel 2 (bias) = 0.5; z_s = (s - 1) / 2, channel scalers mean [1, 0, 0], std [1, 3, 1].
+    const auto path = writeTemp(R"({
+      "model":"generic_surrogate_v2","input_features":["u","s","v"],
+      "output_features":["y"],"input_mean":[0,1,0],"input_std":[1,2,1],
+      "output_transforms":["identity"],
+      "network":{"layers":[{"weights":[[2],[-0.3333333333333333],[0]],"bias":[0,0,0.5],"activation":"none"}],
+        "basis":{"network_inputs":["s"],"outputs":[{"terms":["u","v"],"bias":true}],
+                 "channel_mean":[1,0,0],"channel_std":[1,3,1]}},
+      "input_domain":{"standardized_radius":[1,1,1]}
+    })", "test_generic_basis.json");
+    trech::ml::GenericSurrogate model;
+    expect(model.load(path), "basis-head model loads");
+    std::vector<double> y;
+    // s=3 -> z=1: coefficient for u = 2*1*1+1 = 3, for v = -1/3*3 = -1, bias 0.5.
+    expect(model.predictVector({10, 3, 4}, &y) && approx(y[0], 3 * 10 - 1 * 4 + 0.5, 1e-12),
+           "basis output is coefficients times raw terms plus bias");
+    expect(model.predictVector({1e6, 3, 0}, &y) && approx(y[0], 3e6 + 0.5, 1e-6),
+           "basis output stays linear far outside any term range");
+    {
+      // The coefficient memo is exact: one workspace across changing and repeating
+      // network inputs gives the same doubles as a fresh workspace per call.
+      trech::ml::GenericSurrogate::Workspace shared;
+      const double rows[][3] = {{10, 3, 4}, {7, 3, -2}, {1, 5, 2}, {10, 3, 4}, {-0.0, 0.0, 1}, {0, -0.0, 1}};
+      bool same = true;
+      for (const auto& row : rows) {
+        trech::ml::GenericSurrogate::Workspace fresh;
+        double a = 0, b = 0;
+        same = same && model.predictInto(row, 3, &a, 1, shared) &&
+               model.predictInto(row, 3, &b, 1, fresh) && a == b;
+      }
+      expect(same, "basis coefficient memo returns the recomputed doubles");
+      // Reloading a different model into the same object invalidates the memo.
+      double before = 0, after = 0;
+      const double row[3] = {10, 3, 4};
+      model.predictInto(row, 3, &before, 1, shared);
+      const auto other = writeTemp(R"({
+        "model":"generic_surrogate_v2","input_features":["u","s","v"],"output_features":["y"],
+        "input_mean":[0,1,0],"input_std":[1,2,1],"output_transforms":["identity"],
+        "network":{"layers":[{"weights":[[0],[0],[0]],"bias":[1,1,1],"activation":"none"}],
+          "basis":{"network_inputs":["s"],"outputs":[{"terms":["u","v"],"bias":true}],
+                   "channel_mean":[0,0,0],"channel_std":[1,1,1]}}
+      })", "test_generic_basis_other.json");
+      expect(model.load(other) && model.predictInto(row, 3, &after, 1, shared) && after == 15.0 &&
+                 before != after,
+             "reloaded basis model does not reuse the previous model's coefficients");
+      std::remove(other.c_str());
+      expect(model.load(path), "basis-head model reloads");
+    }
+    const auto cov = model.coverageVector({1e6, 2, -1e6});
+    expect(cov.inDomain && cov.outOfDomainInputs.empty(), "basis terms are not coverage coordinates");
+    const auto off = model.coverageVector({0, 7, 0});
+    expect(!off.inDomain && off.outOfDomainInputs.size() == 1 && off.outOfDomainInputs[0] == "s",
+           "network inputs keep their coverage check");
+    std::remove(path.c_str());
+    const char* malformed[] = {
+      // a term fed to the network too
+      R"({"model":"generic_surrogate_v2","input_features":["u","s"],"output_features":["y"],"output_transforms":["identity"],"network":{"layers":[{"weights":[[1]],"bias":[0]}],"basis":{"network_inputs":["s"],"outputs":[{"terms":["s"]}],"channel_mean":[0],"channel_std":[1]}}})",
+      // an input that is neither
+      R"({"model":"generic_surrogate_v2","input_features":["u","s","w"],"output_features":["y"],"output_transforms":["identity"],"network":{"layers":[{"weights":[[1]],"bias":[0]}],"basis":{"network_inputs":["s"],"outputs":[{"terms":["u"]}],"channel_mean":[0],"channel_std":[1]}}})",
+      // a non-identity link
+      R"({"model":"generic_surrogate_v2","input_features":["u","s"],"output_features":["y"],"output_transforms":["exp"],"network":{"layers":[{"weights":[[1]],"bias":[0]}],"basis":{"network_inputs":["s"],"outputs":[{"terms":["u"]}],"channel_mean":[0],"channel_std":[1]}}})",
+      // a non-trivial output scaler that the head would ignore
+      R"({"model":"generic_surrogate_v2","input_features":["u","s"],"output_features":["y"],"output_std":[2],"output_transforms":["identity"],"network":{"layers":[{"weights":[[1]],"bias":[0]}],"basis":{"network_inputs":["s"],"outputs":[{"terms":["u"]}],"channel_mean":[0],"channel_std":[1]}}})",
+      // last layer width != channel count
+      R"({"model":"generic_surrogate_v2","input_features":["u","s"],"output_features":["y"],"output_transforms":["identity"],"network":{"layers":[{"weights":[[1],[1]],"bias":[0,0]}],"basis":{"network_inputs":["s"],"outputs":[{"terms":["u"]}],"channel_mean":[0],"channel_std":[1]}}})"
+    };
+    for (const char* fixture : malformed) {
+      const auto bad = writeTemp(fixture, "test_generic_basis_malformed.json");
+      expect(!model.load(bad), "malformed basis head fails closed");
+      std::remove(bad.c_str());
+    }
+  }
+
   // Fraction outputs decode from logits after scaling. A finite extreme logit
   // may saturate; a non-finite network/scaler value must fail atomically.
   {

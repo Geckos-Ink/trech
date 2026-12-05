@@ -45,9 +45,9 @@ Performance source: [`docs/validation/validation_report.json`](validation_report
 
 ## Summary
 
-71 scenario bundles. Grade distribution: **A** 4, **B** 11, **C** 5, **D** 2, **E** 12, **M** 3, **G** 27, **V** 5, **R** 2.
+71 scenario bundles. Grade distribution: **A** 4, **B** 12, **C** 4, **D** 2, **E** 12, **M** 3, **G** 27, **V** 5, **R** 2.
 
-9 bundles carry review flags (see their sections).
+8 bundles carry review flags (see their sections).
 
 | Scenario | Grade | Status | Inference share | Inference / law sites | Coeff. /100 lines | Models (normal path) | Scales | Validation |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -116,7 +116,7 @@ Performance source: [`docs/validation/validation_report.json`](validation_report
 | [testscenario_magnetic_resonance_brain](#testscenario_magnetic_resonance_brain) | **E** | `reference_only` | — | 0 / 0 | 0.0 | — | — | 1 pass |
 | [testscenario_magnetic_resonance_imaging](#testscenario_magnetic_resonance_imaging) | **E** | `reference_only` | 0% | 0 / 1 | 2.2 | — | — | 1 pass |
 | [testscenario_magnetic_resonance_tissues](#testscenario_magnetic_resonance_tissues) | **E** | `reference_only` | — | 0 / 0 | 0.0 | — | — | 1 pass |
-| [testscenario_osmotic](#testscenario_osmotic) | **C** ⚠ | `operator_partial` | 100% | 3 / 0 | 1.2 | 3×dist | micro | 1 pass |
+| [testscenario_osmotic](#testscenario_osmotic) | **B** | `operator_backed` | 100% | 3 / 0 | 1.2 | 3×dist | micro | 1 pass |
 | [testscenario_pascal](#testscenario_pascal) | **E** | `reference_only` | — | 0 / 0 | 2.9 | — | — | 1 pass |
 | [validation_glass_of_water](#validation_glass_of_water) | **G** | `configuration_or_transport` | — | 0 / 0 | 0.0 | — | — | none recorded |
 | [viz_refraction_demo](#viz_refraction_demo) | **G** | `configuration_or_transport` | — | 0 / 0 | 0.0 | — | — | 3 info, 11 pass |
@@ -1647,15 +1647,15 @@ Comparison/teacher models off the normal path: 5 (hand-authored response surface
 
 ### testscenario_osmotic
 
-**Grade C — Partially operator-backed** · entry [`examples/scenarios/testscenario_osmotic/testscenario_osmotic.js`](../../examples/scenarios/testscenario_osmotic/testscenario_osmotic.js)
+**Grade B — Learned, not from Geant4** · entry [`examples/scenarios/testscenario_osmotic/testscenario_osmotic.js`](../../examples/scenarios/testscenario_osmotic/testscenario_osmotic.js)
 
 > Validation scenario: Osmotic Dehydration via Dimensional & Polarity Exclusion. See docs/scenarios/testscenario_osmotic-todo.md.
 
 **Purity**
 
-- Status: ledger `operator_partial`, companion `operator_backed`.
-- Authored residual still forcing behaviour: pressure-driven area-conserving membrane response (referenceIntegrateMembrane) is still authored by default; its ctx.evolve operator candidate (membrane_source=operator) failed promotion on 2026-12-05
-- Ledger note: The default physics_source=operator runs a distilled micro ctx.evolve particle velocity response and a ctx.react channel-passage operator that infers which molecules cross from their size/polarity and the channel's declared width/polarity; the retired Langevin refresh and passage rule are reference* and reachable only with physics_source=reference. A micro ctx.evolve membrane operator candidate runs with membrane_source=operator and is graded against a shadow teacher membrane. Free flight, bath walls, membrane reflection, mesh geometry and the radius bounds are numerical machinery.
+- Status: ledger `operator_backed`, companion `operator_backed`.
+- Declared limitations: The pressure-driven, area-conserving membrane response is a distilled ctx.evolve operator (basis head, linear in the per-vertex gradients) graded against a shadow teacher membrane at the default constants over six seeds; its targets are the retired authored law, not measurements. Particle velocity response and channel passage are distilled operators (not measurements) and take no particle-derived (Geant4) input.
+- Ledger note: The default physics_source=operator runs a distilled micro ctx.evolve particle velocity response, a ctx.react channel-passage operator that infers which molecules cross from their size/polarity and the channel's declared width/polarity, and (since 2026-12-05) a micro ctx.evolve membrane response with a basis head, graded against a shadow teacher membrane. The retired Langevin refresh, passage rule and referenceIntegrateMembrane are reference* and reachable only with physics_source=reference or membrane_source=reference. Free flight, bath walls, membrane reflection, mesh geometry and the radius bounds are numerical machinery.
 - Inference sites: 3 (`evolve` 2, `react` 1) · law-shaped math: 0 · inference share: 100%
 - Embedded coefficients: 13 in 1097 code lines (1.2/100) · top-level literals: 30 · geometry math: 19
 - Geant4 fact reads: 0 · seeded RNG draws: 5 · hooks: yes
@@ -1674,10 +1674,6 @@ Comparison/teacher models off the normal path: 5 (hand-authored response surface
 **Performance**
 
 - `osmotic_shift_observed` — **pass**: checks=9/9 net_water_flux_out=74 first_crossing_tick=1 max_ke=1.36/1.22 late_pressure_external/internal=1.04
-
-**Review flags**
-
-- ⚠ ledger says `operator_partial`, validation companion says `operator_backed`
 
 ### testscenario_pascal
 

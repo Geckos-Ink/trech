@@ -53,7 +53,7 @@ The purity report defines the grades in full. In short:
 | **V** | Analytic cross-check fed from Geant4's own data. |
 | **R** | Independent comparison reference, kept off the learned path. |
 
-Grades C, D and E name authored laws that remain. Since 2026-12-01 each of those 21 bundles
+Grades C, D and E name authored laws that remain. Since 2026-12-01 each of those 20 bundles (21 until the osmotic membrane was promoted on 2026-12-05)
 reports its laws at runtime (`ctx.authored` / `TRECH_TRACE.authored`). A traced run's summary
 therefore lists the laws that actually ran, and CTest `trech_authored_ledger` checks them against
 the `authored_laws` of [`js_law_audit.json`](../../tools/validation/js_law_audit.json). See
@@ -199,8 +199,8 @@ also rewrite that row.
 
 | Rank | Scenario | Grade | Evidence | What only it covers | Verdict |
 | --- | --- | --- | --- | --- | --- |
-| 1 | [`testscenario_efflux`](../../examples/scenarios/testscenario_efflux/testscenario_efflux.js) | B | 2 suite cases; [design](testscenario_efflux.md) | A frozen learned operator deployed in closed loop; the promoted row 6 half. | Core |
-| 2 | [`testscenario_osmotic`](../../examples/scenarios/testscenario_osmotic/testscenario_osmotic.js) | C | 3 suite cases; teacher-harvest test | Distilled particle velocity and channel-passage operators (2026-11-26); its authored membrane law is bucket slot 5 (ledger row 6 remainder), and this bundle is that migration's acceptance test. A per-vertex membrane operator candidate (2026-12-05) failed promotion: the only bundle graded against a shadow teacher that sees the same forcing (`osmotic_membrane_operator_tracks_teacher`, info until promoted), which keeps particle chaos out of the comparison. Its mesh geometry and bending inputs run in the engine's `TriangleMesh` methods. | Core |
+| 1 | [`testscenario_efflux`](../../examples/scenarios/testscenario_efflux/testscenario_efflux.js) | B | 2 suite cases; [design](testscenario_efflux.md) | A frozen learned operator deployed in closed loop; the first promoted half of row 6. | Core |
+| 2 | [`testscenario_osmotic`](../../examples/scenarios/testscenario_osmotic/testscenario_osmotic.js) | B | 3 suite cases; teacher-harvest test | Distilled particle velocity and channel-passage operators (2026-11-26) and, since 2026-12-05, a per-vertex membrane operator (basis head, linear in the vertex gradients), so ledger row 6 is closed. It is the only bundle graded against a shadow teacher that sees the same forcing (`osmotic_membrane_operator_tracks_teacher`, twelve seeds within a worst gap of 0.19), which keeps particle chaos out of the comparison. The operators are distilled from the retired authored laws, not Geant4-trained; grading at the corners of the membrane constants is queued. Its mesh geometry and bending inputs run in the engine's `TriangleMesh` methods. | Core |
 | 3 | [`testscenario_pascal`](../../examples/scenarios/testscenario_pascal/testscenario_pascal.js) | E | 1 suite case | Pressure transmission in rigid and deformable vessels; last step of ledger row 8. | Keep |
 
 ## 9. Magnetic resonance

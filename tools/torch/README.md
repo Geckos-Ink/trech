@@ -157,6 +157,14 @@ non-finite encoded values before publication. This bounds values, not model erro
 validity. It may coexist with `--log-outputs` on different targets; held-out metrics remain in
 decoded units. Existing identity/exp arithmetic and unlinked v1 export remain unchanged.
 
+**Basis output head.** `--basis-terms a,b,c [--basis-bias]` makes every output exactly linear in
+the named inputs: the dense network sees the other inputs and emits one coefficient per term (plus
+a bias channel), and each output is the sum of coefficients times the raw term values. The engine
+skips terms in its coverage checks, because no term value takes the network outside the states it
+learned. The export is `generic_surrogate_v2` with `network.basis`, fitted in float64, dense MLP
+and identity outputs only ([schema and rationale](../../docs/inference/ml_models.md#basis-output-head-linear-in-chosen-inputs),
+[`basis_head.py`](trech_torch/basis_head.py)).
+
 **Set networks.** `--network deepsets|mpnn --set-elements E [--set-context C] [--mask-feature f]
 --phi-widths 32,32 --rho-widths 32 [--pool sum|mean|max]` trains a permutation-invariant model
 over E element blocks of the inputs (element-major, then C global inputs); MPNN adds
@@ -261,8 +269,9 @@ efflux and osmotic JS teachers, then invokes the generic trainer for:
   drift;
 - `osmotic_crossing_operator` (`ctx.react`, micro): channel passage, with certain passage and
   blocking written 0.25 past the [0,1] hazard bound so the engine clamp makes them exact;
-- `osmotic_membrane_operator` (`ctx.evolve`, micro; an opt-in candidate, not promoted): each
-  membrane vertex's radial rate. Unlike
+- `osmotic_membrane_operator` (`ctx.evolve`, micro; the default since 2026-12-05): each
+  membrane vertex's radial rate, as a basis head (`--basis-terms dvolume_drho,darea_drho,bend`,
+  no bias channel) so the rate is linear in the vertex gradients. Unlike
   the others its rows come from real scenario runs, because a synthetic draw cannot reproduce how
   a folding membrane's geometry inputs co-vary. The tool runs the scenario itself (`--trech`,
   default `build/rel/trech`) in three rounds (DAgger): round 0 fits on runs the authored law
@@ -270,8 +279,8 @@ efflux and osmotic JS teachers, then invokes the generic trainer for:
   law labels each visited state, and the next fit uses every set so far. Intermediate models are
   written to the committed path so those runs load them; the final fit overwrites it. Most rows redraw the four membrane constants over their
   declared ranges and take the teacher's rate there; the holdout runs keep their own rows.
-  About 30 minutes; `--membrane-rows` and `--membrane-hidden` set the sample and width.
-  [Scenario guide](../../docs/scenarios/testscenario_osmotic-todo.md#the-membrane-operator-candidate-2026-12-05)
+  About 75 minutes; `--membrane-rows` and `--membrane-hidden` set the sample and width.
+  [Scenario guide](../../docs/scenarios/testscenario_osmotic-todo.md#the-membrane-operator-2026-12-05)
 
 `--only <name>` (repeatable) retrains a subset.
 

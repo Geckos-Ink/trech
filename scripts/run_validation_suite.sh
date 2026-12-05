@@ -407,7 +407,7 @@ if [[ "${SKIP_SCENARIOS}" != "1" ]]; then
     trech_run examples/scenarios/testscenario_osmotic/testscenario_osmotic.js \
       --events "${N_EVENTS_OSMOTIC}" \
       --output "${RUNS_DIR}/out_osmotic" >/dev/null 2>&1
-    # The membrane operator candidate beside a shadow teacher membrane that only observes
+    # The membrane operator (the default) beside a shadow teacher membrane that only observes
     # (osmotic_membrane_operator_tracks_teacher; about 60 s).
     rm -rf "${RUNS_DIR}/out_osmotic_membrane_operator"
     trech_run examples/scenarios/testscenario_osmotic/testscenario_osmotic.js \

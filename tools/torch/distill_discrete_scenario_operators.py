@@ -463,6 +463,9 @@ def osmotic_membrane_training_rows(run_dirs: List[Path], seed: int, count: int,
     return rows
 
 
+OSMOTIC_MEMBRANE_BASIS_TERMS = ["dvolume_drho", "darea_drho", "bend"]
+
+
 def _fit_osmotic_membrane(name: str, train_dir: Path, holdout_runs: List[Path], model_root: Path,
                           hidden: int, epochs: int, note: str) -> None:
     rc = train_surrogate([
@@ -470,6 +473,12 @@ def _fit_osmotic_membrane(name: str, train_dir: Path, holdout_runs: List[Path], 
         "--validation-runs", *[str(run) for run in holdout_runs],
         "--source", "hook_emits", "--tag", OSMOTIC_MEMBRANE_TAG, "--expand", "rows",
         "--inputs", ",".join(OSMOTIC_MEMBRANE_INPUTS), "--outputs", "d_rho_dt",
+        # Basis head: the rate is linear in the three per-vertex geometry inputs at any value,
+        # with coefficients the network infers from the membrane-wide context. A strongly
+        # folded vertex then never takes the network outside the states it learned. No bias
+        # channel: a vertex with no volume, area or bending gradient does not move, and a
+        # fitted constant learned a -3e-7 offset that shrank the membrane (seed 404 drifted).
+        "--basis-terms", ",".join(OSMOTIC_MEMBRANE_BASIS_TERMS),
         "--out-json", str(model_root / f"{name}.json"),
         "--manifest", str(model_root / f"{name}.manifest.json"),
         "--hidden", str(hidden), "--epochs", str(epochs), "--lr", "0.004",

@@ -237,7 +237,15 @@ and `generic_surrogate_v3` set networks (DeepSets / MPNN over element blocks of 
   (2026-12-01) sets `hasNormalizedInterval`/`intervalScaleOffset`/`intervalScaleQuantile`;
   `ScaleCascade` evaluates `quantile·(offset+|p|)` at each stage's prediction
   (`NamedOutputAccuracy::predictionHalfWidth` → JS `interval_half_width_at_prediction`).
-- **Tests:** [`tests/test_generic_surrogate.cpp`](../../../tests/test_generic_surrogate.cpp) (v3 set-network parity/permutation/mask/rejection +
+  A v2 model may carry a basis output head (`network.basis`, 2026-12-05): the dense network sees
+  only `network_inputs` and emits coefficient channels (`channel_mean`/`channel_std`), and each
+  output is the sum of coefficients times raw term values (+ an optional bias channel). Terms are
+  skipped by every coverage check (their joint coordinate reads 0, as the trainer writes the
+  centres). `parseBasis` refuses overlapping or unassigned inputs, non-identity links and a
+  non-trivial output scaler; set networks and TorchScript twins cannot carry one. Trainer and
+  pure-Python mirrors: [`basis_head.py`](../../../tools/torch/trech_torch/basis_head.py),
+  test [`tests/test_surrogate_basis_head.py`](../../../tests/test_surrogate_basis_head.py).
+- **Tests:** [`tests/test_generic_surrogate.cpp`](../../../tests/test_generic_surrogate.cpp) (v3 set-network parity/permutation/mask/rejection + basis head +
   feed-forward +
   coverage measured-vs-heuristic + missing-input-out-of-domain + carried bands/holdout). Trainer:
   [`tools/torch/trech_torch/train_surrogate.py`](../../../tools/torch/trech_torch/train_surrogate.py)

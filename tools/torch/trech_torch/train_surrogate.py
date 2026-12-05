@@ -72,7 +72,7 @@ import numpy as np
 from .torchscript_io import write_torchscript_io  # noqa: F401  (re-exported)
 
 from .dataset import harvest_table
-from . import set_networks
+from . import basis_head, set_networks
 
 from . import trace
 
@@ -298,7 +298,8 @@ def joint_reference(z_train: np.ndarray, centers: int, quantile: float) -> Optio
 
 
 def input_domain(x_train: np.ndarray, scalers, occupancy_bins: int = 8,
-                 joint_centers: int = 24, joint_quantile: float = 0.99) -> dict:
+                 joint_centers: int = 24, joint_quantile: float = 0.99,
+                 term_mask: Optional[np.ndarray] = None) -> dict:
     """The trained input hull + interior density, for the engine's coverage check.
 
     `standardized_radius[i]` is the largest |(x_i - mean_i)/std_i| the model saw
@@ -317,6 +318,9 @@ def input_domain(x_train: np.ndarray, scalers, occupancy_bins: int = 8,
     `joint` is the multivariate version of that density check (see
     joint_reference): both of the above are per-feature and cannot see a point
     that is in range on every axis yet far from any training point.
+
+    `term_mask` marks basis-head terms (basis_head.py): the engine skips them in every
+    coverage check, so their joint coordinates are written as 0, as the engine reads them.
     """
     xmean, xstd, _ymean, _ystd = scalers
     n_feat = x_train.shape[1] if x_train.ndim == 2 else 0
@@ -344,6 +348,10 @@ def input_domain(x_train: np.ndarray, scalers, occupancy_bins: int = 8,
         "n_train_rows": int(len(x_train)),
         "occupancy": {"bins": int(occupancy_bins), "counts": counts},
     }
+    if term_mask is not None and term_mask.any():
+        z_signed = z_signed.copy()
+        z_signed[:, term_mask] = 0.0
+        domain["basis_terms_excluded"] = [i for i, t in enumerate(term_mask) if t]
     joint = joint_reference(z_signed, joint_centers, joint_quantile)
     if joint is not None:
         domain["joint"] = joint
@@ -386,6 +394,21 @@ def write_generic_json(path: Path, inputs: List[str], outputs: List[str],
             any(t not in ("identity", "exp", "sigmoid") for t in output_transforms)):
         raise ValueError("output transforms must match outputs and use identity/exp/sigmoid")
     xmean, xstd, ymean, ystd = scalers
+    if basis_head.is_basis_network(layers):
+        # A basis head always nests its network in v2, so a v1 reader fails closed.
+        model = {
+            "model": "generic_surrogate_v2",
+            "input_features": list(inputs),
+            "output_features": list(outputs),
+            "input_mean": [float(v) for v in xmean],
+            "input_std": [float(v) for v in xstd],
+            "output_mean": [0.0] * len(outputs),
+            "output_std": [1.0] * len(outputs),
+            "network": layers,
+            "output_transforms": ["identity"] * len(outputs),
+            "trained_from": meta,
+        }
+        return _finish_generic_json(path, model, domain, scale_bands, holdout, note, interval)
     if isinstance(layers, dict):
         # v3 always nests its network and states its links, so no v1/v2 reader can mistake it.
         model = {
@@ -485,11 +508,17 @@ def export_torchscript(net, scalers, out_path: Path,
 
 
 def predict_np(x: np.ndarray, layers, scalers,
-               output_transforms: Optional[List[str]] = None) -> np.ndarray:
+               output_transforms: Optional[List[str]] = None,
+               inputs: Optional[List[str]] = None) -> np.ndarray:
     """Evaluate the exported model in numpy (parity check with the C++ side).
 
-    `layers` is a dense-layer list (v1/v2) or a v3 set-network block (dict)."""
+    `layers` is a dense-layer list (v1/v2), a v2 basis network (dict with `basis`, which
+    needs the model's `inputs` names) or a v3 set-network block (dict)."""
     xmean, xstd, ymean, ystd = scalers
+    if basis_head.is_basis_network(layers):
+        if inputs is None:
+            raise ValueError("a basis network needs the model's input names")
+        return basis_head.predict_basis_np(x, layers, inputs, xmean, xstd)
     a = (x - xmean) / xstd
     if isinstance(layers, dict):
         a = set_networks.predict_network_np(a, x, layers)
@@ -680,6 +709,11 @@ def main(argv: Optional[List[str]] = None) -> int:
                          "--runs and --validation-runs)")
     ap.add_argument("--interval-coverage", type=float, default=0.9,
                     help="nominal coverage of the calibration prediction interval")
+    ap.add_argument("--basis-terms", default="",
+                    help="comma-separated inputs each output is linear in: the network sees the other "
+                         "inputs and emits one coefficient per term (basis head, basis_head.py)")
+    ap.add_argument("--basis-bias", action="store_true",
+                    help="basis head: add a coefficient channel used as a constant term")
     ap.add_argument("--linear", action="store_true",
                     help="force a linear model (numpy, no torch needed)")
     ap.add_argument("--epochs", type=int, default=400)
@@ -823,7 +857,26 @@ def main(argv: Optional[List[str]] = None) -> int:
             # Never fall back to a different structure: the caller asked for a set network.
             raise SystemExit("--network deepsets/mpnn needs torch")
 
-    use_mlp = (not args.linear) and set_spec is None and (args.hidden > 0 or bool(args.widths))
+    basis_terms = _split_cols(args.basis_terms)
+    if basis_terms:
+        if set_spec is not None or args.linear:
+            raise SystemExit("--basis-terms needs a dense MLP (not --linear or a set network)")
+        if any(t != "identity" for t in transforms):
+            raise SystemExit("--basis-terms outputs use the identity link")
+        if any(t not in inputs for t in basis_terms) or len(set(basis_terms)) == len(inputs):
+            raise SystemExit("--basis-terms must name some (not all) declared inputs")
+    elif args.basis_bias:
+        raise SystemExit("--basis-bias needs --basis-terms")
+    use_mlp = (not args.linear) and set_spec is None and not basis_terms and \
+        (args.hidden > 0 or bool(args.widths))
+    if basis_terms:
+        layers, (bxmean, bxstd), _net_inputs = basis_head.fit_basis(
+            x_train, encoded_targets, inputs, basis_terms, args.basis_bias, hidden_widths, hidden_acts,
+            epochs=args.epochs, lr=args.lr, seed=args.seed, lr_final_factor=args.lr_final_factor)
+        scalers = (bxmean, bxstd, np.zeros(len(outputs)), np.ones(len(outputs)))
+        net = None
+        param_count = basis_head.parameter_count(layers)
+        model_kind = basis_head.describe(layers)
     if set_spec is not None:
         net, scalers = set_networks.fit(x_train, encoded_targets, set_spec, epochs=args.epochs,
                                         lr=args.lr, seed=args.seed,
@@ -847,7 +900,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         layers = _mlp_layers_json(net)
         param_count = int(sum(p.numel() for p in net.parameters()))
         model_kind = mlp_kind(hidden_widths, hidden_acts)
-    elif set_spec is None:
+    elif set_spec is None and not basis_terms:
         w, b, scalers = fit_linear(x_train, encoded_targets, l2=args.l2)
         layers = _linear_layers_json(w, b)
         net = None
@@ -856,7 +909,7 @@ def main(argv: Optional[List[str]] = None) -> int:
 
     # Held-out metrics evaluated through the EXPORTED numpy path (so they match
     # what the C++ GenericSurrogate will compute).
-    y_hold_pred = predict_np(x_hold, layers, scalers, transforms)
+    y_hold_pred = predict_np(x_hold, layers, scalers, transforms, inputs)
     metrics = evaluate(y_hold, y_hold_pred, outputs)
     for name, m in metrics.items():
         print(f"  holdout {name}: MAE={m['mae']:.4g} RMSE={m['rmse']:.4g} "
@@ -883,7 +936,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         if len(x_cal) < 2:
             print("error: fewer than two complete calibration rows", file=sys.stderr)
             return 2
-        interval = calibration_interval(y_cal, predict_np(x_cal, layers, scalers, transforms), outputs,
+        interval = calibration_interval(y_cal, predict_np(x_cal, layers, scalers, transforms, inputs), outputs,
                                         args.interval_coverage,
                                         [_portable_path(m.run_dir) for m in calibration_metas],
                                         groups=np.concatenate(gs))
@@ -905,7 +958,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     if calibration_metas:
         trained_from["calibration_runs"] = [_portable_path(m.run_dir) for m in calibration_metas]
     # The trained input hull, so the engine can flag out-of-domain predictions.
-    domain = input_domain(x_train, scalers)
+    domain = input_domain(x_train, scalers, term_mask=basis_head.term_mask(inputs, layers))
     # Dimension-scale band(s) the harvester tagged the training runs with, so the
     # engine can flag a stage applied off the band it learned.
     scale_bands = sorted({m.dimension_scale for m in metas
@@ -935,7 +988,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     manifest = {
         "schema": "trech_generic_surrogate_manifest_v1",
         "model": ("generic_surrogate_v3" if set_spec is not None else
-                  "generic_surrogate_v2" if log_outputs or logit_outputs else "generic_surrogate_v1"),
+                  "generic_surrogate_v2" if log_outputs or logit_outputs or basis_terms else
+                  "generic_surrogate_v1"),
         "model_json": _portable_path(json_path),
         "model_torchscript": (_portable_path(args.out)
                               if (args.out and pt_written) else None),
@@ -953,6 +1007,8 @@ def main(argv: Optional[List[str]] = None) -> int:
             "kind": model_kind,
         },
         "structure": (dict(set_spec, family=set_spec["kind"]) if set_spec is not None else
+                      {"family": "mlp_basis", "widths": hidden_widths, "activations": hidden_acts,
+                       "basis_terms": basis_terms, "basis_bias": bool(args.basis_bias)} if basis_terms else
                       {"family": "mlp", "widths": hidden_widths,
                        "activations": hidden_acts} if use_mlp else
                       {"family": "linear", "l2": args.l2}),

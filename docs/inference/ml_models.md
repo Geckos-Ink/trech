@@ -58,6 +58,38 @@ runs it uses the validation runs. Without either, it uses the trainer's random r
 The result carries `structure_id`, `parameter_count`, the exported layer plan (`signature`) and a
 `definition_hash`.
 
+### Basis output head (linear in chosen inputs)
+
+Some responses are linear in a few inputs, with coefficients that depend on the rest. For example,
+a membrane vertex moves by its volume gradient times a pressure coefficient, plus its area
+gradient times an area-strain coefficient. A plain MLP sees those gradients as ordinary
+inputs, so a strongly folded vertex whose gradients lie outside the trained range is
+extrapolated by the network and flagged out of domain. A **basis head** (added 2026-12-05)
+makes the linearity structural:
+
+```
+y = c1(context) * term1 + c2(context) * term2 + ... (+ c0(context))
+```
+
+The dense network sees only the *network inputs* (the context) and emits one coefficient channel
+per term, plus one for the optional bias. Each output is those coefficients times the raw term
+values. The model is exactly linear in every term at any value, so the engine leaves terms out of
+its out-of-domain, starved and joint coverage checks; only the network inputs are graded. That
+linearity is a modelling claim the model's validation has to grade (the head does not make the
+physics linear).
+
+Train one with `trech-train-surrogate --basis-terms dvolume_drho,darea_drho,bend [--basis-bias]`
+(dense MLP only, identity outputs). The checkpoint is `generic_surrogate_v2` with
+`network.basis = {network_inputs, outputs: [{terms, bias}], channel_mean, channel_std}`. Its
+last layer emits one standardized value per channel, and `channel_mean`/`channel_std` turn it into
+a coefficient. `output_mean`/`output_std` stay 0/1. The fit runs in float64, since a coefficient's
+rounding is multiplied by a raw term. The C++ `GenericSurrogate` (`parseBasis`, `predictBasis`),
+the trainer's NumPy path and the validator's pure-Python path share one arithmetic contract
+([`basis_head.py`](../../tools/torch/trech_torch/basis_head.py)); the loader refuses a term that is
+also a network input, an input that is neither, a non-identity link and a non-trivial output
+scaler. The JS workflow `structure` cannot declare a basis head yet. First user: the osmotic
+membrane operator ([scenario record](../scenarios/testscenario_osmotic-todo.md#the-membrane-operator-2026-12-05)).
+
 ### Set networks (DeepSets / message passing)
 
 ```js

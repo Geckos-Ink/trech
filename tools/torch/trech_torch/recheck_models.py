@@ -235,7 +235,7 @@ def producer_reproduces(model: dict, run_dir: Path, harvest: dict) -> dict:
                                  expand=harvest.get("expand"))
     x, y, _dropped = build_xy(rows, list(model["input_features"]), list(model["output_features"]))
     pred = predict_np(x, model_layers(model), tuple(np.asarray(v, dtype=float) for v in scalers(model)),
-                      output_links(model))
+                      output_links(model), list(model["input_features"]))
     metrics = evaluate(y, pred, list(model["output_features"]))
     carried = (model.get("holdout") or {}).get("rmse") or {}
     worst = 0.0

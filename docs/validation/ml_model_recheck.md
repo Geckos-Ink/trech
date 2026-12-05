@@ -22,7 +22,7 @@ Each model below has a reproducible data producer recorded in [`data/ml_recheck_
 | `data/polyurethane_cascade/meso_reaction_operator.json` | — | 20261151 (initial_temperature_k=290.0), 20261152 (initial_temperature_k=303.0, max_physics_step_s=0.03); 68373 rows | d_blow_dt 0.999753 → 0.999746; d_dissolved_co2_dt 0.994257 → 0.994591; d_gel_dt 0.999594 → 0.999502; d_local_expansion_dt 0.992945 → 0.994704; d_temperature_k_dt 0.999693 → 0.999699; d_trapped_gas_dt 0.998581 → 0.998937; set_inverse_relative_viscosity 0.999844 → 0.999784; set_rigidity 0.999744 → 0.999717 | pass | warn |
 | `data/discrete_operators/osmotic_thermostat_operator.json` | reproduces carried RMSE | 2026512611, 2026612612; 12000 rows | d_vx_dt 0.99983 → 0.999806; d_vy_dt 0.99984 → 0.999831; d_vz_dt 0.999825 → 0.999825 | pass | pass |
 | `data/discrete_operators/osmotic_crossing_operator.json` | reproduces carried RMSE | 2026512621, 2026612622; 12000 rows | hazard_cross_in 0.96935 → 0.972443; hazard_cross_out 0.978441 → 0.976119 | pass | pass |
-| `data/discrete_operators/osmotic_membrane_operator.json` | — | 61, 62 (membrane_area_stiffness=2.6, membrane_bend_stiffness=0.005, membrane_mobility=4.5, membrane_pressure_mobility=1350.0); 100488 rows | d_rho_dt 0.999953 → 0.99988 | warn | warn |
+| `data/discrete_operators/osmotic_membrane_operator.json` | — | 61, 62 (membrane_area_stiffness=2.6, membrane_bend_stiffness=0.005, membrane_mobility=4.5, membrane_pressure_mobility=1350.0); 100488 rows | d_rho_dt 0.999998 → 0.999982 | warn | warn |
 
 ## Warnings and failures
 

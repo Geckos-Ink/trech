@@ -54,7 +54,7 @@ import sys
 from pathlib import Path
 from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 
-from . import set_networks
+from . import basis_head, set_networks
 
 SCHEMA = "trech_ml_validation_v1"
 AUDIT_SCHEMA = "trech_ml_model_audit_v1"
@@ -93,9 +93,13 @@ def is_set_network(model: dict) -> bool:
     return model.get("model") == "generic_surrogate_v3"
 
 
+def is_basis_model(model: dict) -> bool:
+    return model.get("model") == "generic_surrogate_v2" and basis_head.is_basis_network(model.get("network"))
+
+
 def model_layers(model: dict):
-    """Dense-layer list (v1/v2) or the v3 set-network block (a dict)."""
-    if is_set_network(model):
+    """Dense-layer list (v1/v2), the v2 basis network or the v3 set-network block (dicts)."""
+    if is_set_network(model) or is_basis_model(model):
         return model.get("network") or {}
     if model.get("model") == "generic_surrogate_v2":
         return (model.get("network") or {}).get("layers") or []
@@ -118,6 +122,12 @@ def layer_plan(model: dict):
         return {"kind": net.get("kind"), "label": set_networks.describe(net),
                 "parameter_count": set_networks.parameter_count(net),
                 "stacks": {k: [list(t) for t in v] for k, v in set_networks.layer_plan(net).items()}}
+    if is_basis_model(model):
+        net = model.get("network") or {}
+        return {"kind": "mlp_basis", "label": basis_head.describe(net),
+                "parameter_count": basis_head.parameter_count(net),
+                "stacks": {"coefficients": [[len(l["weights"][0]), len(l["weights"]), l["activation"]]
+                                            for l in net["layers"]]}}
     plan = []
     for layer in model_layers(model):
         weights = layer.get("weights") or []
@@ -195,6 +205,8 @@ def forward(model: dict, row: Sequence[float]) -> List[float]:
     then the v2 inverse link. Returns NaN/inf rather than raising so callers can grade it.
     """
     xm, xs, ym, ys = scalers(model)
+    if is_basis_model(model):
+        return basis_head.forward_basis_py(row, model["network"], model["input_features"], xm, xs, _activate)
     a = [(float(v) - m) / s for v, m, s in zip(row, xm, xs)]
     if is_set_network(model):
         a = set_networks.forward_network_py(a, [float(v) for v in row], model_layers(model))
@@ -311,6 +323,13 @@ def check_structure(model: dict) -> dict:
         links = output_links(model)
         if len(links) != n_out or any(l not in LINKS for l in links):
             problems.append("output_transforms must give identity/exp/sigmoid per output")
+        if problems:
+            return gate("structure", "fail", "; ".join(problems))
+        plan = layer_plan(model)
+        return gate("structure", "pass", f"{plan['label']}, {plan['parameter_count']} parameters, "
+                    f"{n_in} -> {n_out}", layer_plan=plan["stacks"])
+    if is_basis_model(model):
+        problems += basis_head.structure_problems(model)
         if problems:
             return gate("structure", "fail", "; ".join(problems))
         plan = layer_plan(model)
@@ -574,7 +593,7 @@ def run_gates(model: dict, test_paths: List[str], training_paths: List[str], *, 
                   "source": source, "tag": tag, "expand": expand}
 
     # Two independent evaluators of the exported arithmetic must agree.
-    numpy_pred = predict_np(x, layers, model_scalers, links)
+    numpy_pred = predict_np(x, layers, model_scalers, links, inputs)
     sample = list(range(0, len(x), max(1, len(x) // 64)))[:64]
     worst = 0.0
     for i in sample:
