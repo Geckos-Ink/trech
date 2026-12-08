@@ -71,12 +71,101 @@ rejects(() => TRECH_PROCESS_OPERATORS.bind({...base, energy_balance:{...energy,
   terms:[energy.terms[0], energy.terms[0]]}}), /Duplicate/);
 rejects(() => TRECH_PROCESS_OPERATORS.bind({id:'swap', operation:'react', operator_role:'r', element_kind:'wax',
   species:[{name:'a', unit:'parcel'}], channels:[{name:'c', delta:{a:0}}], conservation:[{name:'n', coefficients:{a:1}}],
-  provenance:{basis:'Synthetic boundary test only'}, energy_balance:energy}), /evolve\/interact/);
+  provenance:{basis:'Synthetic boundary test only'}, energy_balance:energy}), /channels, not terms/);
 rejects(() => TRECH_PROCESS_OPERATORS.bind({id:'pairs', operation:'interact', operator_role:'melt_ok', element_kind:'wax',
   fields:[{name:'temperature_k', unit:'K', symmetry:'antisymmetric'}], aux:[{name:'heat_capacity', unit:'J/K'}],
   spatial:{axes:{x:'x', y:'y', z:'z'}, unit:'m', cutoff:1}, provenance:{basis:'Synthetic boundary test only'},
   energy_balance:{unit:'J', scope:'element', terms:[{field:'temperature_k', per_unit:'heat_capacity'}]}}), /scope total/);
 check(TRECH_PROCESS_OPERATORS.bind(base).energy === undefined, 'energy audit without the declaration');
+// Reaction enthalpy on react bindings (2026-12-08). A fake engine fires a planned channel per
+// element, as ctx.react does (at most one channel per element, complete integer delta).
+const reaction = {id:'cell', operation:'react', operator_role:'cell_reaction', element_kind:'cell',
+  species:[{name:'water', unit:'molecule'}, {name:'hydrogen', unit:'molecule'}, {name:'oxygen', unit:'molecule'}],
+  aux:[{name:'h_split', unit:'J'}, {name:'h_burn', unit:'J'}, {name:'cell_power_w', unit:'W'}],
+  context:[{name:'power_w', unit:'W'}],
+  channels:[{name:'split', delta:{water:-2, hydrogen:2, oxygen:1}}, {name:'burn', delta:{water:2, hydrogen:-2, oxygen:-1}}],
+  conservation:[{name:'H', coefficients:{water:2, hydrogen:2}}, {name:'O', coefficients:{water:1, oxygen:2}}],
+  provenance:{basis:'Synthetic boundary test only'}};
+const enthalpy = {unit:'J', channels:[{channel:'split', enthalpy:'h_split'}, {channel:'burn', enthalpy:'h_burn'}]};
+rejects(() => TRECH_PROCESS_OPERATORS.bind({...reaction, energy_balance:{unit:'J', channels:[enthalpy.channels[0]]}}),
+  /every channel: burn/);
+rejects(() => TRECH_PROCESS_OPERATORS.bind({...reaction, energy_balance:{...enthalpy,
+  channels:[...enthalpy.channels, {channel:'leak', enthalpy:'h_burn'}]}}), /not a declared channel/);
+rejects(() => TRECH_PROCESS_OPERATORS.bind({...reaction, energy_balance:{...enthalpy,
+  channels:[enthalpy.channels[0], enthalpy.channels[0]]}}), /Duplicate/);
+rejects(() => TRECH_PROCESS_OPERATORS.bind({...reaction, energy_balance:{...enthalpy,
+  channels:[enthalpy.channels[0], {channel:'burn', enthalpy:'missing'}]}}), /declared aux/);
+rejects(() => TRECH_PROCESS_OPERATORS.bind({...reaction, aux:[{name:'h_split', unit:'J'}, {name:'h_burn', unit:'K'}],
+  energy_balance:enthalpy}), /energy per firing/);
+rejects(() => TRECH_PROCESS_OPERATORS.bind({...reaction, channels:[...reaction.channels,
+  {name:'burn_again', delta:{water:2, hydrogen:-2, oxygen:-1}}], energy_balance:{...enthalpy,
+  channels:[...enthalpy.channels, {channel:'burn_again', enthalpy:'h_split'}]}}), /share a delta/);
+rejects(() => TRECH_PROCESS_OPERATORS.bind({...base, energy_balance:{...energy, channels:enthalpy.channels}}),
+  /react bindings/);
+rejects(() => TRECH_PROCESS_OPERATORS.bind({id:'pairs', operation:'interact', operator_role:'melt_ok', element_kind:'wax',
+  fields:[{name:'temperature_k', unit:'K', symmetry:'antisymmetric'}], aux:[{name:'heat_capacity', unit:'J/K'},
+  {name:'pair_power', unit:'W'}], spatial:{axes:{x:'x', y:'y', z:'z'}, unit:'m', cutoff:1},
+  provenance:{basis:'Synthetic boundary test only'}, energy_balance:{unit:'J', source:'pair_power',
+  terms:[{field:'temperature_k', per_unit:'heat_capacity'}]}}), /context source/);
+const plan = (fired) => ({runtime:{mode:'predictive'}, react(spec) {
+  fired.forEach((name, i) => {
+    const channel = spec.channels.find(c => c.name === name);
+    if (channel) for (const [species, d] of Object.entries(channel.delta)) spec.state[species][i] += d;
+  });
+  return {ran:true, inferenceCount:fired.length};
+}});
+const cells = () => ({water:[10, 10, 10], hydrogen:[4, 4, 4], oxygen:[2, 2, 2],
+  h_split:[500, 500, 500], h_burn:[-480, -480, -480], cell_power_w:[0, 0, 0]});
+const fired = plan(['split', 'burn', null]);
+const reported = TRECH_PROCESS_OPERATORS.bind({...reaction, energy_balance:enthalpy});
+let state = cells();
+let step = reported.advance(fired, state, 1, {power_w:0});
+check(step.accepted && step.energy.absorbed.join() === '500,-480,0' && step.energy.net_absorbed === 20 &&
+  step.energy.uptake === 500 && step.energy.released === 480 && step.energy.supplied === null &&
+  step.energy.per_channel.split.fired === 1 && step.energy.per_channel.burn.energy === -480,
+  'reaction enthalpy reported per element and channel: ' + JSON.stringify(step.energy));
+check(state.water.join() === '8,12,10', 'reported step committed');
+const paid = TRECH_PROCESS_OPERATORS.bind({...reaction, energy_balance:{...enthalpy, source:'power_w'}});
+state = cells();
+step = paid.advance(fired, state, 1, {power_w:300});
+check(!step.accepted && step.ran && step.error.code === 'energy_imbalance' && /element 0 by 200/.test(step.error.message),
+  'an endothermic firing beyond the source is refused: ' + JSON.stringify(step.error));
+check(state.water.join() === '10,10,10', 'a refused reaction leaves the inventories untouched');
+step = paid.advance(fired, cells(), 2, {power_w:300});
+check(step.accepted && step.energy.max_excess === 0, '600 J over two seconds pays the 500 J split');
+const pooled = TRECH_PROCESS_OPERATORS.bind({...reaction, energy_balance:{...enthalpy, source:'power_w', scope:'total'}});
+step = pooled.advance(fired, cells(), 1, {power_w:10});
+check(!step.accepted && /by 10 J/.test(step.error.message), 'total scope: the burn pays most of the split');
+check(pooled.advance(fired, cells(), 1, {power_w:25}).accepted, 'total scope with enough power');
+const perCell = TRECH_PROCESS_OPERATORS.bind({...reaction, energy_balance:{...enthalpy, source:'cell_power_w'}});
+const wired = cells(); wired.cell_power_w = [500, 0, 0];
+check(perCell.advance(fired, wired, 1, {power_w:0}).accepted, 'an aux power source pays each cell');
+const kilo = TRECH_PROCESS_OPERATORS.bind({...reaction, aux:[{name:'h_split', unit:'kJ'}, {name:'h_burn', unit:'kJ'},
+  {name:'cell_power_w', unit:'W'}], energy_balance:enthalpy});
+const kiloState = cells(); kiloState.h_split = [0.5, 0.5, 0.5]; kiloState.h_burn = [-0.48, -0.48, -0.48];
+check(Math.abs(kilo.advance(fired, kiloState, 1, {power_w:0}).energy.net_absorbed - 20) < 1e-9, 'kJ enthalpy factor');
+const rogue = {runtime:{mode:'predictive'}, react(spec) { spec.state.water[0] -= 2; spec.state.hydrogen[0] += 2;
+  spec.state.oxygen[0] += 1; spec.state.water[1] -= 4; spec.state.hydrogen[1] += 4; spec.state.oxygen[1] += 2;
+  return {ran:true}; }};
+step = reported.advance(rogue, cells(), 1, {power_w:0});
+check(step.error && step.error.code === 'invalid_proposal' && /no declared channel/.test(step.error.message),
+  'a delta that is no single channel is refused');
+// Coupling: the reaction's released heat feeds a thermal binding through a per-element aux power.
+const heated = TRECH_PROCESS_OPERATORS.bind({...base, aux:[...base.aux, {name:'reaction_power_w', unit:'W'}],
+  energy_balance:{...energy, source:'reaction_power_w'}});
+const warm = (rise) => ({runtime:{mode:'predictive'}, evolve(spec) {
+  spec.state.temperature_k = spec.state.temperature_k.map((t, i) => t + rise[i]); return {ran:true}; }});
+const released = reported.advance(fired, cells(), 1, {power_w:0}).energy.absorbed.map(e => -e);
+const parcel = () => ({temperature_k:[300, 300, 300], melt_fraction:[0, 0, 0], heat_capacity:[50, 50, 50],
+  latent_heat:[1e4, 1e4, 1e4], reaction_power_w:released.map(e => e / 1)});
+step = heated.advance(warm([-10, 9.6, 0]), parcel(), 1, {forcing:0, heating_w:0});
+check(step.accepted && step.energy.max_residual < 1e-9, 'reaction heat balances the thermal step: ' + JSON.stringify(step));
+step = heated.advance(warm([0, 0, 0]), parcel(), 1, {forcing:0, heating_w:0});
+check(step.error && step.error.code === 'energy_imbalance', 'a thermal step that drops the reaction heat is refused');
+const heatedTotal = TRECH_PROCESS_OPERATORS.bind({...base, aux:[...base.aux, {name:'reaction_power_w', unit:'W'}],
+  energy_balance:{...energy, source:'reaction_power_w', scope:'total'}});
+check(heatedTotal.advance(warm([0, -0.4, 0]), parcel(), 1, {forcing:0, heating_w:0}).accepted,
+  'total scope sums the per-element aux power (net 20 J absorbed cools the pool by 20 J)');
 const bound = TRECH_PROCESS_OPERATORS.bind({...base, energy_balance:energy});
 check(bound.energy.scope === 'element' && bound.energy.terms.length === 2 && bound.energy.terms[1].factor === 1,
   'bound energy audit');
@@ -140,7 +229,8 @@ globalThis.TRECH_HOOKS = {onEventEnd(ctx) {
     runtime.dispatchHook("onEventEnd", context, nullptr, false);
     const auto strict = nlohmann::json::parse(runtime.takeEmittedRecords().at(0).payloadJson);
     require(strict.at("ok").at("error").at("code") == "strict_disabled", "strict mode does not advance");
-    std::cout << "Process energy balance: declarations, sensible/latent balance, sources, scopes and refusal pass\n";
+    std::cout << "Process energy balance: declarations, sensible/latent balance, sources, scopes, refusal, "
+                 "reaction enthalpy and reaction-heat coupling pass\n";
   } catch (const std::exception& error) {
     std::cerr << error.what() << '\n';
     return 1;

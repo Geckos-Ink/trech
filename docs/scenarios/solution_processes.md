@@ -387,8 +387,54 @@ discrete `react` binding, or an element scope on a spatial binding. An accepted 
 `energy: {scope, unit, max_residual, gross_exchange}`, and the bound object carries the
 resolved `energy` audit.
 
-This is an accounting contract over declared quantities. It supplies no thermal or phase-change
-law, it does not move heat between elements, and no scenario declares it yet.
+The `source` may also name a declared aux array of power (`W`), one value per element
+(2026-12-08). With `scope: "element"` each element balances against its own power; with
+`scope: "total"` the population balances against their sum. This is how the heat a reaction
+releases reaches a thermal binding (below). A spatial binding still takes only a context source.
+
+#### Reaction enthalpy on `react` bindings
+
+A discrete `react` binding declares the energy each channel firing absorbs instead of terms
+(2026-12-08). *Reaction enthalpy* is that energy: positive when the reaction takes energy in
+(endothermic, such as splitting water), negative when it gives energy out (exothermic, such as
+burning hydrogen). Each channel names a per-element aux array in an energy unit, so a cell that
+represents more molecules can carry a larger value:
+
+```js
+const cells = TRECH_PROCESS_OPERATORS.bind({...reactionDefinition,
+  aux: [{name: "h_split", unit: "J"}, {name: "h_burn", unit: "J"}],
+  context: [{name: "power_w", unit: "W"}],
+  energy_balance: {unit: "J", source: "power_w",
+    channels: [{channel: "split", enthalpy: "h_split"},
+               {channel: "burn", enthalpy: "h_burn"}]}});
+```
+
+The engine fires at most one channel per element per call, so the binding recognises which
+channel fired from each element's integer change. An accepted step reports
+`energy: {scope, unit, absorbed, net_absorbed, uptake, released, per_channel, supplied,
+max_excess}`: `absorbed` lists the energy each element took in (negative when it released
+energy), and `per_channel` counts the firings of each channel and their energy. With a `source`,
+energy that endothermic firings absorb must be paid for. An element (or the population, with
+`scope: "total"`) that absorbs more than `source` × dt plus the tolerance is refused as
+`energy_imbalance` and nothing is committed. Exothermic heat is not checked against anything:
+it is reported for the caller to hand on.
+
+Example: three cells with 500 J per split and −480 J per burn. If the engine splits in cell 0
+and burns in cell 1, the step reports `absorbed: [500, -480, 0]`, net 20 J. With a 300 W
+per-element source and dt = 1 s, cell 0 is 200 J short and the step is refused; with dt = 2 s
+it is accepted. With `scope: "total"` the burn pays most of the split, so 20 W is enough.
+
+To couple the two, pass `-absorbed[i] / dt` as a per-element aux power to a thermal binding
+whose `energy_balance.source` names that aux array. The thermal step is then accepted only if
+the operator's temperature change carries exactly the heat the reaction released.
+
+Bind fails when a channel has no enthalpy, an enthalpy names an undeclared channel or aux array
+or is not an energy, a channel appears twice, a channel changes no species, or two channels with
+the same change carry different enthalpies (they cannot be told apart after the step). A step
+whose element change matches no declared channel is refused as `invalid_proposal`.
+
+These are accounting contracts over declared quantities. They supply no thermal, phase-change or
+reaction law and do not move heat between elements, and no scenario declares them yet.
 
 Missing catalog access returns `catalog_unavailable`. An empty loaded group or missing/incomplete
 model unit metadata returns `unit_metadata_missing`; differing labels or missing/extra expected IO
@@ -443,8 +489,10 @@ These are execution-contract checks, not validation of heat or mass transport.
 
 This is orchestration, not a new phase-change model. No validated dissolution, energy transport,
 evaporation or crystallization model is bundled. Heating is sequential thermal preparation.
-A binding can now refuse a step whose sensible and latent energy do not balance
-(`energy_balance`), but no operator transports that energy and no recipe declares it. Single-channel integer
+A binding can now refuse a step whose sensible and latent energy do not balance, or a reaction
+step whose endothermic firings exceed the declared power, and pass reaction heat to a thermal
+binding (`energy_balance`). No operator transports that energy between elements and no recipe
+declares it. Single-channel integer
 transitions are bounded to the existing one-transition-per-element/call contract, not a calibrated
 macroscopic rate. Spatial cells, diffusion/advection, interfaces, simultaneous coupled processes,
 nucleation and reversible growth/dissolution require additional process/operator support.

@@ -206,14 +206,34 @@
   // Optional `energy_balance` (2026-11-28): coupled sensible/latent energy accounting for
   // continuous bindings. Each term converts a state change into energy through a per-element
   // aux quantity (heat capacity per kelvin, latent heat per unit of melt fraction, ...):
-  // dH_i = sum_t per_unit_t[i] * (after_t[i] - before_t[i]). An optional context `source` is
-  // the power delivered per element (scope "element") or to the whole population (scope
-  // "total"). A proposal whose energy change differs from source*dt by more than
-  // absolute_tolerance + relative_tolerance * (gross exchange) is refused before commit, so an
-  // operator cannot melt a parcel without paying its latent heat. It checks the engine's
-  // proposal against declared quantities; it supplies no thermal or phase law.
+  // dH_i = sum_t per_unit_t[i] * (after_t[i] - before_t[i]). An optional `source` is the power
+  // delivered per element (scope "element") or to the whole population (scope "total"): a
+  // declared context value, or (2026-12-08) a declared aux array of per-element power, which
+  // lets a reaction binding's reported heat feed a thermal binding. A proposal whose energy
+  // change differs from source*dt by more than absolute_tolerance + relative_tolerance *
+  // (gross exchange) is refused before commit, so an operator cannot melt a parcel without
+  // paying its latent heat. It checks the engine's proposal against declared quantities; it
+  // supplies no thermal or phase law.
+  //
+  // On a `react` binding (2026-12-08) the declaration names a per-element reaction enthalpy for
+  // every channel (`channels: [{channel, enthalpy}]`, an aux energy per firing; positive
+  // absorbs energy). The engine fires at most one channel per element, so each element's
+  // integer delta identifies its channel. The step reports the energy each element absorbed
+  // (negative: released) and per-channel firings and energy. With a `source`, endothermic
+  // firings must be paid for: an element (or the population, scope "total") that absorbs more
+  // than source*dt plus tolerance is refused as `energy_imbalance`. Exothermic heat is reported
+  // for the caller to hand on; it is not an inequality's slack.
+  function energySource(spec, contract, target) {
+    if (spec.source === undefined) return null;
+    const item = contract.context.find(c => c.name === spec.source);
+    const carrier = item ? null : contract.aux.find(a => a.name === spec.source);
+    if (!item && !carrier)
+      throw new Error("energy_balance source must be a declared context value or aux array: " + spec.source);
+    const product = parseUnit((item || carrier).unit + " s");
+    if (!sameDims(product, target)) throw new Error("energy_balance source is not a power: " + (item || carrier).unit);
+    return {name: (item || carrier).name, kind: item ? "context" : "aux", factor: product.scale / target.scale};
+  }
   function energyAudit(contract, writable, spatial) {
-    if (contract.operation === "react") throw new Error("energy_balance applies to evolve/interact bindings");
     const spec = contract.energy_balance;
     if (!spec || typeof spec !== "object" || Array.isArray(spec)) throw new Error("energy_balance must be an object");
     requireText(spec.unit, "energy_balance unit");
@@ -229,7 +249,41 @@
       return value;
     };
     const relative = tolerance("relative_tolerance", 1e-9), absolute = tolerance("absolute_tolerance", 0);
+    const source = energySource(spec, contract, target);
+    if (spatial && source && source.kind === "aux")
+      throw new Error("energy_balance on a spatial binding takes a context source, not an aux array");
+    if (contract.operation === "react") {
+      if (spec.terms !== undefined) throw new Error("energy_balance on a react binding declares channels, not terms");
+      if (!Array.isArray(spec.channels) || !spec.channels.length)
+        throw new Error("energy_balance on a react binding needs a reaction enthalpy per channel");
+      const enthalpies = {};
+      for (const entry of spec.channels) {
+        const channel = contract.channels.find(c => entry && c.name === entry.channel);
+        if (!channel) throw new Error("energy_balance channel is not a declared channel: " + (entry && entry.channel));
+        if (own(enthalpies, channel.name)) throw new Error("Duplicate energy_balance channel: " + channel.name);
+        const carrier = contract.aux.find(a => a.name === entry.enthalpy);
+        if (!carrier) throw new Error("energy_balance enthalpy must be a declared aux array: " + entry.enthalpy);
+        const unit = parseUnit(carrier.unit);
+        if (!sameDims(unit, target))
+          throw new Error("energy_balance enthalpy " + carrier.name + " is not an energy per firing: " + carrier.unit);
+        enthalpies[channel.name] = {channel: channel.name, enthalpy: carrier.name, factor: unit.scale / target.scale};
+      }
+      const missing = contract.channels.filter(c => !own(enthalpies, c.name)).map(c => c.name);
+      if (missing.length) throw new Error("energy_balance needs a reaction enthalpy for every channel: " + missing.join(", "));
+      // Channels with the same delta are indistinguishable after the step: they must share an enthalpy.
+      const key = channel => writable.map(f => channel.delta[f.name] || 0).join(",");
+      const zero = writable.map(() => 0).join(",");
+      for (const [i, a] of contract.channels.entries()) {
+        if (key(a) === zero) throw new Error("energy_balance channel changes no species: " + a.name);
+        for (const b of contract.channels.slice(i + 1))
+          if (key(a) === key(b) && enthalpies[a.name].enthalpy !== enthalpies[b.name].enthalpy)
+            throw new Error("Channels " + a.name + " and " + b.name + " share a delta but not an enthalpy");
+      }
+      return {unit: spec.unit, scope, relative, absolute, channels: contract.channels.map(c => enthalpies[c.name]),
+        source, kind: "reaction"};
+    }
     if (!Array.isArray(spec.terms) || !spec.terms.length) throw new Error("energy_balance needs terms");
+    if (spec.channels !== undefined) throw new Error("energy_balance channels apply to react bindings");
     const seen = new Set();
     const terms = spec.terms.map(term => {
       const field = writable.find(f => term && f.name === term.field);
@@ -244,19 +298,22 @@
           ", not energy (" + field.unit + " x " + carrier.unit + ")");
       return {field: field.name, per_unit: carrier.name, factor: product.scale / target.scale};
     });
-    let source = null;
-    if (spec.source !== undefined) {
-      const item = contract.context.find(c => c.name === spec.source);
-      if (!item) throw new Error("energy_balance source must be a declared context value: " + spec.source);
-      const product = parseUnit(item.unit + " s");
-      if (!sameDims(product, target)) throw new Error("energy_balance source is not a power: " + item.unit);
-      source = {name: item.name, factor: product.scale / target.scale};
-    }
-    return {unit: spec.unit, scope, relative, absolute, terms, source};
+    return {unit: spec.unit, scope, relative, absolute, terms, source, kind: "terms"};
+  }
+  function suppliedEnergy(energy, aux, context, dt, count) {
+    const supplied = new Float64Array(count);
+    if (!energy.source) return supplied;
+    for (let i = 0; i < count; i++)
+      supplied[i] = (energy.source.kind === "aux" ? aux[energy.source.name][i] : context[energy.source.name]) *
+        dt * energy.source.factor;
+    return supplied;
   }
   function energyResidual(energy, before, after, aux, context, dt) {
     const count = before[energy.terms[0].field].length;
-    const supplied = energy.source ? context[energy.source.name] * dt * energy.source.factor : 0;
+    const supplied = suppliedEnergy(energy, aux, context, dt, count);
+    // A context source is one power: per element, or once for the whole population.
+    const totalSupplied = !energy.source ? 0 : energy.source.kind === "aux" ?
+      supplied.reduce((sum, value) => sum + value, 0) : supplied[0] || 0;
     const change = new Float64Array(count), gross = new Float64Array(count);
     for (const term of energy.terms)
       for (let i = 0; i < count; i++) {
@@ -267,18 +324,66 @@
     for (let i = 0; i < count; i++) {
       totalChange += change[i]; totalGross += gross[i];
       if (energy.scope !== "element") continue;
-      const residual = Math.abs(change[i] - supplied);
-      const allowed = energy.absolute + energy.relative * Math.max(gross[i], Math.abs(supplied));
+      const residual = Math.abs(change[i] - supplied[i]);
+      const allowed = energy.absolute + energy.relative * Math.max(gross[i], Math.abs(supplied[i]));
       maxResidual = Math.max(maxResidual, residual);
       if (residual > allowed && residual > violation) { violation = residual; element = i; }
     }
     if (energy.scope === "total") {
-      const residual = Math.abs(totalChange - supplied);
-      const allowed = energy.absolute + energy.relative * Math.max(totalGross, Math.abs(supplied));
+      const residual = Math.abs(totalChange - totalSupplied);
+      const allowed = energy.absolute + energy.relative * Math.max(totalGross, Math.abs(totalSupplied));
       return {ok: residual <= allowed, residual, gross: totalGross, element: null};
     }
     return {ok: element < 0, residual: element < 0 ? maxResidual : violation, gross: totalGross,
       element: element < 0 ? null : element};
+  }
+  // Reaction enthalpy of a react step: identify each element's fired channel from its delta,
+  // sum the declared enthalpies and compare absorbed energy with the declared source.
+  function reactionEnergy(energy, contract, writable, before, after, aux, context, dt) {
+    const count = before[writable[0].name].length;
+    const supplied = suppliedEnergy(energy, aux, context, dt, count);
+    const totalSupplied = !energy.source ? 0 : energy.source.kind === "aux" ?
+      supplied.reduce((sum, value) => sum + value, 0) : supplied[0] || 0;
+    const byDelta = new Map();
+    contract.channels.forEach((channel, index) => {
+      const key = writable.map(f => channel.delta[f.name] || 0).join(",");
+      if (!byDelta.has(key)) byDelta.set(key, index);
+    });
+    const absorbed = new Array(count).fill(0);
+    const perChannel = Object.fromEntries(contract.channels.map(c => [c.name, {fired: 0, energy: 0}]));
+    let total = 0, gross = 0, released = 0, uptake = 0, excess = 0, element = -1, worst = 0;
+    for (let i = 0; i < count; i++) {
+      const delta = writable.map(f => after[f.name][i] - before[f.name][i]);
+      if (delta.every(d => d === 0)) continue;
+      const index = byDelta.get(delta.join(","));
+      if (index === undefined)
+        return {error: "Element " + i + " changed by a delta that is no declared channel: " + delta.join(",")};
+      const entry = energy.channels[index];
+      const dH = entry.factor * aux[entry.enthalpy][i];
+      absorbed[i] = dH;
+      perChannel[entry.channel].fired += 1;
+      perChannel[entry.channel].energy += dH;
+      total += dH; gross += Math.abs(dH);
+      if (dH > 0) uptake += dH; else released -= dH;
+    }
+    if (energy.source) {
+      if (energy.scope === "element") {
+        for (let i = 0; i < count; i++) {
+          const over = absorbed[i] - supplied[i];
+          const allowed = energy.absolute + energy.relative * Math.max(Math.abs(absorbed[i]), Math.abs(supplied[i]));
+          worst = Math.max(worst, over);
+          if (over > allowed && over > excess) { excess = over; element = i; }
+        }
+      } else {
+        const over = total - totalSupplied;
+        const allowed = energy.absolute + energy.relative * Math.max(gross, Math.abs(totalSupplied));
+        worst = over;
+        if (over > allowed) excess = over;
+      }
+    }
+    return {ok: excess <= 0, excess: Math.max(0, worst), element: element < 0 ? null : element,
+      absorbed, perChannel, total, gross, released, uptake,
+      supplied: energy.source ? totalSupplied : null};
   }
   function bind(definition) {
     const contract = copy(definition);
@@ -584,8 +689,15 @@
               throw new Error("Process violated conservation: " + contract.conservation[v].name);
         }
       } catch (error) { return failure("invalid_proposal", error.message, engine, true); }
-      let balance = null;
-      if (energy) {
+      let balance = null, reaction = null;
+      if (energy && energy.kind === "reaction") {
+        reaction = reactionEnergy(energy, contract, writable, state, proposed, aux, context, dt);
+        if (reaction.error) return failure("invalid_proposal", reaction.error, engine, true);
+        if (!reaction.ok)
+          return failure("energy_imbalance", "Reaction enthalpy exceeds the declared source" +
+            (reaction.element === null ? "" : " at element " + reaction.element) + " by " +
+            reaction.excess + " " + energy.unit, engine, true);
+      } else if (energy) {
         balance = energyResidual(energy, state, proposed, aux, context, dt);
         if (!balance.ok)
           return failure("energy_imbalance", "Process violated energy balance" +
@@ -601,6 +713,9 @@
       return {ran: true, accepted: true, contract_id: contract.id, error: null, engine,
         ...(balance ? {energy: {scope: energy.scope, unit: energy.unit, max_residual: balance.residual,
           gross_exchange: balance.gross}} : {}),
+        ...(reaction ? {energy: {scope: energy.scope, unit: energy.unit, absorbed: reaction.absorbed,
+          net_absorbed: reaction.total, uptake: reaction.uptake, released: reaction.released,
+          per_channel: reaction.perChannel, supplied: reaction.supplied, max_excess: reaction.excess}} : {}),
         ...(artifacts ? {artifacts: copy(artifacts)} : {})};
     }
     trace.debug("process contract bound", {contract: contract.id, operation: contract.operation,

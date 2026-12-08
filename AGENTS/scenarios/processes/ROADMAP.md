@@ -20,7 +20,7 @@ dated record below, and queue its residuals in the same change.
 - **P2** · R3 · Contract extensions: persistent-link/pair-state bindings, process pins for separate loaders, artifact signatures. ([detail](#deep-reusable-js-process-libraries))
 - **P2** · R3 · Spatial process completion: empty populations for per-kind/spatial bindings and per-domain evidence that "no neighbour" means "no change". ([detail](#deep-reusable-js-process-libraries))
 - **P2** · R2 · Train composition/concentration-conditioned dissolution, thermal and phase-change operators from particle-derived context with labelled independent anchors. ([detail](#deep-reusable-js-process-libraries))
-- **P3** · R3 · Coupled thermal/latent energy, mass transport and 3D solution state; the `energy_balance` contract (2026-11-28) refuses steps whose sensible and latent energy do not balance, but nothing transports energy or mass, no recipe or furnace binding declares it, and `react` bindings (reaction enthalpy per channel) are excluded; supersaturation, nucleation and reversible faceted growth; generalize the domain libraries across families. ([detail](#2026-11-28-coupled-energy-accounting))
+- **P3** · R3 · Coupled thermal/latent energy, mass transport and 3D solution state; the `energy_balance` contract (2026-11-28) refuses steps whose sensible and latent energy do not balance, and `react` bindings account reaction enthalpy per channel and pass their heat to a thermal binding through an aux power source (2026-12-08), but nothing transports energy or mass between elements, no recipe or furnace binding declares either contract, and the engine's `ctx.react` report does not name each element's fired channel (the binding infers it from the delta); supersaturation, nucleation and reversible faceted growth; generalize the domain libraries across families. ([detail](#2026-11-28-coupled-energy-accounting))
 - **gated** · R5 · Calibrated microscope-scale interface data (no calibrated 3D sequence is bundled; external data needed). ([detail](#deep-reusable-js-process-libraries))
 
 ## 2026-12-03 the solution library audits its units
@@ -36,6 +36,24 @@ dated record below, and queue its residuals in the same change.
   `trech_process_references` checks the four reports and the declared dimensions.
 - Not covered: `model_units` (queued above), so the audit applies no output rule yet.
 
+## 2026-12-08 reaction enthalpy and reaction-heat coupling
+
+- [x] `energy_balance` on `react` bindings (`trech_process_operators.js`): `channels:
+  [{channel, enthalpy}]` names an aux energy per firing for every declared channel. After the
+  engine's proposal each element's integer delta identifies its channel (one firing per element
+  per call); a delta that matches no channel is `invalid_proposal`. Accepted steps report
+  `energy {absorbed[], net_absorbed, uptake, released, per_channel{fired, energy}, supplied,
+  max_excess}`. With a context or aux power `source`, absorption beyond source × dt (per element
+  or total) is `energy_imbalance` with nothing committed. Continuous bindings accept an aux
+  power array as `source` (element: own value; total: the sum), so `-absorbed/dt` feeds a thermal
+  binding. Bind refuses missing/duplicate/unknown channels, non-energy enthalpies, no-op channels
+  and equal deltas with different enthalpies. CTest `trech_process_energy` (eight new refusals,
+  reported per element/channel energy, element and total sources, an aux source per cell, kJ
+  scaling, a rogue delta, and a thermal step balanced by — and refused without — the reaction
+  heat). Synthetic fake-engine steps: this tests the contract, not a reaction response.
+- Residuals (queued above): adoption by a recipe or the furnace, energy transport between
+  elements, the fired channel named by the engine report rather than inferred.
+
 ## 2026-11-28 coupled energy accounting
 
 - [x] `energy_balance` on continuous process bindings (`trech_process_operators.js`): terms
@@ -50,8 +68,8 @@ dated record below, and queue its residuals in the same change.
   kJ scaling, an unbalanced melt refused with state untouched, a 100 W source that pays for it,
   total scope, an undeclared contract unchanged, strict mode. Synthetic constant-rate maps:
   this tests the contract, not a phase-change response.
-- Residuals (queued above): adoption by a recipe or the furnace, reaction enthalpy per `react`
-  channel, energy transport between elements.
+- Residuals (queued above): adoption by a recipe or the furnace, energy transport between
+  elements (reaction enthalpy per `react` channel landed 2026-12-08).
 
 ## 2026-11-18 unlabelled thermal domains
 
