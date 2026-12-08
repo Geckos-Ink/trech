@@ -21,7 +21,7 @@ dated record below, and queue its residuals in the same change.
 - **P2** · R6 · Detected-domains view, by current scenario: show each routed `ctx.evolve`/`ctx.react` call's rival sets (members, elements covered/uncovered/overlapping, measured vs default domain) and its unnamed groups (id, path, size) over time, link a group's path to the model browser, and colour the viewport's elements by group id. Needs the engine to record routing summaries in run outputs ([inference queue](../../engine/inference/ROADMAP.md#priority-queue)). ([detail](#model-browser-2026-11-18))
 - **P2** · R6 · Models dock: per-candidate search report (the model browser shows `trech arch` searches since 2026-12-02). ([detail](#models-dock-2026-11-10))
 - **P3** · R6 · Code editor ignored-key residuals: the line is matched by key name, so a key built at run time (computed name, spread, `Object.assign`) is listed without a line, and two equally near same-named keys under one parent take the first; an engine-reported source position would make it exact. ([detail](#ignored-config-keys-in-the-code-editor-2026-12-02))
-- **P3** · R4 · Measured VRAM (GPU pass timestamps landed 2026-11-30); out-of-core playback frames for runs below the 64 MB streaming threshold and for nuclear-ensemble and trajectory playbacks (streamed fluid and material frames landed 2026-11-30, electronic probability frames 2026-12-04), background prefetch of the next frames, and worker-thread surface extraction; convergence control beyond the event-deposit precision target (other tallies and model-error targets, which need engine error estimates for them). ([detail](#adaptive-precision-and-resources))
+- **P3** · R4 · Measured VRAM (GPU pass timestamps landed 2026-11-30); out-of-core playback frames for runs below the 64 MB streaming threshold and for nuclear-ensemble and trajectory playbacks (streamed fluid and material frames landed 2026-11-30, electronic probability frames 2026-12-04; background prefetch of the next frames 2026-12-08), worker-thread surface extraction, and prefetch of the renderer's derived per-frame GPU data (bonds, vectors, surfaces), which still builds on the UI thread; convergence control beyond the event-deposit precision target (other tallies and model-error targets, which need engine error estimates for them). ([detail](#adaptive-precision-and-resources))
 - **gated** · R6 · Native screenshots of the Models and Spectra docks (media gates). ([detail](#models-dock-2026-11-10))
 
 <a name="run-summary-row-filter-2026-12-04"></a>
@@ -102,10 +102,20 @@ dated record below, and queue its residuals in the same change.
   70 density and amplitude grids (40³ each), peak RSS fell from 457 MiB to 84 MiB over a full
   scrub. Both paths produced the same array hash. Studio pytest passed 443 checks with normal
   and forced streaming, and all six adapter-dependent checks passed on host Metal.
+- [x] (2026-12-08) Background frame prefetch: `FrameSequence.prefetch` rebuilds the next two
+  streamed frames in the scrub direction on one shared worker thread; the renderer asks for it
+  after each frame fetch and cancels a replaced playback's queue. A request for a frame in
+  flight waits for it rather than building it twice; a failed prefetch falls back to a
+  synchronous build. On a 57 MB run (60 × 20,000 points) played at 24 fps, the median wait per
+  frame fell from 25.4 ms to 0.1 ms (mean 28.8 → 0.9 ms; 59 of 60 frames served by prefetch).
+  Tests: five new cases in `test_streamed_playback.py`.
 - [ ] Residual: nuclear-ensemble and trajectory playbacks still build in memory, as do runs
-  below the streaming threshold; a frame is rebuilt on the UI thread (no background prefetch); worker-thread
-  surface extraction is still missing and surface neck construction can still require quadratic
-  temporary memory. Trajectory budget changes apply on reopening output.
+  below the streaming threshold; a distant jump still rebuilds on the UI thread, and the
+  renderer's derived data (bond segments, vectors, surfaces) for a prefetched frame is still
+  built on the UI thread; worker-thread surface extraction is still missing and surface neck
+  construction can still require quadratic temporary memory. Prefetch shares the GIL with the
+  UI thread, so it helps most when playback idles between ticks. Trajectory budget changes
+  apply on reopening output.
 - [x] (2026-11-28) Automatic convergence control on the engine's own sampling error: the dock's
   **Statistical precision** control (percent, starting from the scenario's `run.precisionTarget`,
   disabled for multi-threaded scenarios) passes `--precision-target`, and the run summary's

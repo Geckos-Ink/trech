@@ -711,8 +711,15 @@ disk, fluid, material and electronic probability playbacks index each frame's ti
 count and a few flags. Studio rebuilds the frame it shows from its emit and caches the eight
 most recently used frames. Rebuilt frames have the same values as frames loaded in memory.
 For a fluid playback, a 285 MB run of 300 frames with 20,000 particles each peaks at
-90 MB instead of 2.7 GB; each newly shown frame takes about 21 ms to rebuild, so scrubbing
-quickly through a very large run can lag slightly behind the cursor.
+90 MB instead of 2.7 GB; each newly shown frame takes about 21 ms to rebuild.
+
+**Playback prefetches the next frames.** While a streamed frame is shown, a background thread
+rebuilds the next two frames in the direction you are scrubbing (backwards when you drag the
+cursor back), so timer-driven playback finds them ready. On a 57 MB run of 60 frames with
+20,000 points each, played at 24 frames per second, the median wait for a new frame fell from
+25.4 ms to 0.1 ms; only the first frame still waits for a rebuild. A jump to a distant frame
+still rebuilds it on the spot. Set `TRECH_STUDIO_PREFETCH_FRAMES` to change how many frames are
+prefetched (0 turns prefetch off); it never exceeds the cache, so the shown frame stays cached.
 
 
 Chemistry's **States & particles** tab lists computed orbital energies/occupations and particle

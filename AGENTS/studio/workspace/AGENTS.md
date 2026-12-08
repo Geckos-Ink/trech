@@ -244,6 +244,20 @@ per-output error; `stage_summaries` is the flat form tests assert on),
   structure views use the same frame cache for streamed `quantum_frame` emits (2026-12-04).
   Availability scanning and frame rebuilds bypass the emit payload cache. Tests:
   `studio/tests/test_streamed_playback.py`.
+- **Background frame prefetch (2026-12-08).** `FrameSequence.prefetch(i, step)` schedules the
+  next `prefetch_ahead` frames (default `PREFETCH_FRAMES` = 2, env
+  `TRECH_STUDIO_PREFETCH_FRAMES`, clamped to `cache_size - 1` so the shown frame is never
+  evicted) on one module-wide single-worker `ThreadPoolExecutor` (`EmitStore` reads are
+  thread-safe). The cache, LRU order and pending futures sit behind one lock; a request for a
+  frame in flight waits for that build (`prefetch_waits`) instead of building it twice, and a
+  failed or cancelled prefetch falls back to a synchronous build that reports the error.
+  Indexing never prefetches by itself, so `loads` stays exact for direct access; counters
+  `prefetched` and `prefetch_hits` report background builds and the requests they served.
+  `SceneRenderer._set_particle_frame` asks for a prefetch right after fetching the frame, in the
+  scrub direction, and `set_playback` cancels the replaced playback's queued prefetches.
+  Measured (60 × 20,000 points, 57 MB, 24 fps timer loop): median wait per frame 25.4 → 0.1 ms,
+  mean 28.8 → 0.9 ms, 59/60 frames served by prefetch. The worker shares the GIL, so a busy UI
+  thread gains less than the idle-between-ticks case measured.
 - **Event deposit distribution in Run summary (2026-11-09).** When a run's scores carry
   `system_event_edep_zero_fraction`, [`run_summary.py`](../../../studio/trech_studio/run_summary.py) adds a
   section that reads mean ± engine stderr, stddev, min/max, zero-deposit fraction and (only when

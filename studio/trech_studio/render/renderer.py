@@ -565,6 +565,10 @@ class SceneRenderer:
 
     def set_playback(self, playback: Optional[Playback]) -> None:
         """(Re)upload playback GPU resources. Cursor defaults to the end (full result shown)."""
+        previous = getattr(self, "_playback", None)
+        cancel = getattr(getattr(previous, "frames", None), "cancel_prefetch", None)
+        if cancel is not None and previous is not playback:
+            cancel()  # the replaced run's queued prefetches must not delay the new one's
         self._playback = playback
         self.camera.projection = 'perspective'
         self._traj_vbo = None
@@ -670,12 +674,16 @@ class SceneRenderer:
             self._particle_vbo is not None or self._particle_surface is not None or self._grouped_material is not None
         ):
             return
+        previous_idx = self._particle_frame_idx
         self._particle_frame_idx = idx
         self._particle_surface = None
         self._grouped_material = None
         self._material_descriptions = []
         self._density_objects = []
         frame = pb.frames[idx]
+        prefetch = getattr(pb.frames, "prefetch", None)
+        if prefetch is not None:  # streamed frames: build the next ones while this one uploads
+            prefetch(idx, -1 if 0 <= idx < previous_idx else 1)
         self._interface_object = None
         if frame.interface is not None:
             key = ('interface',idx)

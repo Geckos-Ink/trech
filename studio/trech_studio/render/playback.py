@@ -19,8 +19,11 @@ test stand-ins both work without a cross-layer import.
 
 from __future__ import annotations
 
+import os
+import threading
+from concurrent.futures import CancelledError, Future, ThreadPoolExecutor
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
 
 import numpy as np
 
@@ -512,6 +515,33 @@ class FrameMeta:
                          int(frame.positions.shape[0]), frame.vectors is not None, frame.tag)
 
 
+# Frames a scrub prefetches ahead of the one shown (environment TRECH_STUDIO_PREFETCH_FRAMES
+# overrides; 0 turns prefetch off). Bounded by the cache so a prefetch never evicts the frame shown.
+PREFETCH_FRAMES = 2
+
+_PREFETCH_EXECUTOR: Optional[ThreadPoolExecutor] = None
+_PREFETCH_EXECUTOR_LOCK = threading.Lock()
+
+
+def prefetch_frames_default() -> int:
+    value = os.environ.get("TRECH_STUDIO_PREFETCH_FRAMES")
+    try:
+        return max(0, int(value)) if value is not None else PREFETCH_FRAMES
+    except ValueError:
+        return PREFETCH_FRAMES
+
+
+def _prefetch_executor() -> ThreadPoolExecutor:
+    """One background worker shared by every streamed playback: prefetch must not compete with
+    itself for the emit file or the GIL, and a closed run leaves no thread behind."""
+    global _PREFETCH_EXECUTOR
+    with _PREFETCH_EXECUTOR_LOCK:
+        if _PREFETCH_EXECUTOR is None:
+            _PREFETCH_EXECUTOR = ThreadPoolExecutor(max_workers=1,
+                                                    thread_name_prefix="trech-frame-prefetch")
+        return _PREFETCH_EXECUTOR
+
+
 class FrameSequence(Sequence):
     """Particle frames rebuilt on demand from their emits, with the last ``cache_size`` kept.
 
@@ -519,33 +549,135 @@ class FrameSequence(Sequence):
     one :class:`FrameMeta` per frame instead of its positions, colours and grids. A frame is the
     same object while it stays cached; after eviction it is rebuilt from the same emit, equal in
     every value. Frames are read-only: a change to one is lost when it leaves the cache.
+
+    :meth:`prefetch` builds the next frames of a scrub on a shared background thread, so a
+    sequential playback finds them cached. Indexing never prefetches by itself; a request for a
+    frame that is being prefetched waits for that build instead of building it twice.
     """
 
-    def __init__(self, metas: Sequence[FrameMeta], loader, cache_size: int = 8):
+    def __init__(self, metas: Sequence[FrameMeta], loader, cache_size: int = 8,
+                 prefetch_ahead: Optional[int] = None):
         self.meta: List[FrameMeta] = list(metas)
         self._loader = loader
         self.cache_size = max(1, int(cache_size))
+        self.prefetch_ahead = (prefetch_frames_default() if prefetch_ahead is None
+                               else max(0, int(prefetch_ahead)))
         self._cache: "Dict[int, ParticleFrame]" = {}
         self._order: List[int] = []
-        self.loads = 0  # frames built (cache misses), for diagnostics and tests
+        self._lock = threading.Lock()
+        self._pending: "Dict[int, Future]" = {}
+        self._unclaimed: Set[int] = set()  # prefetched frames not yet requested
+        self.loads = 0  # frames built (cache misses and prefetches), for diagnostics and tests
+        self.prefetched = 0  # of ``loads``, the frames built in the background
+        self.prefetch_hits = 0  # requests served by a frame a prefetch built before it was asked for
+        self.prefetch_waits = 0  # requests that waited for a prefetch still in flight
 
     def __len__(self) -> int:
         return len(self.meta)
 
-    def _frame(self, i: int) -> ParticleFrame:
-        if i in self._cache:
-            self._order.remove(i)
-            self._order.append(i)
-            return self._cache[i]
-        frame = self._loader(i)
-        if frame is None:  # the emit no longer builds the frame it built when opened
-            raise RuntimeError(f"particle frame {i} could not be rebuilt from its emit")
-        self.loads += 1
+    def _store(self, i: int, frame: ParticleFrame) -> None:
+        """Insert ``frame`` as the most recent entry and evict the oldest. Holds ``_lock``."""
         self._cache[i] = frame
         self._order.append(i)
         while len(self._order) > self.cache_size:
-            self._cache.pop(self._order.pop(0), None)
+            evicted = self._order.pop(0)
+            self._cache.pop(evicted, None)
+            self._unclaimed.discard(evicted)
+
+    def _cached(self, i: int) -> Optional[ParticleFrame]:
+        """The cached frame ``i`` marked most recent, or ``None``. Holds ``_lock``."""
+        frame = self._cache.get(i)
+        if frame is None:
+            return None
+        self._order.remove(i)
+        self._order.append(i)
+        if i in self._unclaimed:
+            self._unclaimed.discard(i)
+            self.prefetch_hits += 1
         return frame
+
+    def _frame(self, i: int) -> ParticleFrame:
+        with self._lock:
+            frame = self._cached(i)
+            if frame is not None:
+                return frame
+            future = self._pending.get(i)
+        if future is not None:
+            try:
+                future.result()  # the background build stores its frame and never raises
+            except CancelledError:  # cancelled before it started: build it here
+                pass
+            with self._lock:
+                self.prefetch_waits += 1
+                frame = self._cached(i)
+                if frame is not None:
+                    return frame
+        frame = self._loader(i)
+        if frame is None:  # the emit no longer builds the frame it built when opened
+            raise RuntimeError(f"particle frame {i} could not be rebuilt from its emit")
+        with self._lock:
+            cached = self._cached(i)  # a prefetch scheduled meanwhile may have stored it
+            if cached is not None:
+                return cached
+            self.loads += 1
+            self._store(i, frame)
+        return frame
+
+    def _background_load(self, i: int) -> None:
+        try:
+            frame = self._loader(i)
+        except Exception:  # the synchronous request rebuilds it and reports the error
+            frame = None
+        with self._lock:
+            self._pending.pop(i, None)
+            if frame is not None and i not in self._cache:
+                self.loads += 1
+                self.prefetched += 1
+                self._store(i, frame)
+                self._unclaimed.add(i)
+
+    def prefetch(self, i: int, step: int = 1) -> List[int]:
+        """Build the ``prefetch_ahead`` frames after ``i`` (before it when ``step`` is negative)
+        in the background and return the indices scheduled. Frames already cached or in flight
+        are skipped. At most ``cache_size - 1`` frames are prefetched, so the frame shown stays
+        cached."""
+        ahead = min(self.prefetch_ahead, self.cache_size - 1)
+        if ahead <= 0:
+            return []
+        n = len(self)
+        if i < 0:
+            i += n
+        direction = -1 if step < 0 else 1
+        scheduled: List[int] = []
+        with self._lock:
+            for k in range(1, ahead + 1):
+                j = i + k * direction
+                if not 0 <= j < n:
+                    break
+                if j in self._cache or j in self._pending:
+                    continue
+                self._pending[j] = _prefetch_executor().submit(self._background_load, j)
+                scheduled.append(j)
+        return scheduled
+
+    def cancel_prefetch(self) -> None:
+        """Drop prefetches that have not started (a closed or replaced playback)."""
+        with self._lock:
+            pending = list(self._pending.items())
+        for j, future in pending:
+            if future.cancel():
+                with self._lock:
+                    self._pending.pop(j, None)
+
+    def wait_prefetch(self, timeout: Optional[float] = None) -> None:
+        """Wait until every scheduled prefetch has finished (tests, measurements)."""
+        with self._lock:
+            futures = list(self._pending.values())
+        for future in futures:
+            try:
+                future.result(timeout=timeout)
+            except Exception:
+                pass
 
     def __getitem__(self, i):
         if isinstance(i, slice):

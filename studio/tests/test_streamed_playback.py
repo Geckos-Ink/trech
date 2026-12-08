@@ -135,3 +135,116 @@ def test_streamed_probability_holds_recorded_frames_and_evicts_grids(tmp_path, v
     if view != "structure":
         missing = lazy_pb.frames[lazy_pb.frame_index_at(4)]
         assert missing.density is None and "unavailable" in missing.phase
+
+
+def test_prefetch_builds_the_next_frames_in_the_background(tmp_path):
+    result = load_run_result(_write(tmp_path), stream_emits=True)
+    eager = build_material_frame_playback(list(load_run_result(tmp_path, stream_emits=False).emits))
+    frames = build_material_frame_playback(list(result.emits)).frames
+    frames.prefetch_ahead = 2
+    assert frames[0] is not None and frames.loads == 1
+    assert frames.prefetch(0) == [1, 2]
+    assert frames.prefetch(0) == [], "frames in flight or cached are not scheduled twice"
+    frames.wait_prefetch(timeout=10)
+    assert frames.prefetched == 2 and frames.loads == 3
+    for i in (1, 2):
+        _same(frames[i], eager.frames[i])
+    assert frames.prefetch_hits == 2 and frames.loads == 3, "prefetched frames serve the scrub"
+    # A backward scrub prefetches the frames before the one shown.
+    last = len(frames) - 1
+    frames[last]
+    assert frames.prefetch(last, -1) == [last - 1, last - 2]
+    frames.wait_prefetch(timeout=10)
+    _same(frames[last - 2], eager.frames[last - 2])
+    assert frames.prefetch(last) == [] and frames.prefetch(0, -1) == [], "nothing past the ends"
+
+
+def test_prefetch_never_evicts_the_frame_shown(tmp_path):
+    frames = build_material_frame_playback(
+        list(load_run_result(_write(tmp_path), stream_emits=True).emits)).frames
+    frames.cache_size = 3
+    frames.prefetch_ahead = 10
+    shown = frames[5]
+    assert frames.prefetch(5) == [6, 7], "bounded by cache_size - 1"
+    frames.wait_prefetch(timeout=10)
+    assert frames[5] is shown
+    frames.prefetch_ahead = 0
+    assert frames.prefetch(5) == []
+
+
+def test_a_request_waits_for_its_prefetch_instead_of_building_twice():
+    import threading
+
+    gate = threading.Event()
+    built = []
+
+    def load(i):
+        if i == 1:
+            gate.wait(10)
+        built.append(i)
+        return _particle(i)
+
+    frames = FrameSequence([_meta(i) for i in range(4)], load, prefetch_ahead=1)
+    frames[0]
+    assert frames.prefetch(0) == [1]
+    threading.Timer(0.05, gate.set).start()
+    frame = frames[1]
+    assert built.count(1) == 1 and frames.prefetch_waits == 1 and frame.time == 1.0
+    assert frames[1] is frame
+
+
+def test_a_failed_or_cancelled_prefetch_falls_back_to_a_synchronous_build():
+    attempts = {}
+
+    def load(i):
+        attempts[i] = attempts.get(i, 0) + 1
+        if i == 2 and attempts[i] == 1:
+            raise OSError("transient read failure")
+        return _particle(i)
+
+    frames = FrameSequence([_meta(i) for i in range(5)], load, prefetch_ahead=2)
+    frames.prefetch(0)
+    frames.wait_prefetch(timeout=10)
+    assert frames.prefetched == 1 and attempts[2] == 1
+    assert frames[2].time == 2.0 and attempts[2] == 2
+    frames.cancel_prefetch()  # nothing pending: harmless
+    assert frames[4].time == 4.0
+
+
+def _particle(i):
+    from trech_studio.render.playback import ParticleFrame
+    return ParticleFrame(time=float(i), positions=np.zeros((2, 3), np.float32),
+                         colors=np.ones((2, 4), np.float32))
+
+
+def _meta(i):
+    from trech_studio.render.playback import FrameMeta
+    return FrameMeta.of(_particle(i))
+
+
+def test_renderer_prefetches_in_the_scrub_direction():
+    from trech_studio.render.renderer import SceneRenderer
+
+    calls = []
+
+    class _Frames(list):
+        def prefetch(self, i, step=1):
+            calls.append((i, step))
+            return []
+
+    class _Playback:
+        kind = "particles"
+        frames = _Frames([_particle(i) for i in range(6)])
+
+    renderer = SceneRenderer.__new__(SceneRenderer)  # no GPU device
+    renderer._playback = _Playback()
+    renderer._particle_frame_idx = -1
+    renderer._particle_vbo = None
+    renderer._particle_surface = None
+    renderer._grouped_material = None
+    # Without a device the frame setup stops after the fetch; prefetch has been asked by then.
+    with pytest.raises(AttributeError):
+        renderer._set_particle_frame(3)
+    with pytest.raises(AttributeError):
+        renderer._set_particle_frame(1)
+    assert calls == [(3, 1), (1, -1)]
