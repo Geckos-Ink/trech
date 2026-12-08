@@ -9,7 +9,9 @@ the protocol implies. These checks need only numpy (no Geant4 run):
 - a point source reconstructs on its own pixel, in 2D and 3D, at any position;
 - with no decay or noise, an object on the scanner grid acquires exactly its 2D FFT;
 - gradients 3% weak shrink the reconstructed geometry by 3%;
-- block_mean and scanner_axis put each scanner pixel at the centre of its oversampled cells.
+- block_mean and scanner_axis put each scanner pixel at the centre of its oversampled cells;
+- 2D and 3D radial spokes are direct voxel sums, their density-compensated adjoints register an
+  off-centre point, and each comparison archive replays its reconstruction exactly.
 """
 from __future__ import annotations
 
@@ -126,6 +128,67 @@ class AcquisitionTests(unittest.TestCase):
                 self.assertEqual(arrays["samples"].shape, arrays["kxy_per_m"].shape[:-1])
                 actual = mr.reconstruct_radial(arrays["samples"], arrays["kxy_per_m"],
                                                 arrays["radial_weights"], arrays["axis_mm"])
+                np.testing.assert_array_equal(arrays["reconstruction"], actual)
+
+    def test_3d_radial_spokes_cover_the_sphere_at_nyquist(self):
+        n, fov = 16, 48.0
+        kxyz, weights, times, gradient = mr.radial_encoding_3d(n, fov, QUIET)
+        centre = n // 2
+        self.assertEqual(kxyz.shape, (int(np.ceil(np.pi * n * n / 2)), n + 1, 3))
+        np.testing.assert_array_equal(kxyz[:, centre], 0.0)
+        self.assertAlmostEqual(weights[centre], 1 / 12)
+        np.testing.assert_allclose(weights[centre + 1:-1], np.arange(1, n // 2) ** 2)
+        self.assertEqual(weights[-1], 0.5 * (n // 2) ** 2)
+        edge = kxyz[:, -1] / np.linalg.norm(kxyz[:, -1], axis=1)[:, None]
+        self.assertTrue(np.all(edge[:, 2] > 0), "one hemisphere; full spokes cover the other")
+        both = np.vstack([edge, -edge])
+        cosine = edge @ both.T
+        cosine[np.arange(len(edge)), np.arange(len(edge))] = -2.0
+        gap = np.arccos(np.clip(cosine.max(axis=1), -1.0, 1.0)) * n / 2
+        self.assertLessEqual(gap.max(), 1.0, "neighbouring spokes within one step at k_max")
+        k_step = mr.GAMMA_BAR_HZ_PER_T * gradient / QUIET["readout_bandwidth_hz"]
+        np.testing.assert_allclose(np.linalg.norm(kxyz[:, -1], axis=1), k_step * n / 2)
+
+    def test_3d_radial_samples_match_direct_voxel_sums(self):
+        n, fov = 8, 40.0
+        axis = mr.scanner_axis(n, fov)
+        kxyz, _, times, _ = mr.radial_encoding_3d(n, fov, QUIET)
+        rho = np.random.default_rng(3).random((n, n, n))
+        signal = mr.acquire_radial_3d(rho, axis, kxyz, times, QUIET)
+        kx, ky, kz = kxyz[17, 2]
+        X, Y, Z = np.meshgrid(axis, axis, axis, indexing="ij")
+        expected = np.sum(rho * np.exp(-2j * np.pi * 1e-3 * (kx * X + ky * Y + kz * Z)))
+        np.testing.assert_allclose(signal[17, 2], expected, atol=1e-10)
+        np.testing.assert_allclose(signal[:, n // 2], rho.sum(), atol=1e-10)
+
+    def test_3d_radial_adjoint_registers_asymmetric_point(self):
+        n, fov = 16, 64.0
+        axis = mr.scanner_axis(n, fov)
+        kxyz, weights, times, _ = mr.radial_encoding_3d(n, fov, QUIET)
+        rho = np.zeros((n, n, n))
+        rho[3, 11, 6] = 1.0
+        signal = mr.acquire_radial_3d(rho, axis, kxyz, times, QUIET)
+        recon = mr.reconstruct_radial_3d(signal, kxyz, weights, axis)
+        self.assertEqual(np.unravel_index(recon.argmax(), recon.shape), (3, 11, 6))
+        np.testing.assert_array_equal(mr.reconstruct_radial_3d(signal * 0, kxyz, weights, axis), 0.0)
+        with self.assertRaisesRegex(ValueError, "even integer"):
+            mr.radial_encoding_3d(15, 180.)
+        with self.assertRaisesRegex(ValueError, "before excitation"):
+            mr.radial_encoding_3d(628, 180.)
+
+    def test_3d_radial_comparison_archives_samples_and_phantom(self):
+        proton = dict(csf=1., fat=.96, grey=.84, muscle=.68, white=.67, skull=.14, air=.001)
+        with tempfile.TemporaryDirectory() as output:
+            path = Path(output) / "radial_3d.npz"
+            comparison = mr.radial_comparison_3d(16, 180.0, proton, 1.0, path)
+            self.assertEqual(comparison["role"], "validation")
+            self.assertGreater(comparison["recon_phantom_corr"], .94)
+            self.assertGreater(comparison["cartesian_phantom_corr"], comparison["recon_phantom_corr"])
+            with np.load(path) as arrays:
+                self.assertEqual(arrays["reconstruction"].shape, (16, 16, 16))
+                self.assertEqual(arrays["samples"].shape, arrays["kxyz_per_m"].shape[:-1])
+                actual = mr.reconstruct_radial_3d(arrays["samples"], arrays["kxyz_per_m"],
+                                                   arrays["radial_weights"], arrays["axis_mm"])
                 np.testing.assert_array_equal(arrays["reconstruction"], actual)
 
 

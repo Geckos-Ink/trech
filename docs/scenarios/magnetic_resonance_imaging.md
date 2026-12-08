@@ -102,9 +102,41 @@ The NumPy test checks an off-axis spoke against direct voxel sums, verifies that
 an off-centre point reconstructs on its own pixel and rebuilds the image from the
 saved radial data.
 
+### 3D radial comparison
+
+Add `--radial-3d-size 24` to acquire the volumetric phantom along 3D radial spokes, often
+called a *kooshball* trajectory because the spokes radiate from the centre of k-space in every
+direction. Each spoke passes through the echo at the centre of k-space, like the 2D spokes.
+Spoke directions spread evenly over a hemisphere on a golden-angle spiral, and every full spoke
+also samples the opposite direction. The driver uses ⌈π n²/2⌉ spokes, so neighbouring spokes
+lie at most one k-space step apart at the edge of k-space (the Nyquist radius). For n = 24 that
+is 905 spokes of 25 samples. Samples crowd together near the centre as 1/r², so the
+density-compensated adjoint weights each sample by r². The centre sample, which every spoke
+shares, gets 1/12, the integral of r² over the central interval.
+
+The run directory gains `mr_brain_radial_3d.npz` with the complex samples, their
+`(kx, ky, kz)` coordinates, readout times, weights, the phantom at scanner resolution, the
+radial reconstruction and the Cartesian reconstruction of the same object on the same grid.
+The `radial_comparison_3d` block in `mr_brain_image.json` reports both correlations with the
+phantom. With the Geant4-derived proton densities (2026-12-08):
+
+| Grid | Spokes | Radial samples | 3D radial r | Cartesian r | Time |
+| --- | --- | --- | --- | --- | --- |
+| 16³ | 403 | 6,851 | 0.965 | 0.976 | 0.1 s |
+| 24³ | 905 | 22,625 | 0.958 | 0.973 | 0.5 s |
+| 48³ | 3,620 | 177,380 | 0.949 | 0.986 | 14 s |
+
+The direct adjoint trails the Cartesian inverse FFT and the gap widens with the grid. An
+adjoint is not an inverse: it leaves the blur of the radial point-spread function in place,
+and an iterative reconstruction would remove it. The run time grows as n⁶ because every sample
+is an explicit sum over the oversampled voxels, so grids beyond 48 are slow. The test checks
+that the spokes meet the Nyquist spacing, that an off-axis sample equals its voxel sum, that an
+off-centre point reconstructs on its own voxel and that the archive replays its reconstruction.
+
 ## Remaining work
 
 The README brain GIF and the catalog thumbnail were rendered with the earlier FFT-of-phantom
 acquisition; recapturing them is a gated media task. T1/T2-weighted sequences (they need a
-Geant4-anchored relaxation proxy), 3D non-Cartesian acquisition and real BrainWeb ingestion are
-queued in the [resonance roadmap](../../AGENTS/scenarios/resonance/ROADMAP.md#priority-queue).
+Geant4-anchored relaxation proxy), real BrainWeb ingestion, an iterative or gridded radial
+reconstruction and other non-Cartesian trajectories (spirals, stack-of-stars) are queued in the
+[resonance roadmap](../../AGENTS/scenarios/resonance/ROADMAP.md#priority-queue).

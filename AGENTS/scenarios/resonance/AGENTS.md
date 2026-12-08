@@ -25,3 +25,9 @@ densities in a second 2D acquisition made of full radial spokes. The density-com
 uses the sampled coordinates directly. The optional `radial_comparison` reports what was acquired,
 and `mr_brain_radial.npz` holds the complex data, coordinates, weights, phantom and reconstruction.
 The acquisition test checks an off-axis spoke, point registration and replay from the archive.
+`--radial-3d-size` (2026-12-08) acquires the volumetric phantom along full 3D radial spokes
+(`radial_encoding_3d`: ⌈π n²/2⌉ golden-angle hemisphere directions, r² density compensation with
+centre weight 1/12) and reconstructs with the direct 3D adjoint. `radial_comparison_3d` reports
+its correlation beside the Cartesian 3D reconstruction of the same object and grid (24³:
+0.958 vs 0.973), and `mr_brain_radial_3d.npz` archives samples, coordinates, weights, both
+reconstructions and the phantom. Cost grows as n⁶ (48³: 14 s).

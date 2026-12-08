@@ -13,7 +13,7 @@ where they disagree. Keys and route steps: [priority keys](../../ROADMAP.md#prio
 dated record below, and queue its residuals in the same change.
 
 - **P1** · R3 · Magnetic-resonance forward dynamics migration (ledger row 3) and a proton density → image cascade (inference queue). (owned by the [scenarios/migrations queue](../migrations/ROADMAP.md#priority-queue))
-- **P3** · R2 · T1/T2-weighted sequences (needs a Geant4-anchored relaxation proxy), real BrainWeb ingestion, non-Cartesian trajectories. Spin-warp phase encoding landed 2026-11-28 and the 2D radial comparison 2026-12-04. 3D non-Cartesian acquisition remains open. ([detail](#magnetic-resonance-mrinmr-track--standing-objective))
+- **P3** · R2 · T1/T2-weighted sequences (needs a Geant4-anchored relaxation proxy), real BrainWeb ingestion, non-Cartesian trajectories. Spin-warp phase encoding landed 2026-11-28, the 2D radial comparison 2026-12-04 and the 3D radial (kooshball) comparison 2026-12-08. Open: an iterative or gridded non-uniform FFT radial reconstruction (the direct adjoint trails the Cartesian image, 24³ r 0.958 vs 0.973 and 48³ 0.949 vs 0.986, and its n⁶ direct encoding makes grids beyond 48 slow), spiral and stack-of-stars trajectories. ([detail](#magnetic-resonance-mrinmr-track--standing-objective))
 - **gated** · R6 · Recapture the README brain GIF and catalog thumbnail with the spin-warp acquisition (they still show the FFT-of-phantom pipeline). ([detail](#magnetic-resonance-mrinmr-track--standing-objective))
 
 ## Magnetic-resonance (MRI/NMR) track — standing objective
@@ -90,6 +90,15 @@ is used only to grade the gap-to-truth.
   The run archives its samples and weights as `mr_brain_radial.npz`. The radial arrays match
   exactly on replay. The Cartesian outputs match when radial acquisition is enabled or disabled
   and pass all nine checks. [Acquisition guide](../../../docs/scenarios/magnetic_resonance_imaging.md#radial-comparison)
+- **[3D radial comparison landed 2026-12-08]** `--radial-3d-size 24` encodes the 2×-oversampled
+  volumetric phantom with 905 full spokes of 25 samples on a golden-angle hemisphere spiral
+  (⌈π n²/2⌉ spokes; nearest neighbours at most one k step apart at the Nyquist radius, checked
+  in the test). The density-compensated (r², centre 1/12) direct 3D adjoint reaches r = 0.958
+  against the scanner-grid phantom, against 0.973 for the Cartesian 3D reconstruction of the
+  same object and grid (16³: 0.965 / 0.976; 48³: 0.949 / 0.986, 14 s). `mr_brain_radial_3d.npz`
+  archives samples, coordinates, weights and both reconstructions; the reconstruction replays
+  exactly from the archive. The end-to-end driver still passes all nine checks, and the 2D
+  radial r stays 0.9325. [Acquisition guide](../../../docs/scenarios/magnetic_resonance_imaging.md#3d-radial-comparison)
 - **[optional future]** T1/T2-weighted sequences (relaxation contrast, needs a Geant4-anchored
-  relaxation proxy), 3D non-Cartesian acquisition and real BrainWeb data ingestion remain open MRI
-  extensions.
+  relaxation proxy), real BrainWeb data ingestion, an iterative/gridded radial reconstruction and
+  spiral or stack-of-stars trajectories remain open MRI extensions.
