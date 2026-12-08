@@ -708,8 +708,11 @@ class PersistenceMethod final : public FieldMethod {
 // (diffusive, exchange and load drives, recent change, level, exposure) learns the per-interval
 // increment of each cell from the observed transitions, online and prequentially. Before it
 // has a law for a cell it predicts persistence there (reported as `law_share`); far outside the
-// support of its law (remoteness > 1) it abstains for that cell (`abstained_share`). It learns
-// from the call's reference, so on a teacher reference it distils the teacher.
+// support of its law (remoteness > 1) it abstains for that cell (`abstained_share`). It also
+// abstains where the row's leverage under its domain's own fit exceeds 1
+// (`leverage_abstained_share`): the law would extrapolate along a direction no training row
+// pins down, which the box and support tests cannot see (a drive one heating-front row carried).
+// It learns from the call's reference, so on a teacher reference it distils the teacher.
 class LearnedOperatorMethod final : public FieldMethod {
  public:
   LearnedOperatorMethod() : FieldMethod("learned_operator") {}
@@ -739,21 +742,29 @@ class LearnedOperatorMethod final : public FieldMethod {
     const std::size_t C = sys_->cells();
     start_ = call.state;
     context_ = call.context;
-    std::vector<double> remoteness;
-    const auto increment = learner_->predict(context_, C, call.input.timeS, &remoteness);
+    std::vector<double> remoteness, leverage;
+    const auto increment = learner_->predict(context_, C, call.input.timeS, &remoteness, nullptr, &leverage);
     field_.assign(C, kNaN);
-    lawCells_ = abstained_ = 0;
+    lawCells_ = abstained_ = leverageAbstained_ = 0;
     calls_ += 1;
     for (std::size_t c = 0; c < C; ++c) {
       const bool law = std::isfinite(increment[c]);
       lawCells_ += law ? 1 : 0;
-      remoteness_[c] = std::isfinite(remoteness[c]) ? std::min(remoteness[c], 10.0) : 10.0;
+      // A leverage above 1 is as remote as a row half a span past the box.
+      const double lev = std::isfinite(leverage[c]) ? leverage[c] : 0.0;
+      const double remote = std::isfinite(remoteness[c]) ? std::max(remoteness[c], lev) : remoteness[c];
+      remoteness_[c] = std::isfinite(remote) ? std::min(remote, 10.0) : 10.0;
       // Far outside the support of its law the operator does not predict: it abstains there
       // and is no candidate for that cell. Before any law it predicts persistence.
-      if (law && remoteness[c] > 1.0) { ++abstained_; continue; }
+      if (law && remote > 1.0) {
+        ++abstained_;
+        if (!(remoteness[c] > 1.0)) ++leverageAbstained_;
+        continue;
+      }
       field_[c] = start_[c] + (law ? sys_->span * increment[c] : 0.0);
     }
     abstainedTotal_ += abstained_;
+    leverageAbstainedTotal_ += leverageAbstained_;
     time_ = call.input.timeS;
   }
 
@@ -795,12 +806,14 @@ class LearnedOperatorMethod final : public FieldMethod {
     const double C = static_cast<double>(sys_->cells());
     return {{"family", "learned"}, {"law_share", C > 0 ? static_cast<double>(lawCells_) / C : 0.0},
             {"abstained_share", C > 0 ? static_cast<double>(abstained_) / C : 0.0},
+            {"leverage_abstained_share", C > 0 ? static_cast<double>(leverageAbstained_) / C : 0.0},
             {"domains", domains_}, {"increment_rmse", lastRmse_}};
   }
   nlohmann::json summary() const override {
     const double cellCalls = static_cast<double>(sys_->cells()) * static_cast<double>(calls_);
     nlohmann::json out = {{"family", "learned"}, {"learner_calls", learner_->calls()}, {"domains", domains_},
             {"abstained_share", cellCalls > 0 ? static_cast<double>(abstainedTotal_) / cellCalls : 0.0},
+            {"leverage_abstained_share", cellCalls > 0 ? static_cast<double>(leverageAbstainedTotal_) / cellCalls : 0.0},
             {"features", sys_->contextNames}, {"target", "increment over the call interval / field span"}};
     if (frozen_) out["frozen"] = true;
     return out;
@@ -812,6 +825,7 @@ class LearnedOperatorMethod final : public FieldMethod {
   std::vector<double> start_, context_, field_, remoteness_;
   double time_ = 0.0, lastRmse_ = kNaN;
   std::size_t lawCells_ = 0, domains_ = 0, abstained_ = 0, abstainedTotal_ = 0, calls_ = 0;
+  std::size_t leverageAbstained_ = 0, leverageAbstainedTotal_ = 0;
   bool frozen_ = false;
 };
 

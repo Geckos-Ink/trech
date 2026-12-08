@@ -328,6 +328,29 @@ Reading:
   against 0.054 learning). The arbiter picks it for the same rows in both runs. The check now
   holds a restored arbiter that keeps learning (0.1387) to no worse than scratch.
 
+## Leverage abstention (2026-12-08)
+
+`learned_operator` abstains where a cell's leverage under its law's fit exceeds 1
+(`DomainLearner::predict`'s optional `leverage`, from the Gram inverse each law keeps from its
+last fit). Under the pinned budget, against the 2026-12-05 tree:
+
+| Run | Arbitrated by window (before) | Run (before) | Best full-coverage single method by window | Arbitrated on the learned operator's cells against it |
+| --- | --- | --- | --- | --- |
+| Lamp | 0.1407 (0.1380) / **0.0160** (0.0975) / 0.0065 (0.0064) K | **0.0819** (0.0976) K | 0.1752 / 0.0329 / 0.0163 K | 0.0552 vs 0.0548 / 0.0054 vs 0.0054 / 0.0013 vs 0.0012 K |
+| Furnace | 39.88 / 0.392 / 0.0048 K (unchanged) | 23.03 K (23.02) | 49.02 / 0.497 / 0.0048 K | unchanged |
+
+Reading:
+
+- The lamp now beats every full-coverage single method in every window; with the furnace,
+  the per-phase P1 goal holds on both runs. What is left is the own-cell comparison with the
+  learned operator, lost by under 1 % in the lamp's first and last windows.
+- The test fired on 0.2 % of the lamp's cell predictions and never on the furnace. Leverage is
+  the hat value a new row would have in the law's last fit (at the newest row's weight); every
+  training row has h ≤ 1. It sees extrapolation along a direction the rows do not span, which
+  the per-feature box and the joint-support distance cannot.
+- The Gram inverse is not exported. A restored law has no leverage until it refits, so a frozen
+  learned operator does not abstain this way.
+
 ## Cross-run state (2026-11-20)
 
 `FieldEvolution::exportState`/`restore` (`trech_field_evolution_v1`) carry the `MethodArbiter`

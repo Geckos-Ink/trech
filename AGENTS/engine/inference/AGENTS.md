@@ -503,6 +503,11 @@ operator produced as the teacher. It is model-based recursive partitioning, fit 
   Linear terms extrapolate at most two spans, curvature never, and outputs stay within one span of
   the observed responses. A frozen learner grades with targets but never changes laws, choices or
   trend histories;
+- `predict` can also return each row's leverage φᵀA⁻¹φ under the fit of the law that predicted it
+  (the Gram inverse is kept from the last fit, not exported; NaN for a restored law until it
+  refits). Training rows have h ≤ 1; h > 1 is extrapolation along a direction no row pins down,
+  which the box and the joint support cannot see. Only `learned_operator` reads it (abstains
+  above 1, since 2026-12-08); `ctx.learnDomains` and the arbiter do not;
 - targets must be the operator's law, not the integrator's clamp: `ctx.evolve` `report_rates`
   returns pre-bound rates. Learning `(after − before)/dt` hid the furnace's negative cold-batch
   melt rate behind the zero bound, and the deployed law then melted cold cells in closed loop;

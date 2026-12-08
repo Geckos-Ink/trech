@@ -1310,6 +1310,10 @@ The final record adds `summary`:
   2026-12-05). The arbiter state's `options.evidence_calls` (default 2) is how many graded calls
   must separate the methods before evidence replaces the median prior; `distinguishing_calls`
   counts them. A state saved before 2026-12-05 restores with `evidence_calls: 1`;
+- for `learned_operator`: `abstained_share` (cell predictions withheld, for any reason) and,
+  since 2026-12-08, `leverage_abstained_share`, the part withheld only because the cell's
+  leverage under its law's fit exceeded 1. Each step record's `methods.learned_operator` carries
+  both for that call;
 - for the convective lattice, the `twin` lattice and the `self_consistency_series`;
 - for `neighbour_set_operator` (since 2026-12-04): `fitted`, `rows`, `weights` (one per
   `features` entry; null for a term the law does not use), `fit_rmse` (field units),

@@ -49,7 +49,7 @@ flowchart LR
 | `lattice_dirichlet` | The same lattice with the declared `boundary.walls` held at their values. It is a candidate only when walls are declared. The walls are the only place the field gains or loses its total, and a channel between two walls settles on the exact linear profile between their values (the [Dirichlet-wall law](formal_laws.md)). |
 | `lattice_convective` | Couples D3Q19 flow and D3Q7 scalar transport with buoyancy. Each step adds exactly the buoyancy force's momentum to a cell and no mass (the [Guo-force law](formal_laws.md)), and the temperature is carried at the flow's velocity (the [advection-flux law](formal_laws.md)). The buoyancy is measured about the instantaneous mean temperature, so it sums to zero and a uniformly warming region gains no momentum from it (the [mean-buoyancy law](formal_laws.md)). Each step updates flow and temperature simultaneously from the start-of-step state, so their order does not matter (the [step-order law](formal_laws.md)). When walls are declared, its temperature lattice and its twin hold them by the same links as `lattice_dirichlet`, with a timestep short enough to place them as exactly (it then matches `lattice_dirichlet` on the two-wall conduction test), so a heated floor under a cooled roof can drive convection. Between such walls a still layer starts to roll at the Rayleigh number linear stability predicts: the lattice test finds the onset at Ra 1714 against 1708.5. Here Ra = g·β·ΔT·H³/(ν·κ) compares buoyancy with viscous and thermal damping across a layer of height H. If a cell reaches a non-positive density, a non-finite momentum or a non-finite temperature, the lattice stops before that step changes anything and the method drops out of the arbitration with a reason naming the failing step and the time of the last completed one, for example `lattice diverged (nonphysical state) in step 154 of 400, after t = 12.3 s` (the [stop law](formal_laws.md)). |
 | `lattice_shallow_water` | Only for a field declared as a free-surface height (`properties.quantity: "free_surface_height"`, since 2026-12-05). A D2Q9 shallow-water lattice over the region's horizontal extent carries each column's depth and its depth-averaged velocity under the declared gravity (the body acceleration's z component), any horizontal acceleration (x, y) and the viscosity. The velocity is the method's own hidden state: it starts at rest, is never observed, and is kept when the depths are nudged to a reference, so the method carries a wave from one call to the next. It is excluded on any other field, on cells stacked in one column, with declared `boundary.walls`, or without downward gravity. See [Free-surface fields](#free-surface-fields). |
-| `learned_operator` | Learns cell increments from earlier transitions. It can abstain when a cell's context is outside its support. |
+| `learned_operator` | Learns cell increments from earlier transitions. It abstains when a cell's context is outside its support, and (since 2026-12-08) when the cell's leverage under its law's fit exceeds 1: the law would extrapolate along a direction no training row pins down. See [Leverage](#leverage-extrapolation-the-box-cannot-see). |
 | `neighbour_set_operator` | Learns one transport law from earlier transitions and applies it to every cell's set of face neighbours. For each neighbour it forms four pair terms from the two values: their difference *d*, *d* times their mean, *d* times the mean squared, and *d*·\|*d*\|. Each term is weighted by the shared face's conductance (area over centre distance) and summed over the set, so the order of the neighbours never matters. A declared wall the cell touches joins the set at the wall's value. One linear readout over these sums and the call's exchange and load drives is fitted by ridge regression. The mean-dependent and \|*d*\| terms enter only when a BIC test says they reduce the error enough. Because every cell uses the same law and every pair term changes sign when the two cells swap, what one cell gains its neighbour loses: a closed field keeps its volume-weighted total (the [neighbour-set law](formal_laws.md)). The fitted first weight is an effective diffusivity, reported in `inferred_transport` next to the declared one. A prediction never leaves the range of the field, its exchange targets and its walls before the load is added. It abstains before its first fit and where a cell is far outside the rows it was fitted on. |
 
 <details>
@@ -183,6 +183,37 @@ method returns the observed state up to its mapping round-off. Its rows still te
 laws their zero-drive limit, but it does not rank the methods and stays out of the run's totals
 and phases. Until 2026-12-05 that round-off chose the second call's leader blind. On the furnace
 that cost the heating window 44.9 K against 39.9 K now.
+
+### Leverage: extrapolation the box cannot see
+
+`learned_operator` checks two kinds of support before it predicts a cell. The box and joint
+support tests ask whether the cell's context lies near the rows its law was fitted on. Since
+2026-12-08 it also asks whether those rows pin down the law along the direction the cell differs
+from them. That is the cell's **leverage** under the law's fit: h = φᵀA⁻¹φ, where φ is the
+cell's basis row and A the regularised, weighted sum of the training rows' φφᵀ. Every training
+row has h ≤ 1. A cell with h > 1 would be predicted from a coefficient that no row determines,
+so the operator abstains there (`leverage_abstained_share` in the step reports and summary) and
+the arbiter chooses among the other methods.
+
+The lamp shows why the box is not enough. One of the learned operator's domains held 351 rows.
+Exactly one of them, from the first call after the load appears, had a nonzero load drive
+(3·10⁻⁶), and one heating-front row carried the exchange, exposure and load drives together.
+The fit passed exactly through the lone row (its leverage 0.998), which left the load drive
+with a weight of 370 per standard deviation. At call 56 cell 22 had a load drive of 5·10⁻⁶,
+inside the box and near the joint support (remoteness 0.6), and its leverage was 5.7. The law
+predicted a 3 K rise where the column rose 0.1 K. Under the pinned budget:
+
+| Lamp window | Arbitrated before | Arbitrated now | Best full-coverage single method |
+| --- | --- | --- | --- |
+| calls 1–40 | 0.1380 K | 0.1407 K | 0.1752 K (`lattice_conductive`) |
+| calls 41–80 | 0.0975 K | **0.0160 K** | 0.0329 K (`neighbour_set_operator`) |
+| calls 81–120 | 0.0064 K | 0.0065 K | 0.0163 K (`neighbour_set_operator`) |
+| run | 0.0976 K | **0.0819 K** | — |
+
+The test fired on 0.2% of the lamp's cell predictions and never on the furnace, whose figures
+are unchanged (run 23.03 K). The leverage needs the fit's statistics, which a saved state does
+not carry: a restored law reports none until it refits, so a frozen operator does not use this
+test.
 
 Candidate failures and abstentions
 are recorded. Compare candidates on common cells as well as checking how many cells

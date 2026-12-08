@@ -149,8 +149,14 @@ class DomainLearner {
   // the pooled law), p the basis size: the average standard error of a weighted least-squares
   // fit over its rows. NaN without a law or when the effective rows are unknown (a state saved
   // before they were exported, without its rows).
+  // `leverage` (optional, per element): hat value phi' A^-1 phi the row would have in the last fit
+  // of the law that predicted it (its domain's, or the pooled law; A the regularised weighted Gram
+  // matrix, the row at the newest row's weight). NaN without a law, and for a restored law that
+  // has not refit.
+  // Training rows all have h <= 1, so h > 1 is extrapolation along a direction no row pins down.
   std::vector<double> predict(const std::vector<double>& features, std::size_t count, double time,
-                              std::vector<double>* remoteness = nullptr, std::vector<double>* meanStd = nullptr) const;
+                              std::vector<double>* remoteness = nullptr, std::vector<double>* meanStd = nullptr,
+                              std::vector<double>* leverage = nullptr) const;
   const DomainLearnerOptions& options() const;
   long calls() const;
 

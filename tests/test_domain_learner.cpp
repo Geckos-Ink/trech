@@ -491,6 +491,47 @@ void meanStandardError() {
   check(std::isnan(again[0]), "an older state without rows has no standard error");
 }
 
+// Leverage, as on the lava lamp: one far row (a heating front) carries features b and c together,
+// so the fit can only pin b and c through it and one lone near row with a small b (the first load
+// drive). The law passes through the lone row. A row a little further along b is predicted from a
+// coefficient no other row pins down. It sits inside the box and near the joint support, so its
+// remoteness stays below 1; its leverage exceeds 1.
+void leverageFlagsHiddenExtrapolation() {
+  auto o = baseOptions();
+  o.features = {"a", "b", "c"};
+  o.forgetting = 1.0;
+  o.capacity.maxDomains = 1;
+  DomainLearner learner(o);
+  Rng rng{91};
+  for (int c = 0; c < 6; ++c) {
+    DomainLearnerBatch batch;
+    batch.time = c;
+    for (int i = 0; i < 60; ++i) {
+      const bool far = c == 0 && i == 0, lone = c == 1 && i == 0;
+      const double a = rng.uniform(), b = far ? -1.0 : (lone ? 0.01 : 0.0), cc = far ? 1.0 : 0.0;
+      batch.features.insert(batch.features.end(), {a, b, cc});
+      batch.targets.push_back(a + (far ? 2.0 : 0.0) + (lone ? 0.5 : 0.0) + 0.01 * (rng.uniform() - 0.5));
+      ++batch.count;
+    }
+    learner.update(batch);
+  }
+  const std::vector<double> probe{0.5, 0.0, 0.0, 0.5, 0.005, 0.0, 0.5, 0.02, 0.0};
+  std::vector<double> remote, lev;
+  const auto y = learner.predict(probe, 3, 6.0, &remote, nullptr, &lev);
+  check(lev[0] < 0.1, "a bulk row has a small leverage (" + std::to_string(lev[0]) + ")");
+  check(lev[1] > lev[0] && lev[1] < 1.0, "half way to the lone row stays below 1 (" + std::to_string(lev[1]) + ")");
+  check(lev[2] > 1.0 && remote[2] < 1.0,
+        "a little past the lone row: leverage " + std::to_string(lev[2]) + " > 1 while remoteness " +
+            std::to_string(remote[2]) + " < 1");
+  check(y[2] - 0.5 > 0.5, "that row is predicted from the lone row's slope (" + std::to_string(y[2]) + ")");
+  std::vector<double> plain;
+  learner.predict(probe, 3, 6.0, &plain);
+  check(plain == remote, "asking for leverage changes no other output");
+  std::vector<double> restored;
+  DomainLearner::fromState(learner.exportState(), true).predict(probe, 3, 6.0, nullptr, nullptr, &restored);
+  check(std::isnan(restored[0]) && std::isnan(restored[2]), "a restored domain has no leverage until it refits");
+}
+
 int main(int argc, char** argv) {
   if (argc == 3 && std::string(argv[1]) == "--export") return exportParity(argv[2]);
   regimesEmerge();
@@ -500,6 +541,7 @@ int main(int argc, char** argv) {
   residualNetwork();
   stationaryReservoir();
   meanStandardError();
+  leverageFlagsHiddenExtrapolation();
   largeDensityPopulation();
   capacity();
   invalid();

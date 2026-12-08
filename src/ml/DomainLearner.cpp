@@ -248,6 +248,11 @@ struct Leaf {
   double supportRadius = 0.0;
   bool fitted = false;
   std::vector<double> beta;  // p x T, standardized
+  // Inverse of the regularised weighted Gram matrix of the last fit (gramColumns^2, the columns
+  // the fit used): the leverage of a new row is phi' A^-1 phi. Not exported; a restored leaf
+  // has none until it refits.
+  std::vector<double> gramInverse;
+  std::size_t gramColumns = 0;
   std::vector<double> residualStd;
   // Prequential grading (raw units).
   std::vector<double> errSq;
@@ -535,13 +540,18 @@ struct DomainLearner::Impl {
   // Weighted ridge fit; returns beta (p x T) and per-target SSE (std units).
   // Fewer than four rows per quadratic coefficient fit the affine part only,
   // so a young domain cannot extrapolate a poorly supported curvature.
-  std::pair<at::Tensor, at::Tensor> fit(const at::Tensor& phi, const at::Tensor& y, const at::Tensor& w) const {
+  std::pair<at::Tensor, at::Tensor> fit(const at::Tensor& phi, const at::Tensor& y, const at::Tensor& w,
+                                        Leaf* leverageOf = nullptr) const {
     const int64_t affine = static_cast<int64_t>(1 + d);
     const bool reduced = static_cast<std::size_t>(phi.size(0)) < 4 * p && phi.size(1) > affine;
     const auto used = reduced ? phi.slice(1, 0, affine) : phi;
     const auto pw = used * w.unsqueeze(1);
     const auto a = pw.t().mm(used);
     const auto b = pw.t().mm(y);
+    if (leverageOf) {
+      leverageOf->gramInverse = toVector(at::linalg_inv(regularized(a)).contiguous());
+      leverageOf->gramColumns = static_cast<std::size_t>(used.size(1));
+    }
     auto beta = at::linalg_solve(regularized(a), b);
     if (reduced) beta = at::cat({beta, at::zeros({phi.size(1) - affine, y.size(1)}, at::kDouble)}, 0);
     const auto residual = y - phi.mm(beta);
@@ -613,7 +623,7 @@ struct DomainLearner::Impl {
     leaf.yHi = toVector(std::get<0>(x.y.max(0)));
     computeSupport(leaf, x.z);
     if (leaf.rows() < p + 2) return;  // keep any previous model
-    const auto [beta, sse] = fit(x.phi, x.y, x.w);
+    const auto [beta, sse] = fit(x.phi, x.y, x.w, &leaf);
     leaf.beta = toVector(beta);
     leaf.fitted = true;
     const double total = x.w.sum().item<double>();
@@ -672,6 +682,26 @@ struct DomainLearner::Impl {
       worst = std::max(worst, std::max(lo - x[f], x[f] - hi) / unit);
     }
     return worst;
+  }
+
+  // Leverage of a new row under the domain's last fit: h = phi' A^-1 phi, with A the
+  // regularised weighted Gram matrix and phi the basis the law predicts with. A new row enters
+  // at the newest row's weight (1), so h is the hat value it would have in that fit. Every
+  // training row has h <= 1; h > 1 means the prediction rests on coefficients no row pins down
+  // (hidden extrapolation along a direction the rows do not span, which the box and joint
+  // support tests cannot see). NaN without the fit's statistics (a restored leaf).
+  double leverage(const Leaf& leaf, const double* x) const {
+    if (!leaf.fitted || leaf.gramColumns == 0) return std::numeric_limits<double>::quiet_NaN();
+    std::vector<double> z(d), phi(p);
+    predictionBasis(leaf, x, z.data(), phi.data());
+    const std::size_t m = leaf.gramColumns;
+    double h = 0.0;
+    for (std::size_t i = 0; i < m; ++i) {
+      double row = 0.0;
+      for (std::size_t j = 0; j < m; ++j) row += leaf.gramInverse[i * m + j] * phi[j];
+      h += phi[i] * row;
+    }
+    return h;
   }
 
   // The domain's own law at one row: ridge and (when it exists) ridge plus
@@ -1677,12 +1707,14 @@ DomainLearner& DomainLearner::operator=(DomainLearner&&) noexcept = default;
 
 DomainLearnerResult DomainLearner::update(const DomainLearnerBatch& batch) { return impl_->update(batch); }
 std::vector<double> DomainLearner::predict(const std::vector<double>& features, std::size_t count, double time,
-                                           std::vector<double>* remoteness, std::vector<double>* meanStd) const {
+                                           std::vector<double>* remoteness, std::vector<double>* meanStd,
+                                           std::vector<double>* leverage) const {
   const auto& s = *impl_;
   if (features.size() != count * s.d) throw std::invalid_argument("domain learner predict does not match its features");
   std::vector<double> out(count * s.t, std::numeric_limits<double>::quiet_NaN());
   if (remoteness) remoteness->assign(count, std::numeric_limits<double>::infinity());
   if (meanStd) meanStd->assign(count * s.t, std::numeric_limits<double>::quiet_NaN());
+  if (leverage) leverage->assign(count, std::numeric_limits<double>::quiet_NaN());
   std::vector<double> value(s.t), alt(4 * s.t);
   std::array<bool, 4> available{};
   for (std::size_t i = 0; i < count; ++i) {
@@ -1703,6 +1735,8 @@ std::vector<double> DomainLearner::predict(const std::vector<double>& features, 
     }
     // Remoteness of the row from the support of the law that predicted it (1 = far: half a
     // span past its box or three support radii from its joint support).
+    // Leverage of the row under the fit of the law that predicted (the pooled law for choice 2).
+    if (leverage && (available[0] || available[2])) (*leverage)[i] = s.leverage(chosen == 2 ? s.pooled : leaf, x);
     if (remoteness && available[0]) (*remoteness)[i] = std::max(s.excess(leaf, x) / 0.5, s.jointRatio(leaf, x) / 3.0);
     else if (remoteness && available[2]) (*remoteness)[i] = std::max(s.excess(s.pooled, x) / 0.5, s.jointRatio(s.pooled, x) / 3.0);
   }

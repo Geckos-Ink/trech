@@ -203,7 +203,9 @@ methods are:
   `no Dirichlet walls declared`, when no wall is declared;
 - `learned_operator`: an online domain-learned local operator over the call context. It learns
   each cell's increment per interval from the observed transitions. It predicts persistence
-  before it has a law, and abstains (no prediction) where it is far from its learned support;
+  before it has a law, and abstains (no prediction) where it is far from its learned support or
+  where the cell's leverage under its law's fit exceeds 1 (since 2026-12-08; a direction no
+  training row pins down, see the [field evolution guide](field_evolution.md#leverage-extrapolation-the-box-cannot-see));
 - `neighbour_set_operator`: one learned transport law over each cell's set of face neighbours
   (plus any declared wall it touches): four antisymmetric pair terms summed with the face
   conductances, and one ridge-fitted readout over them and the call's exchange and load

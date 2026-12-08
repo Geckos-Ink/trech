@@ -14,7 +14,7 @@ where they disagree. Keys and route steps: [priority keys](../../ROADMAP.md#prio
 [implementation route](../../ROADMAP.md#implementation-route). When an item lands, delete it here, add a
 dated record below, and queue its residuals in the same change.
 
-- **P1** · R3 · Make the arbitration beat the best full-coverage single method in every phase, not only overall. The furnace now does in every window, also on each method's own cells (2026-12-05: heating 39.9 K, 14.3 K on the set operator's cells against its 17.4 K). The lamp still loses its middle window: it keeps the learned operator (0.0975 K) while `neighbour_set_operator` predicts every cell at 0.033 K (oracle 0.010 K). The loss is concentrated in call 56, where the learned operator's routed leaf law extrapolates at cell 22 as the load drive first appears (about 10⁻⁵); its leaf output is clamped only to the span of all observed targets. In the last window the arbitration is also slightly worse than the learned operator on its own cells (0.0015 against 0.0012 K). Candidates: bound a routed leaf's output by the targets that leaf saw, or make it abstain on a drive its leaf never saw nonzero; per-domain policies instead of one global policy. A consensus guard (triangle-inequality contradiction → median prior) is a measured negative result. ([detail](#2026-12-05--phase-arbitration-evidence-count-and-zero-interval-calls))
+- **P1** · R3 · Make the arbitration beat the best full-coverage single method in every phase, not only overall. The furnace now does in every window, also on each method's own cells (2026-12-05: heating 39.9 K, 14.3 K on the set operator's cells against its 17.4 K). The lamp now does too in every window (2026-12-08, leverage abstention: 0.141 / 0.016 / 0.0065 K against the best full-coverage method's 0.175 / 0.033 / 0.016 K; middle window was 0.0975 K). Left: on the learned operator's own cells the lamp's arbitration still loses narrowly in the first window (0.0552 against 0.0548 K, where it won before at 0.0538 against 0.0546) and the last (0.0013 against 0.0012 K). Candidates: per-domain policies instead of one global policy; a leverage-aware error law (the arbiter's error laws do not yet see a method's leverage). A consensus guard (triangle-inequality contradiction → median prior) is a measured negative result. ([detail](#2026-12-08--leverage-abstention-of-the-learned-operator))
 - **P2** · R3 · Open question: should continuum fields emerge from the engine? Scenarios no longer declare fields (2026-11-20); only validation companions do, to grade. If fields should emerge, the engine would derive them from the declared materials, composition and structure: the region and cells from geometry volumes (the canonical config carries their shapes, placements and materials), the transport properties from the cascade over the Geant4 base, and the exchanges from contacts and conditions. The validation declarations would then grade that emergent field. Decide with the owner first. ([detail](AGENTS.md#points-to-keep-stable))
 - **P2** · R4 · Held-out grading on the scenarios. Export and frozen restore now exist (`export_state`, `options.warm_start`, 2026-11-20). Run the lamp (heater 318 K) and the furnace (1820 K) from a state exported on their default conditions as the gate-2 evidence. ([detail](#promotion-gates))
 - **P2** · R4 · The `learned_operator` forgets (default `DomainLearner` forgetting), so an exported state covers only the late phase it saw last. Deployed frozen on its own regime, it predicted 14% of cells in the opening window, against 51% while it was learning; it abstained on the rest. Its law is time-invariant by design (`tendencyPredictor` off), so give it a stationary reservoir. That changes the pinned lamp and furnace records, which must be re-pinned in the same change. ([detail](AGENTS.md#cross-run-state-2026-11-20))
@@ -54,6 +54,31 @@ dated record below, and queue its residuals in the same change.
 - **P3** · R5 · Measure the residual after overlap nudging on non-aligned grids in the lamp and furnace, including the convective twin, and compare it with their graded one-step error before changing the correction. ([detail](#overlap-projection-and-nudging))
 - **gated** · Adoption (owner): once the gates below pass, decide whether a scenario such as the lamp adopts the engine's arbitrated `field` instead of its authored column, retiring the column to a validation reference through the [migration ledger](../../scenarios/migrations/ROADMAP.md). ([detail](#promotion-gates))
 
+## 2026-12-08 — Leverage abstention of the learned operator
+
+- [x] Diagnosis of the lamp's middle window (call 56, cell 22, the learned operator predicting
+  301.37 K against about 298.4 K). Its routed domain (351 rows) held one heating-front row that
+  carried the exchange, exposure and load drives together (each about 24σ out) and one lone row
+  with a nonzero load drive (3.03·10⁻⁶). The ridge fit passed through the lone row (hat value
+  0.998) and left the load drive a standardised weight of 370. Cell 22's load drive of
+  5.09·10⁻⁶ was inside the box tolerance and near the joint support (remoteness 0.6), but its
+  leverage under the fit was 5.7, and the law added +0.167 span.
+- [x] `DomainLearner` keeps the inverse of each law's regularised weighted Gram matrix from its
+  last fit (not exported) and `predict` reports a row's leverage under the law that predicted it
+  (new optional output). `learned_operator` abstains where it exceeds 1, folds it into its
+  `remoteness` descriptor and reports `leverage_abstained_share`. No other learner user reads
+  it, so `ctx.learnDomains`, the arbiter's error laws and the deploy gates are unchanged.
+- [x] Measured under the pinned budget: lamp run 0.0976 → 0.0819 K, windows 0.1380 / 0.0975 /
+  0.0064 → 0.1407 / 0.0160 / 0.0065 K (best full-coverage single method 0.1752 / 0.0329 /
+  0.0163 K), the learned operator's middle-window RMSE 0.1009 → 0.0054 K; it fired on 0.2 % of
+  cell predictions. Furnace unchanged (run 23.03 K, windows 39.88 / 0.392 / 0.0048 K; it never
+  fired). `trech_domain_learner` gains the lamp's geometry as a test (leverage 4.0 > 1 at
+  remoteness 0.58). The field-evolution CTests pass unchanged.
+- [ ] A restored (frozen) learned operator has no leverage until it refits, so a deployed one
+  does not use the test; exporting the Gram inverse would change saved states.
+- [ ] The first window's own-cell comparison with the learned operator now loses narrowly (P1
+  above).
+
 ## 2026-12-05 — Phase arbitration: evidence count and zero-interval calls
 
 - [x] `MethodArbiterOptions::evidenceCalls` (default 2, exported as `evidence_calls`, with
@@ -76,7 +101,7 @@ dated record below, and queue its residuals in the same change.
   passed only through the scratch run's blind second call. The frozen figure is unchanged
   (0.1409 → 0.1410); the bound now applies to the continued restore. The frozen method gap is
   queued (stale evidence item).
-- [ ] The lamp's middle window (P1 above).
+- [x] The lamp's middle window: closed 2026-12-08 by leverage abstention ([below](#2026-12-08--leverage-abstention-of-the-learned-operator)).
 
 ## 2026-12-05 — Free-surface (shallow-water) lattice
 
