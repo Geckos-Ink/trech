@@ -177,6 +177,12 @@ conduction teacher) and trains one DeepSets conduction model per cell material i
 `data/glass_furnace_conduction_set/`, writing every engine/trainer command to its
 `build_record.json` (`PYTHONPATH=tools/torch build/render-venv/bin/python
 tools/torch/build_glass_conduction_set_models.py --python build/render-venv/bin/python`).
+`build_glass_conservative_conduction.py` reuses those runs to fit one antisymmetric pair message
+`m(a,b) = g(a,b) − g(b,a)` through each cell's summed neighbour messages. It exports the message
+as a plain MLP (layers doubled, last layer subtracting) for `ctx.interact`, and writes
+`conduction_pair_message.json` plus `conservative_build_record.json`. It also grades the message
+pair by pair against the teacher maps on held-out runs. The full-batch fit takes about 10 minutes
+on a laptop CPU.
 
 **Error bars on separate runs.** `--calibration-runs DIR...` (disjoint from `--runs` and
 `--validation-runs`) set the carried `prediction_interval` at `--interval-coverage` (default

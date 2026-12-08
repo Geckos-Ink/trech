@@ -33,6 +33,11 @@
 //                      cell's face-neighbour SET (generic_surrogate_v3, one per
 //                      cell material, trained on the pair operator's rows), so
 //                      the neighbour order is irrelevant by construction.
+//   conservative set : opt-in (`conduction_source=conservative_set`): the same
+//                      set operator with an identity readout, so its pooling is
+//                      a sum of per-pair messages m(a,b) = g(a,b) - g(b,a). One
+//                      antisymmetric message model runs through ctx.interact,
+//                      which applies it equal and opposite: no heat is created.
 //
 // Honest scope: Geant4 supplies the material base, the per-tick clock and the
 // transported energy; it does not compute glass chemistry. The committed models
@@ -121,7 +126,10 @@ const routeByDomain = grouping === "domain";
 // cell's face neighbours enter as a set of (present, temperature offset,
 // material) elements. It is distilled from the pair path, carries fit error and
 // is NOT exactly equal-and-opposite -- the summary reports the net heat it
-// creates or destroys instead of hiding it.
+// creates or destroys instead of hiding it. `conservative_set` runs the same set
+// operator as one learned antisymmetric pair message through ctx.interact: the
+// sum over a cell's neighbours is the set pooling, and the engine's equal-and-
+// opposite application keeps the total heat exactly.
 const conductionSource = TRECH_PARAMETER("conduction_source");
 const holdSeconds = TRECH_PARAMETER("hold_seconds");
 
@@ -234,7 +242,7 @@ const state = {
   routing: { calls: 0, elements: 0, agree: 0, disagree: 0, nearest: 0, uncovered: 0,
              groups: {}, disagreements: {}, examples: [] },
   harvest: { thermal: {}, chemistry: {}, conduction: {}, pairs: {} },
-  // set_network conduction bookkeeping (stays zero on the pair path).
+  // set_network / conservative_set conduction bookkeeping (stays zero on the pair path).
   conductionSet: {
     evaluations: 0, outOfDomain: 0, kinds: {}, stages: 0, domainMeasured: true,
     holdoutR2: null, netHeatKCells: 0.0, movedHeatKCells: 0.0, maxStepNetKCells: 0.0
@@ -386,6 +394,19 @@ const NEIGHBOUR_FEATURES = ["present", "delta_temperature_k", "is_batch_solid", 
 const NEIGHBOUR_INPUTS = [];
 for (let k = 0; k < NEIGHBOUR_SLOTS; ++k) {
   for (const f of NEIGHBOUR_FEATURES) NEIGHBOUR_INPUTS.push("nb" + k + "_" + f);
+}
+
+// Each cell's material as one-hot facts: the conservative set message reads them as the
+// a_/b_ member facts of a pair (like the set path, it still names materials).
+function materialOneHots(kinds) {
+  const aux = { is_batch_solid: new Float64Array(CELL_COUNT), is_melt: new Float64Array(CELL_COUNT),
+                is_glass: new Float64Array(CELL_COUNT) };
+  for (let i = 0; i < CELL_COUNT; ++i) {
+    aux.is_batch_solid[i] = kinds[i] === KIND_BATCH ? 1.0 : 0.0;
+    aux.is_melt[i] = kinds[i] === KIND_MELT ? 1.0 : 0.0;
+    aux.is_glass[i] = kinds[i] === KIND_GLASS ? 1.0 : 0.0;
+  }
+  return aux;
 }
 
 function neighbourSetFeatures(cells, kinds) {
@@ -829,6 +850,48 @@ function advance(ctx, cells, kinds, dt, subStepIndex) {
   // 1) heat moves between neighbouring cells, through whatever the two cells
   //    are made of RIGHT NOW (six declared material combinations) -- or, on
   //    the set-network path, through each cell's learned neighbour-set model.
+  if (conductionSource === "conservative_set") {
+    const before = cells.temperature_k.slice();
+    const message = ctx.interact({
+      dt,
+      cutoff: CELL_PITCH_MM * 1.05,
+      fields: [{ name: "temperature_k", symmetry: "antisymmetric", min: 0.0, max: 4000.0 }],
+      state: { temperature_k: cells.temperature_k },
+      positions: { x: cells.x, y: cells.y, z: cells.z },
+      aux: materialOneHots(kinds),
+      context,
+      operator_role: "cell_conduction_message"
+    });
+    if (message) {
+      const book = state.conductionSet;
+      book.evaluations += message.inferenceCount;
+      book.outOfDomain += message.outOfDomainInferences;
+      state.inference.interact += message.inferenceCount;
+      state.inference.outOfDomain += message.outOfDomainInferences;
+      recordSelection("interact", message);
+      for (const stage of message.trace || []) {
+        if (!stage.ran || (stage.pairsMatched || 0) === 0) continue;
+        book.stages += 1;
+        book.domainMeasured = book.domainMeasured && stage.domainMeasured === true;
+        if (stage.holdoutR2 !== null && stage.holdoutR2 !== undefined) {
+          book.holdoutR2 = book.holdoutR2 === null
+            ? stage.holdoutR2 : Math.min(book.holdoutR2, stage.holdoutR2);
+        }
+      }
+      // Every cell took part as a set owner; count the cell materials the message saw.
+      for (let i = 0; i < CELL_COUNT; ++i) book.kinds[kinds[i]] = (book.kinds[kinds[i]] || 0) + 1;
+      let net = 0.0, moved = 0.0;
+      for (let i = 0; i < CELL_COUNT; ++i) {
+        const delta = cells.temperature_k[i] - before[i];
+        net += delta;
+        moved += Math.abs(delta);
+      }
+      book.netHeatKCells += net;
+      book.movedHeatKCells += moved;
+      book.maxStepNetKCells = Math.max(book.maxStepNetKCells, Math.abs(net));
+    }
+    return advanceLocal(ctx, cells, kinds, dt, context, message, subStepIndex);
+  }
   if (conductionSource === "set_network") {
     const before = cells.temperature_k.slice();
     const set = ctx.evolve({
@@ -1244,7 +1307,25 @@ globalThis.TRECH_HOOKS = {
             left_untouched: state.pairRouting.uncovered
           } : undefined
         } : undefined,
-        conduction: conductionSource === "set_network" ? {
+        conduction: conductionSource === "conservative_set" ? {
+          source: "conservative_set",
+          models: "one antisymmetric pair message m(a,b) = g(a,b) - g(b,a) (" + CONDUCTION_SET_DIR +
+                  "/conduction_pair_message.json) through ctx.interact, fitted through each cell's " +
+                  "summed neighbour messages from the pair conduction operator's per-cell rates",
+          measured: false,
+          exact_equal_and_opposite: true,
+          cell_kind_steps: state.conductionSet.kinds,
+          inferences: state.conductionSet.evaluations,
+          out_of_domain: state.conductionSet.outOfDomain,
+          domain_measured: state.conductionSet.stages > 0 ? state.conductionSet.domainMeasured : null,
+          holdout_r2_min: state.conductionSet.holdoutR2,
+          // The engine applies each message equal and opposite: what is left is rounding.
+          net_heat_k_cells: state.conductionSet.netHeatKCells,
+          moved_heat_k_cells: state.conductionSet.movedHeatKCells,
+          net_to_moved_ratio: state.conductionSet.movedHeatKCells > 0
+            ? Math.abs(state.conductionSet.netHeatKCells) / state.conductionSet.movedHeatKCells : 0.0,
+          max_step_net_k_cells: state.conductionSet.maxStepNetKCells
+        } : conductionSource === "set_network" ? {
           source: "set_network",
           models: "per-cell-material DeepSets set networks (generic_surrogate_v3) under " +
                   CONDUCTION_SET_DIR + "/, distilled from the pair conduction operator",
@@ -1402,7 +1483,15 @@ if (conductionSource === "set_network") {
     });
   }
 }
-for (const pair of (conductionSource === "set_network" ? [] : CONDUCTION_PAIRS)) {
+if (conductionSource === "conservative_set") {
+  // One message model for every pair, whatever its materials: no element kind.
+  MODELS.push({
+    name: "conduction_pair_message", scale: OPERATOR_SCALE,
+    operator_role: "cell_conduction_message",
+    path: CONDUCTION_SET_DIR + "/conduction_pair_message.json"
+  });
+}
+for (const pair of (conductionSource === "pair" ? CONDUCTION_PAIRS : [])) {
   const kind = pair.slice().sort().join("|");
   MODELS.push({
     name: "conduction_" + pair[0] + "_" + pair[1], scale: OPERATOR_SCALE,

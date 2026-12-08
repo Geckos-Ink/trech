@@ -43,6 +43,7 @@ RUN_BEAKER_WATER_PENTANE = "out_beaker_water_n_pentane"
 RUN_GLASS_FROM_SAND = "out_glass_from_sand"
 RUN_GLASS_FROM_SAND_REFERENCE = "out_glass_from_sand_reference"
 RUN_GLASS_FROM_SAND_SET_CONDUCTION = "out_glass_from_sand_set_conduction"
+RUN_GLASS_FROM_SAND_CONSERVATIVE_SET = "out_glass_from_sand_conservative_set"
 RUN_GLASS_FROM_SAND_DOMAIN = "out_glass_from_sand_domain"
 RUN_GLASS_FROM_SAND_HOT = "out_glass_from_sand_hot"
 RUN_GLASS_FROM_SAND_HOT_DOMAIN = "out_glass_from_sand_hot_domain"
@@ -5703,6 +5704,126 @@ class GlassSetConductionMatchesPair(ValidationCase):
                    "the set-network operator mechanism, not glass metrology."])
 
 
+def _message_antisymmetry(path: Path, samples: int = 256) -> Optional[float]:
+    """Largest |m(a,b) + m(b,a)| of a committed pair-message MLP on seeded member pairs drawn
+    over its trained input range; None when the model is missing or not a plain MLP."""
+    try:
+        model = json.loads(path.read_text())
+    except (OSError, ValueError):
+        return None
+    layers = model.get("layers")
+    names = model.get("input_features") or []
+    dom = model.get("input_domain") or {}
+    lo, hi = dom.get("input_min"), dom.get("input_max")
+    half = len(names) // 2
+    if not layers or not lo or not hi or len(names) != 2 * half or \
+            [n[2:] for n in names[:half]] != [n[2:] for n in names[half:]]:
+        return None
+    mean, std = model["input_mean"], model["input_std"]
+
+    def run(x: List[float]) -> float:
+        h = [(v - m) / s for v, m, s in zip(x, mean, std)]
+        for layer in layers:
+            h = [sum(w * v for w, v in zip(row, h)) + b for row, b in zip(layer["weights"], layer["bias"])]
+            if layer.get("activation") == "silu":
+                h = [v / (1.0 + math.exp(-v)) for v in h]
+        return h[0]
+
+    state, worst = 20261208, 0.0
+    for _ in range(samples):
+        x = []
+        for i in range(len(names)):
+            state = (6364136223846793005 * state + 1442695040888963407) % (1 << 64)
+            x.append(lo[i] + (hi[i] - lo[i]) * (state >> 11) / float(1 << 53))
+        worst = max(worst, abs(run(x) + run(x[half:] + x[:half])))
+    return worst
+
+
+class GlassConservativeSetConductionMatchesPair(ValidationCase):
+    """The set operator with a sum readout as one antisymmetric pair message (ctx.interact)."""
+
+    name = "glass_conservative_set_conduction_matches_pair"
+    category = "chemistry"
+    model_path = "data/glass_furnace_conduction_set/conduction_pair_message.json"
+    description = (
+        "glass_from_sand with conduction_source=conservative_set replaces the six per-pair-material "
+        "conduction operators by ONE learned antisymmetric pair message m(a,b) = g(a,b) - g(b,a) "
+        "(a plain MLP that computes both orders and subtracts them), run through ctx.interact. That "
+        "is the set operator with an identity readout: a cell's rate is the sum of its neighbours' "
+        "messages, and the engine applies each message equal and opposite, so the learned conduction "
+        "moves heat without creating any (the per-cell DeepSets path leaks 0.29%). The message was "
+        "fitted only through each cell's summed neighbour messages (the pair path's per-cell rates, "
+        "tools/torch/build_glass_conservative_conduction.py). Paired against the default pair run "
+        "(same seed, furnace, cells, sub-steps, horizon), the created-product observables must stay "
+        "inside the scenario's operator tolerances, the message must run in its measured domain with "
+        "a held-out pair R^2 >= 0.999, the net heat must be rounding (<= 1e-12 of the heat moved) and "
+        "the committed model must be antisymmetric to rounding on its trained range. Honest reading: "
+        "the teacher is the illustrative pair family (measured:false), and the message still reads "
+        "the cells' declared materials."
+    )
+
+    def required_runs(self) -> List[str]:
+        return [RUN_GLASS_FROM_SAND, RUN_GLASS_FROM_SAND_CONSERVATIVE_SET]
+
+    def evaluate(self, ctx: "RunContext") -> CaseResult:
+        pair_run = _need_run(ctx, RUN_GLASS_FROM_SAND)
+        cons_run = _need_run(ctx, RUN_GLASS_FROM_SAND_CONSERVATIVE_SET)
+        for run, alias in ((pair_run, RUN_GLASS_FROM_SAND), (cons_run, RUN_GLASS_FROM_SAND_CONSERVATIVE_SET)):
+            if run is None:
+                return _skip(self.name, self.description, self.category, alias)
+        pair = _last_emit_payload(pair_run, "glass_furnace_summary") or {}
+        cons = _last_emit_payload(cons_run, "glass_furnace_summary") or {}
+        pair_block = pair.get("operator_vs_reference") or {}
+        cons_block = cons.get("operator_vs_reference") or {}
+        tolerances = cons_block.get("tolerances") or {}
+        p_obs = pair_block.get("observables") or {}
+        c_obs = cons_block.get("observables") or {}
+        conduction = cons.get("conduction") or {}
+        gaps: Dict[str, float] = {}
+        checks: Dict[str, bool] = {}
+        for key, limit in sorted(tolerances.items()):
+            name, kind = key.rsplit("_", 1)
+            try:
+                ref, val = float(p_obs[name]), float(c_obs[name])
+            except (KeyError, TypeError, ValueError):
+                checks[key] = False
+                continue
+            gap = abs(val - ref) if kind == "absolute" else abs(val - ref) / max(1e-12, abs(ref))
+            gaps[key] = round(gap, 6)
+            checks[key] = gap <= float(limit)
+        p_key = dict(pair_block.get("comparison_key") or {})
+        c_key = dict(cons_block.get("comparison_key") or {})
+        checks["pair_run_is_pair_path"] = p_key.pop("conduction_source", None) == "pair"
+        checks["conservative_run_is_conservative_path"] = c_key.pop("conduction_source", None) == "conservative_set"
+        checks["identical_conditions"] = bool(p_key) and p_key == c_key
+        kinds = conduction.get("cell_kind_steps") or {}
+        checks["message_saw_every_cell_material"] = sorted(kinds) == ["batch_solid", "glass", "melt"]
+        checks["message_in_measured_domain"] = (conduction.get("domain_measured") is True
+                                                and int(conduction.get("out_of_domain") or 0) == 0)
+        checks["message_carries_pair_holdout"] = float(conduction.get("holdout_r2_min") or 0.0) >= 0.999
+        ratio = float(conduction.get("net_to_moved_ratio") if conduction.get("net_to_moved_ratio") is not None else 1.0)
+        checks["learned_conduction_conserves_heat"] = ratio <= 1e-12
+        asym = _message_antisymmetry(_REPO_ROOT / self.model_path)
+        checks["committed_message_antisymmetric"] = asym is not None and asym <= 1e-9
+        checks["fidelity_labelled"] = conduction.get("measured") is False
+        checks["scenario_checks_pass"] = bool(cons.get("validation")) and all((cons.get("validation") or {}).values())
+        ok = all(checks.values())
+        return CaseResult(
+            name=self.name, description=self.description, category=self.category,
+            status="pass" if ok else "fail",
+            summary=(f"checks={sum(checks.values())}/{len(checks)} glass {p_obs.get('glass_units')}->"
+                     f"{c_obs.get('glass_units')} units, mean T gap {gaps.get('mean_temperature_k_absolute')} K, "
+                     f"net/moved heat {ratio:.2e}, max |m(a,b)+m(b,a)| {asym if asym is None else f'{asym:.1e}'}"),
+            measured={"checks": dict(sorted(checks.items())), "gaps": gaps,
+                      "net_to_moved_ratio": ratio, "antisymmetry_max_abs": asym,
+                      "cell_kind_steps": kinds, "inferences": conduction.get("inferences")},
+            expected={"tolerances": tolerances, "net_to_moved_ratio": "<= 1e-12",
+                      "antisymmetry_max_abs": "<= 1e-9 over 256 seeded pairs in the trained range",
+                      "domain": "0 out-of-domain message inferences, held-out pair R^2 >= 0.999"},
+            notes=["One message distilled from an illustrative teacher (measured:false) through per-cell "
+                   "sums; this guards the conservative set operator mechanism, not glass metrology."])
+
+
 class GlassDomainRoutingMatchesDeclared(ValidationCase):
     """Unnamed domain routing reproduces the scenario's declared material classes."""
 
@@ -6239,6 +6360,7 @@ ALL_CASES: List[ValidationCase] = [
     GlassFromSandMaterialCreation(),
     OperatorReferencePairCase(GLASS_OPERATOR_PAIR),
     GlassSetConductionMatchesPair(),
+    GlassConservativeSetConductionMatchesPair(),
     GlassDomainRoutingMatchesDeclared(),
     GlassDomainRoutingAtTransition(),
     GlassDomainLearningUnlabelled(),

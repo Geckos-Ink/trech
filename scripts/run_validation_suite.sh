@@ -459,6 +459,10 @@ if [[ "${SKIP_SCENARIOS}" != "1" ]]; then
     trech_run examples/scenarios/glass_from_sand/glass_from_sand.js \
       --param conduction_source='"set_network"' --param grouping='"declared"' \
       --output "${RUNS_DIR}/out_glass_from_sand_set_conduction" >/dev/null 2>&1
+    rm -rf "${RUNS_DIR}/out_glass_from_sand_conservative_set"
+    trech_run examples/scenarios/glass_from_sand/glass_from_sand.js \
+      --param conduction_source='"conservative_set"' --param grouping='"declared"' \
+      --output "${RUNS_DIR}/out_glass_from_sand_conservative_set" >/dev/null 2>&1
     rm -rf "${RUNS_DIR}/out_glass_from_sand_domain"
     trech_run examples/scenarios/glass_from_sand/glass_from_sand.js \
       --param grouping='"domain"' \

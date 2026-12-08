@@ -28,6 +28,7 @@ globalThis.TRECH_CHECKS = globalThis.TRECH_CHECKS || {};
 TRECH_CHECKS["glass_from_sand"] = {
 "expectations0": function(CHARGE_HEIGHT_MM, KIND_MELT, allConserved, materialKinds, pairKinds, state, summary, totalInferences, conductionSource) {
   const setConduction = conductionSource === "set_network";
+  const conservativeConduction = conductionSource === "conservative_set";
   return {
         geant4_material_base_present:
           Object.keys(state.probes).length === 4 &&
@@ -62,7 +63,13 @@ TRECH_CHECKS["glass_from_sand"] = {
         // Pair path: several pair-material operators ran. Set path: the
         // neighbour-set models of at least two cell materials ran, in domain,
         // and their net heat error stays a small fraction of the heat moved.
-        per_pair_material_conduction: setConduction
+        // Conservative set: the message ran in its measured domain and, applied equal and
+        // opposite, left only rounding (1e-9 of the heat moved).
+        per_pair_material_conduction: conservativeConduction
+          ? state.conductionSet.stages > 0 && state.conductionSet.domainMeasured &&
+            Math.abs(state.conductionSet.netHeatKCells) <=
+              1e-9 * Math.max(1e-12, state.conductionSet.movedHeatKCells)
+          : setConduction
           ? Object.keys(state.conductionSet.kinds).length >= 2 &&
             state.conductionSet.domainMeasured &&
             Math.abs(state.conductionSet.netHeatKCells) <=

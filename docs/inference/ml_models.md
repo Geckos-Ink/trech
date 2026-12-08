@@ -131,6 +131,37 @@ which records every run and command in
 A per-element set model is not equal-and-opposite by construction; the scenario reports the net
 heat it creates (validation case `glass_set_conduction_matches_pair`).
 
+**A conservative set operator (2026-12-08).** When the quantity a set model predicts must be
+conserved (heat, mass, charge), give the set operator a sum readout and move the pooling into
+`ctx.interact`. A cell's rate is then the sum of one message per neighbour,
+`rate_i = Σ_j m(x_i, x_j)`, and the message is antisymmetric by construction:
+`m(a, b) = g(a, b) − g(b, a)`. `ctx.interact` applies each message to both members of the pair
+with opposite signs, so the total is kept to rounding. The exported model is an ordinary MLP
+(`generic_surrogate_v1`). Its first layer holds `g`'s weights twice, once on the inputs as given
+and once with the members swapped; hidden layers are block diagonal; the last layer subtracts the
+second copy. No engine change is needed, and the bias cancels, so the model is antisymmetric
+whatever `g` learned. Both members share one input scaler, which makes swapping them in
+standardised units the same as swapping them in raw units.
+`glass_from_sand` with `conduction_source: "conservative_set"` is the first user. It runs one
+message, `data/glass_furnace_conduction_set/conduction_pair_message.json`, with inputs
+`a_/b_temperature_k` and the one-hot `a_/b_is_<material>`. The message is built by
+[`build_glass_conservative_conduction.py`](../../tools/torch/build_glass_conservative_conduction.py)
+from the same recorded runs as the per-cell set models. It never sees a per-pair target: it is
+fitted through each cell's summed neighbour messages against the rate the pair operator applied.
+On the held-out test runs:
+
+| | per-cell DeepSets (`set_network`) | conservative message |
+| --- | --- | --- |
+| per-cell rate R² | 0.9997 / 0.9999 / 0.9998 | 0.99997 |
+| per-pair R² against the teacher's pair map | not defined | 0.99999 |
+| net heat ÷ heat moved, default run | 2.9 × 10⁻³ | 5.4 × 10⁻¹⁷ |
+| mean temperature gap to the pair run | 0.98 K | 0.01 K |
+
+Validation case `glass_conservative_set_conduction_matches_pair` checks this (18/18). The price is
+the readout: a sum of pair messages cannot express a response that is not pairwise additive.
+Here the teacher is pairwise additive, so nothing is lost. Like the per-cell set path, the message
+still reads each cell's declared material.
+
 **Recursive group lifting.** A v3 model with a `group_lift` block is a level of a population
 hierarchy: `ctx.lift` runs it on every group's members and makes each group an element of the next
 level. `trech-train-hierarchy` ([`hierarchy.py`](../../tools/torch/trech_torch/hierarchy.py)) trains

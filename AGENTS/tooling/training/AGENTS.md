@@ -49,6 +49,13 @@ Read the root principles and the parent handbook first; then open only the subca
   [`build_glass_conduction_set_models.py`](../../../tools/torch/build_glass_conduction_set_models.py),
   which records runs and commands in `data/glass_furnace_conduction_set/build_record.json`.
   Rebuild them (and the re-check report) when the harvest rows or neighbour features change.
+  The conservative variant (`conduction_source=conservative_set`, 2026-12-08) is one antisymmetric
+  pair message for `ctx.interact`, from
+  [`build_glass_conservative_conduction.py`](../../../tools/torch/build_glass_conservative_conduction.py).
+  It is fitted through per-cell sums of messages and exported as a doubled MLP that computes
+  `g(a,b) − g(b,a)`, so it is exactly antisymmetric without engine support. Rebuild it alongside
+  the set models; `glass_conservative_set_conduction_matches_pair` checks the run and the
+  committed model's antisymmetry.
 
 - **Fresh-run re-checks:** [`recheck_models.py`](../../../tools/torch/trech_torch/recheck_models.py)
   + [`data/ml_recheck_recipes.json`](../../../data/ml_recheck_recipes.json) re-grade committed

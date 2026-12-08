@@ -44,8 +44,10 @@ TRECH_PARAMETERS({
   label: "Conduction source", group: "Inference",
   description: "pair = per-pair-material conduction operators (ctx.interact, exactly " +
                "equal-and-opposite; default); set_network = per-cell DeepSets models over the " +
-               "face-neighbour set, distilled from the pair path (reports its net heat error).",
-  default: "pair", choices: ["pair", "set_network"]
+               "face-neighbour set, distilled from the pair path (reports its net heat error); " +
+               "conservative_set = one antisymmetric pair message through ctx.interact (the set " +
+               "operator with a sum readout), equal-and-opposite so it creates no heat.",
+  default: "pair", choices: ["pair", "set_network", "conservative_set"]
 }, {type: "choice"}); },
 "grouping": function() { return Object.assign({}, {
   label: "Population grouping", group: "Inference",

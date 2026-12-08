@@ -19,7 +19,7 @@ dated record below, and queue its residuals in the same change.
 - **P2** · R2 · Fresh-run recheck recipes for the particle observer (strict serial Geant4 harvests) and the spectrum models. ([detail](#ml-model-validation-2026-11-11))
 - **P2** · R2 · Register other loader formats in the trech-ml store (logistic stratifier, optics ridge, operator manifests). ([detail](#js-model-definitions-and-checkpoint-store-2026-11-10))
 - **P2** · R3 · Migrate scenarios that hand-write `models[]` paths onto definitions + `modelEntry` with committed fallbacks. ([detail](#js-model-definitions-and-checkpoint-store-2026-11-10))
-- **P2** · R3 · Next set-network users: efflux/foam parcel operators, an MPNN where neighbour-of-neighbour structure matters, a conservative set operator through `ctx.interact`. ([detail](#js-model-definitions-and-checkpoint-store-2026-11-10))
+- **P2** · R3 · Next set-network users: efflux/foam parcel operators, an MPNN where neighbour-of-neighbour structure matters, a conservative set operator through `ctx.interact`. The conservative operator landed 2026-12-08 (`glass_from_sand` `conduction_source=conservative_set`: one antisymmetric pair message, net heat 5.4e-17 of the heat moved). Still open: the efflux/foam parcel operators, an MPNN, and a conservative message whose inputs carry the members' neighbour sets (it reads only the pair today, so its readout is pairwise additive). ([detail](#js-model-definitions-and-checkpoint-store-2026-11-10))
 - **P3** · R2 · Basis output head beyond the CLI (landed 2026-12-05 in `trech-train-surrogate --basis-terms`): the JS `TRECH_ML.defineModel` `structure` cannot declare one, architecture searches never propose one, and there is no TorchScript twin (the C++ loader refuses a basis head on a module). Add a `structure.basis` spelling with its definition hash, let searches try term sets, and choose terms from data (for example inputs the target is measured linear in) rather than by the trainer's caller. ([detail](../../../docs/inference/ml_models.md#basis-output-head-linear-in-chosen-inputs))
 - **P3** · R2 · Usage of committed checkpoint copies outside any store is journalled only when `TRECH_MODEL_STORE` is set. ([detail](#js-model-definitions-and-checkpoint-store-2026-11-10))
 - **P2** · R2 · Particle-observer coverage holes and physical uncertainty calibration. (owned by the [engine/inference queue](../../engine/inference/ROADMAP.md#priority-queue))
@@ -107,6 +107,23 @@ dated record below, and queue its residuals in the same change.
     slots, and an MPNN where neighbour-of-neighbour structure matters (the glass teacher is
     pairwise-additive, so DeepSets suffices there). A conservative set operator (antisymmetric
     per-pair messages through `ctx.interact`) would remove the net-heat error.
+  - [x] (2026-12-08) Conservative set operator: `glass_from_sand` `conduction_source=conservative_set`
+    runs one learned pair message `m(a,b) = g(a,b) − g(b,a)` (`g` a 32-32 SiLU MLP over the
+    members' temperature and one-hot material) through `ctx.interact`. It is the DeepSets
+    operator with a sum readout, pooled by the engine's equal-and-opposite pair application.
+    It is fitted only through per-cell sums (the pair path's recorded rates, the set builder's
+    whole-run splits) and exported as a doubled plain MLP, so it is antisymmetric to rounding with
+    no engine change (`tools/torch/build_glass_conservative_conduction.py`,
+    `data/glass_furnace_conduction_set/conservative_build_record.json`). Held-out test runs:
+    per-cell R² 0.99997; per-pair R² against the teacher's pair maps 0.99999 (never trained on);
+    max |m(a,b) + m(b,a)| 1.8e-15. Default conditions, same seed: 648 glass units and 72 glass
+    cells as in the pair run, first glass at tick 17, mean T gap 0.010 K (the per-cell set path:
+    0.98 K). Net heat is 5.4e-17 of the heat moved (set path: 2.9e-3). Validation case
+    `glass_conservative_set_conduction_matches_pair` 18/18 (suite run
+    `out_glass_from_sand_conservative_set`).
+  - [ ] Residual: the message reads only its pair, so it cannot learn a response that is not
+    pairwise additive (an MPNN message over the members' neighbour sets would). It still names
+    cell materials (one-hot aux), like the set path. The full-batch fit takes about 10 min on CPU.
 - [x] Engine-side usage recording (2026-12-04). After each successful run the engine appends a
   `trech_model_usage_v1` line to `<store>/usage.jsonl` for every store holding a loaded model
   (found by walking up to a registry `index.json`, or `TRECH_MODEL_STORE`); every store write
