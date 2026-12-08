@@ -472,3 +472,46 @@ def test_store_budget_is_shown_in_the_dock(tmp_path, monkeypatch):
     panel = ModelsPanel(REPO, tmp_path / "store", confirm=lambda *_: True, ml_root=tmp_path / "ml")
     panel.show_registry(registry)
     assert "budget at most 2.0 GiB" in panel.store_label.text()
+
+
+@needs_node
+def test_stopping_a_model_job_cancels_it_cleanly(tmp_path, monkeypatch):
+    """Stop sends SIGTERM; trech-ml stops its trainer, removes staging and registers nothing."""
+    fake = [NODE, str(REPO / "tools/ml/test/fake_python.cjs")]
+    definition = tmp_path / "slow.model.js"
+    definition.write_text('TRECH_ML.defineModel({name: "slow", inputs: ["a", "b"], outputs: ["y"], '
+                          'structure: {family: "mlp", width: 8, depth: 2}, '
+                          'training: {runs: ["runs/train"], validationRuns: ["runs/valid"]}});', encoding="utf-8")
+    store = tmp_path / "store"
+    monkeypatch.setenv("FAKE_SLEEP_MS", "20000")
+    job = bridge.ModelJob(REPO)
+    lines, done = [], []
+    job.message.connect(lines.append)
+    job.finished.connect(lambda ok, summary: done.append((ok, summary)))
+    assert job.start("train", definition, "--activate", "--python", json.dumps(fake), store=store)
+    app = QApplication.instance()
+    deadline = time.monotonic() + 15
+    while not any("fake trainer started" in line for line in lines) and time.monotonic() < deadline:
+        app.processEvents()
+        time.sleep(0.01)
+    assert any("fake trainer started" in line for line in lines), lines
+    started = time.monotonic()
+    job.stop()
+    while not done and time.monotonic() < deadline:
+        app.processEvents()
+        time.sleep(0.01)
+    assert time.monotonic() - started < 8, "the job stopped within the grace period"
+    assert done and done[0][0] is False and done[0][1].startswith("cancelled"), done
+    assert any(line.startswith("CANCELLED") for line in lines), lines
+    registry = bridge.read_registry(store)
+    assert all(not m.checkpoints for m in registry.models)
+    assert not any((store / "staging").iterdir())
+
+
+def test_job_events_describe_progress_activation_and_cancel():
+    assert bridge.describe_event({"event": "progress", "done": 2, "total": 6, "message": "s: candidate 3 of 6"}) == \
+        "[3/6] s: candidate 3 of 6"
+    assert bridge.describe_event({"event": "activation", "checkpoint": "m@v2", "activated": False,
+                                  "reason": "validation failed (test_accuracy)"}) == \
+        "not activated m@v2: validation failed (test_accuracy)"
+    assert bridge.describe_event({"event": "cancelled", "message": "job cancelled"}) == "CANCELLED job cancelled"

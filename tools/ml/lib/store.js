@@ -448,12 +448,17 @@ class ModelStore {
     });
   }
 
-  activate(id) {
+  // A checkpoint whose latest validation failed is not activated unless `force` is given.
+  activate(id, { force = false } = {}) {
     return this.mutate((index) => {
       const hit = this.find(index, id);
       if (!hit) throw new StoreError('missing', 'no checkpoint ' + id);
       if (hit.checkpoint.role === 'candidate' || hit.checkpoint.role === 'intermediate')
         throw new StoreError('usage', id + ' is a ' + hit.checkpoint.role + ' checkpoint; only final/best checkpoints can be active');
+      const validation = hit.checkpoint.validation;
+      if (!force && validation && validation.status === 'fail')
+        throw new StoreError('validation', id + ' failed validation (' + (validation.failed || []).join(', ') +
+          '); re-validate it or pass --force to activate it anyway');
       hit.entry.active = id;
       return hit.checkpoint;
     });

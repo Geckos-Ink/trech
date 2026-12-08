@@ -24,6 +24,20 @@ for (let i = 2; i < argv.length; ++i) {
   opts[key] = values.length === 0 ? true : values.length === 1 ? values[0] : values;
 }
 if (process.env.FAKE_FAIL) { console.error('fake trainer failure'); process.exit(7); }
+// FAKE_SLEEP_MS=<ms> holds the trainer before it writes anything (a long job to cancel);
+// FAKE_SLEEP_MODULE limits the hold to one module; FAKE_SLEEP_AFTER=<n> with FAKE_COUNTER_FILE
+// lets the first n calls run at once.
+let callNumber = 1;  // without a counter file every call counts as the first
+if (process.env.FAKE_COUNTER_FILE) {
+  const file = process.env.FAKE_COUNTER_FILE;
+  callNumber = (fs.existsSync(file) ? Number(fs.readFileSync(file, 'utf8')) : 0) + 1;
+  fs.writeFileSync(file, String(callNumber));
+}
+if (process.env.FAKE_SLEEP_MS && (!process.env.FAKE_SLEEP_MODULE || process.env.FAKE_SLEEP_MODULE === module_) &&
+    callNumber > Number(process.env.FAKE_SLEEP_AFTER || 0)) {
+  fs.writeSync(1, 'fake trainer started\n');  // synchronous: the wait below blocks the event loop
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, Number(process.env.FAKE_SLEEP_MS));
+}
 if (module_ === 'trech_torch.validate_model') {
   const status = process.env.FAKE_VALIDATION || 'pass';
   const gates = [{ name: 'structure', status: 'pass', detail: 'ok' }, { name: 'test_accuracy', status: status === 'fail' ? 'fail' : 'pass', detail: 'fake' },

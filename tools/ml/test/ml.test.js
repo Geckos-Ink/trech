@@ -911,3 +911,111 @@ test('trech-ml search enforces the standing budget after registering its checkpo
   const skipped = JSON.parse(cli('search', defs, '--no-budget').stdout.trim().split('\n').pop());
   assert.equal(skipped.budget, null);
 });
+
+test('safe activation: a checkpoint becomes active only after its validation passes', async () => {
+  const dir = tmp();
+  const definition = (width) => evaluate(write(dir, 'safe' + width + '.model.js', `
+    TRECH_ML.defineModel({name: "safe", inputs: ["a", "b"], outputs: ["y"], structure: {family: "mlp", width: ${width}, depth: 2},
+      training: {runs: ["runs/train"], testRuns: ["runs/test"]}});`)).definitions[0];
+  const loaded = { definitions: [definition(8), definition(16)] };
+  const store = new ModelStore(path.join(dir, 'store'), { now: clock() });
+  const events = [];
+  const orch = new Orchestrator(store, { root: dir, python: FAKE, emit: (e) => events.push(e) });
+  const good = await orch.train(loaded.definitions[0], { activate: true, validate: true });
+  eq(good.activation, { activated: true, reason: 'validation pass' });
+  assert.equal(store.read().models.safe.active, good.id);
+  process.env.FAKE_VALIDATION = 'fail';
+  let bad;
+  try {
+    bad = await orch.train(loaded.definitions[1], { activate: true, validate: true });
+  } finally { delete process.env.FAKE_VALIDATION; }
+  assert.equal(bad.validation.status, 'fail');
+  assert.equal(bad.activation.activated, false);
+  assert.match(bad.activation.reason, /validation failed \(test_accuracy\)/);
+  assert.equal(store.read().models.safe.active, good.id, 'the previously active checkpoint stays active');
+  assert.ok(events.some((e) => e.event === 'activation' && e.activated === false));
+  // The store refuses a checkpoint whose latest validation failed, unless forced.
+  assert.throws(() => store.activate(bad.id), /failed validation \(test_accuracy\)/);
+  assert.equal(store.activate(bad.id, { force: true }).id, bad.id);
+  assert.equal(store.read().models.safe.active, bad.id);
+  // Activation without validation still works and says so.
+  store.deactivate('safe');
+  const relaxed = await orch.train(loaded.definitions[0], { activate: true });
+  assert.match(relaxed.activation.reason, /identical bytes|not validated/);
+  // A search with activate:true validates before it activates.
+  const searchDefs = write(dir, 'gate.search.js', `
+    TRECH_ML.defineSearch({name: "gate", inputs: ["a", "b"], outputs: ["y"],
+      training: {runs: ["runs/train"], validationRuns: ["runs/valid"], testRuns: ["runs/test"]},
+      space: {families: ["mlp"], width: [8, 16], depth: [2]}, keepCandidates: 1, activate: true});`);
+  const search = evaluate(searchDefs);
+  process.env.FAKE_VALIDATION = 'fail';
+  let report;
+  try {
+    report = await orch.search(search, search.searches[0], { validate: true });
+  } finally { delete process.env.FAKE_VALIDATION; }
+  assert.equal(report.validation.status, 'fail');
+  assert.equal(report.activation.activated, false);
+  assert.equal(store.read().models.gate.active, null, 'a failed search winner is not activated');
+  const passed = await orch.search(search, search.searches[0], { validate: true });
+  assert.equal(store.read().models.gate.active, passed.best.checkpoint);
+});
+
+test('a cancelled search stops its trainer, removes its candidates and activates nothing', async () => {
+  const dir = tmp();
+  const defs = write(dir, 'stop.search.js', `
+    TRECH_ML.defineSearch({name: "stop", inputs: ["a", "b"], outputs: ["y"],
+      training: {runs: ["runs/train"], validationRuns: ["runs/valid"], testRuns: ["runs/test"]},
+      space: {families: ["mlp"], width: [8, 16, 32], depth: [1, 2]}, keepCandidates: 2, activate: true});`);
+  const loaded = evaluate(defs);
+  const store = new ModelStore(path.join(dir, 'store'), { now: clock() });
+  const controller = new AbortController();
+  const events = [];
+  let started = 0;
+  const orch = new Orchestrator(store, { root: dir, python: FAKE, signal: controller.signal, emit: (e) => {
+    events.push(e);
+    // Cancel while the third candidate's trainer is running (the first two finish at once).
+    if (e.event === 'trainer' && e.line === 'fake trainer started' && ++started === 1) controller.abort();
+  } });
+  Object.assign(process.env, { FAKE_SLEEP_MS: '20000', FAKE_SLEEP_AFTER: '2', FAKE_COUNTER_FILE: path.join(dir, 'calls') });
+  const t0 = Date.now();
+  try {
+    await assert.rejects(orch.search(loaded, loaded.searches[0]), (error) => error.code === 'cancelled');
+  } finally { for (const k of ['FAKE_SLEEP_MS', 'FAKE_SLEEP_AFTER', 'FAKE_COUNTER_FILE']) delete process.env[k]; }
+  assert.ok(Date.now() - t0 < 15000, 'the sleeping trainer was terminated, not waited for');
+  const entry = store.read().models.stop;
+  eq(entry ? entry.checkpoints : [], [], 'no candidate of the cancelled search remains');
+  assert.equal(entry ? entry.active : null, null);
+  assert.equal(fs.readdirSync(path.join(store.dir, 'staging')).length, 0, 'staging is cleaned up');
+  const cancelled = events.find((e) => e.event === 'cancelled');
+  assert.equal(cancelled.removed_candidates, 2);
+  eq(events.filter((e) => e.event === 'progress').map((e) => [e.done, e.total]), [[0, 6], [1, 6], [2, 6]]);
+  assert.ok(!fs.existsSync(path.join(store.dir, 'searches')) || fs.readdirSync(path.join(store.dir, 'searches')).length === 0,
+    'a cancelled search records no report');
+  // Already aborted: nothing starts.
+  await assert.rejects(orch.train(evaluate(write(dir, 'x.model.js', `TRECH_ML.defineModel({name: "x", inputs: ["a"], outputs: ["y"],
+    structure: {family: "linear"}, training: {runs: ["runs/train"]}});`)).definitions[0]), (error) => error.code === 'cancelled');
+});
+
+test('trech-ml train exits 130 with a cancelled event on SIGTERM and registers nothing', async () => {
+  const dir = tmp();
+  const storeDir = path.join(dir, 'store');
+  const defs = write(dir, 'slow.model.js', `TRECH_ML.defineModel({name: "slow", inputs: ["a", "b"], outputs: ["y"],
+    structure: {family: "mlp", width: 8, depth: 2}, training: {runs: ["runs/train"], validationRuns: ["runs/valid"]}});`);
+  const { spawn } = require('node:child_process');
+  const child = spawn(process.execPath, [CLI, 'train', defs, '--activate', '--store', storeDir, '--root', dir,
+    '--python', JSON.stringify(FAKE), '--json'], { env: Object.assign({}, process.env, { FAKE_SLEEP_MS: '20000' }) });
+  let stdout = '';
+  const code = await new Promise((resolve) => {
+    child.stdout.on('data', (chunk) => {
+      stdout += chunk;
+      if (stdout.includes('fake trainer started') && !child.killed) child.kill('SIGTERM');
+    });
+    child.on('close', resolve);
+  });
+  assert.equal(code, 130, stdout);
+  const last = JSON.parse(stdout.trim().split('\n').pop());
+  assert.equal(last.event, 'cancelled');
+  const index = new ModelStore(storeDir).read();
+  assert.ok(!index.models.slow || index.models.slow.checkpoints.length === 0, 'nothing registered');
+  assert.equal(fs.readdirSync(path.join(storeDir, 'staging')).length, 0, 'staging is cleaned up');
+});

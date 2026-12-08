@@ -15,7 +15,7 @@ where they disagree. Keys and route steps: [priority keys](../../ROADMAP.md#prio
 dated record below, and queue its residuals in the same change.
 
 - **P2** · R1 · Deterministic host math residuals: cross-host golden runs (the embedded V8 backend installs `trech_dmath` natively and refuses `**`, 2026-11-21). (owned by the [engine/runtime queue](../../engine/runtime/ROADMAP.md#priority-queue))
-- **P2** · R6 · JS workflow execution: editable training/harvest/inference jobs with provenance, progress/cancellation and safe model activation. ([detail](#author-notes-foundations-phase-change-airflow-and-js-authoring-2026-10-30))
+- **P2** · R6 · JS workflow execution: editable training/harvest/inference jobs with provenance, progress/cancellation and safe model activation. Training, search and validation jobs (`trech-ml`, Studio's Models dock) gained cancellation that cleans up and validation-gated activation on 2026-12-08; open: harvest and inference jobs as editable descriptions with the same provenance, cancellation of a running `trech` harvest from the job surface, and a non-blocking Stop in Studio (it waits up to 8 s on the UI thread). ([detail](#author-notes-foundations-phase-change-airflow-and-js-authoring-2026-10-30))
 - **P2** · R6 · Studio render parity across every scenario and the authoring residuals. (owned by the [studio/authoring queue](../../studio/authoring/ROADMAP.md#priority-queue))
 - **P3** · RX · Metals heat treatment as a separate family (composition, histories, microstructure, strength anchors). ([detail](#author-notes-foundations-phase-change-airflow-and-js-authoring-2026-10-30))
 - **gated** · R5 · NaCl and aerodynamics quantitative validation need independent external anchors (concentration/evaporation data; shock/flow data) before any learned phase/continuum lift. ([detail](#author-notes-foundations-phase-change-airflow-and-js-authoring-2026-10-30))
@@ -55,6 +55,17 @@ dated record below, and queue its residuals in the same change.
 - [ ] JS workflow execution: engine-neutral host boundary, editable training/harvest/inference
   job descriptions with provenance/validation, progress/cancellation and safe model activation.
   Current process rows describe execution and do not launch jobs or replace live workers.
+  - [x] (2026-12-08) `trech-ml` training jobs: SIGINT/SIGTERM (and Studio's Stop) cancel a
+    `train`, `search` or `validate`. The Python trainer is terminated, staging and the search's
+    registered candidates are removed, nothing is activated or reported, and the CLI exits 130 with
+    a `cancelled` event. Activation runs after validation and is skipped on a `fail` verdict (the
+    earlier active checkpoint stays), `trech-ml activate` refuses a failed checkpoint without
+    `--force`, and searches emit `progress` events. Fixed on the way: `train --activate --validate`
+    and an `activate: true` search used to activate before validating. Tests: Node
+    `trech_ml_models_js` (32 cases, three new) and Studio `test_models.py` (two new).
+  - [ ] Residual: harvest and inference jobs, cancelling an engine harvest from the same surface,
+    a non-blocking Stop in Studio, and whether `--activate` without `--validate` (still allowed,
+    unvalidated checkpoints activate as before) should require a passing verdict by default.
 - [x] Same-input QuickJS vs installed Node/V8 differential (2026-11-16):
   `scripts/js_engine_differential.py` + probe fixture + CTest `trech_js_engine_differential`.
   **Finding:** the engines are not bit-identical: 15 of 20 Math builtins differ by 1 ulp on

@@ -123,8 +123,21 @@ function evolvoArgs(search, { root, outJson }) {
   return args;
 }
 
-function runProcess(command, args, { cwd, onLine }) {
+// A job stopped by its AbortSignal (CLI: SIGINT/SIGTERM; Studio: Stop). The trainer child is
+// terminated, staging is removed and nothing the job had not finished is registered or activated.
+class JobCancelled extends Error {
+  constructor(message = 'job cancelled') {
+    super(message);
+    this.code = 'cancelled';
+  }
+}
+
+// Grace period between SIGTERM and SIGKILL for a trainer child that ignores the first.
+const KILL_GRACE_MS = 3000;
+
+function runProcess(command, args, { cwd, onLine, signal = null }) {
   return new Promise((resolve) => {
+    if (signal && signal.aborted) { resolve({ code: -1, tail: 'cancelled before start', cancelled: true }); return; }
     const env = Object.assign({}, process.env);
     const torchPath = path.join(repoRoot(), 'tools', 'torch');
     env.PYTHONPATH = env.PYTHONPATH ? torchPath + path.delimiter + env.PYTHONPATH : torchPath;
@@ -148,8 +161,20 @@ function runProcess(command, args, { cwd, onLine }) {
     };
     relay(child.stdout);
     relay(child.stderr);
-    child.on('error', (error) => resolve({ code: -1, tail: tail + String(error.message) }));
-    child.on('close', (code) => resolve({ code, tail }));
+    let cancelled = false, killer = null;
+    const abort = () => {
+      cancelled = true;
+      child.kill('SIGTERM');
+      killer = setTimeout(() => child.kill('SIGKILL'), KILL_GRACE_MS);
+    };
+    if (signal) signal.addEventListener('abort', abort, { once: true });
+    const done = (result) => {
+      if (killer) clearTimeout(killer);
+      if (signal) signal.removeEventListener('abort', abort);
+      resolve(Object.assign(result, cancelled ? { cancelled: true } : {}));
+    };
+    child.on('error', (error) => done({ code: -1, tail: tail + String(error.message) }));
+    child.on('close', (code) => done({ code, tail }));
   });
 }
 
@@ -160,6 +185,21 @@ class Orchestrator {
     this.python = pythonCommand(options);
     this.emit = options.emit || (() => {});
     this.now = options.now || (() => new Date());
+    this.signal = options.signal || null;
+  }
+
+  // A terminal Ctrl-C reaches the trainer's process group too, so the child may exit before the
+  // abort is seen: an aborted signal after the run counts as a cancel, not a trainer failure.
+  _wasCancelled(result) {
+    return !!result.cancelled || !!(this.signal && this.signal.aborted);
+  }
+
+  _checkCancelled() {
+    if (this.signal && this.signal.aborted) throw new JobCancelled();
+  }
+
+  _run(args, onLine) {
+    return runProcess(this.python, args, { cwd: this.root, onLine, signal: this.signal });
   }
 
   plan(definition, holdoutRuns) {
@@ -177,7 +217,11 @@ class Orchestrator {
     const manifestPath = path.join(staging, 'manifest.json');
     const args = trainerArgs(definition, { root: this.root, outJson, outPt, manifest: manifestPath, holdoutRuns, seed, calibrate });
     this.emit({ event: 'stage', stage: 'train', message: label + ': ' + definition.structure_label + ' (' + definition.structure_id + ')' });
-    const result = await runProcess(this.python, args, { cwd: this.root, onLine: (line) => this.emit({ event: 'trainer', line }) });
+    const result = await this._run(args, (line) => this.emit({ event: 'trainer', line }));
+    if (this._wasCancelled(result)) {
+      fs.rmSync(staging, { recursive: true, force: true });
+      throw new JobCancelled('cancelled while training ' + definition.name);
+    }
     if (result.code !== 0 || !fs.existsSync(outJson)) {
       fs.rmSync(staging, { recursive: true, force: true });
       throw new Error('trainer failed (exit ' + result.code + ') for ' + definition.name + ' ' + definition.structure_label + ':\n' + result.tail.slice(-1500));
@@ -200,16 +244,33 @@ class Orchestrator {
 
   // Plain training of a fixed structure. The carried holdout is the test runs when declared,
   // else the validation runs, else the trainer's random row split.
+  // With `activate`, a validated checkpoint becomes active only after its validation passes or
+  // warns (safe activation): a failed validation leaves the previously active checkpoint in place.
   async train(definition, { role = 'final', activate = false, sourceFile = null, validate = false } = {}) {
     const t = definition.training;
     const holdoutRuns = t.testRuns.length ? t.testRuns : t.validationRuns;
     const holdoutSource = t.testRuns.length ? 'test_runs' : t.validationRuns.length ? 'validation_runs' : 'random_rows';
+    this._checkCancelled();
     const trained = await this._train(definition, holdoutRuns, 'train');
     const record = this._register(definition, trained, { role, holdoutSource, sourceFile });
-    if (activate && !record.duplicate) this.store.activate(record.id);
     this.emit({ event: 'registered', checkpoint: record.id, structure_id: record.structure_id, duplicate: !!record.duplicate, metrics: record.metrics });
     if (validate) record.validation = await this.validate(record.id, { definition });
+    if (activate) record.activation = this._activate(record.id, { duplicate: !!record.duplicate, validation: record.validation || null });
     return record;
+  }
+
+  // Activate `id` unless its validation failed; returns what happened and why.
+  _activate(id, { duplicate = false, validation = null } = {}) {
+    let result;
+    if (duplicate) result = { activated: false, reason: 'identical bytes to an existing checkpoint; activation unchanged' };
+    else if (validation && validation.status === 'fail')
+      result = { activated: false, reason: 'validation failed (' + validation.failed.join(', ') + '); the active checkpoint is unchanged' };
+    else {
+      this.store.activate(id);
+      result = { activated: true, reason: validation ? 'validation ' + validation.status : 'not validated (run with --validate to gate activation)' };
+    }
+    this.emit(Object.assign({ event: 'activation', checkpoint: id }, result));
+    return result;
   }
 
   // Run the independent validator (trech_torch.validate_model) on a stored checkpoint and record
@@ -243,8 +304,9 @@ class Orchestrator {
     const out = path.join(staging, 'validation.json');
     args.push('--out', out);
     this.emit({ event: 'stage', stage: 'validate', message: 'validate ' + checkpoint.id + (tests.length ? ' on ' + tests.length + ' test run spec(s)' : ' (static checks only)') });
-    const result = await runProcess(this.python, args, { cwd: this.root, onLine: (line) => this.emit({ event: 'trainer', line }) });
+    const result = await this._run(args, (line) => this.emit({ event: 'trainer', line }));
     try {
+      if (this._wasCancelled(result)) throw new JobCancelled('cancelled while validating ' + checkpoint.id);
       if (!fs.existsSync(out)) throw new Error('validator failed (exit ' + result.code + ') for ' + checkpoint.id + ':\n' + result.tail.slice(-1500));
       const report = JSON.parse(fs.readFileSync(out, 'utf8'));
       const summary = this.store.recordValidation(checkpoint.id, report);
@@ -255,7 +317,25 @@ class Orchestrator {
     }
   }
 
-  async search(loaded, search, { sourceFile = null, validate = false } = {}) {
+  // A cancelled search removes the candidate checkpoints it registered, registers no best model,
+  // activates nothing and records no report.
+  async search(loaded, search, options = {}) {
+    const registered = [];
+    try {
+      return await this._search(loaded, search, Object.assign({ registered }, options));
+    } catch (error) {
+      if (error instanceof JobCancelled) {
+        for (const id of registered) {
+          try { this.store.remove(id, { force: true }); } catch (_) { /* already discarded */ }
+        }
+        this.emit({ event: 'cancelled', stage: 'search', name: search.name, removed_candidates: registered.length,
+          message: search.name + ' cancelled; ' + registered.length + ' candidate checkpoint(s) removed' });
+      }
+      throw error;
+    }
+  }
+
+  async _search(loaded, search, { sourceFile = null, validate = false, registered = [] } = {}) {
     const started = this.now();
     const repeats = search.repeats || 1;
     const seeds = Array.from({ length: repeats }, (_, k) => search.training.seed + k);
@@ -290,6 +370,9 @@ class Orchestrator {
     const deadline = search.budget.seconds > 0 ? Date.now() + search.budget.seconds * 1000 : Infinity;
     for (let i = 0; i < plan.candidates.length; ++i) {
       const candidate = plan.candidates[i];
+      this._checkCancelled();
+      this.emit({ event: 'progress', stage: 'search', done: i, total: plan.candidates.length,
+        message: search.name + ': candidate ' + (i + 1) + ' of ' + plan.candidates.length });
       if (Date.now() >= deadline && report.evaluated > 0) {
         report.skipped.push(...plan.candidates.slice(i).map((c) => ({ structure: c.structure_label, reason: 'time budget' })));
         break;
@@ -321,6 +404,7 @@ class Orchestrator {
               const record = this._register(candidate, trained, { role: 'candidate', holdoutSource: 'selection_runs',
                 search: { name: search.name, search_hash: search.search_hash }, sourceFile });
               row.checkpoint = record.id;
+              if (!record.duplicate) registered.push(record.id);
             } else {
               fs.rmSync(trained.staging, { recursive: true, force: true });
             }
@@ -333,6 +417,7 @@ class Orchestrator {
         row.loss_stderr = stats.stderr;
         if (folds) { row.fold_means = stats.fold_means; row.seed_std = stats.seed_std; }
       } catch (error) {
+        if (error instanceof JobCancelled) throw error;
         row.error = String(error.message || error);
         row.loss = null;
       }
@@ -395,7 +480,7 @@ class Orchestrator {
     }
     report.best = { checkpoint: best.id, structure_label: best.structure_label, structure_id: best.structure_id, selection_loss: winner.loss,
       selection_loss_stderr: winner.loss_stderr, holdout_source: best.holdout_source, metrics: best.metrics };
-    if (search.activate) this.store.activate(best.id);
+    if (!best.duplicate) registered.push(best.id);  // until the search completes, a cancel removes it too
     // Disk hygiene: keep only the best `keepCandidates` candidate checkpoints of this search
     // (plus the selected one when a parsimony rule picked a lower-ranked candidate).
     const keep = new Set(ranked.slice(0, search.keepCandidates).map((r) => r.checkpoint));
@@ -410,6 +495,9 @@ class Orchestrator {
     // The validator's leakage and linear-baseline gates must see the runs the deployed weights
     // were actually fitted on (all fold runs after a fold refit).
     if (validate) report.validation = await this.validate(best.id, { definition: refitDef || winnerDef });
+    this._checkCancelled();
+    // Safe activation: only after validation (when requested) has passed or warned.
+    if (search.activate) report.activation = this._activate(best.id, { validation: report.validation || null });
     report.finished_at = this.now().toISOString();
     report.report = this.store.recordSearch(report);
     this.emit({ event: 'search_done', name: search.name, message: search.name + ' best ' + (report.best ? report.best.checkpoint : 'none'), best: report.best, report: report.report });
@@ -429,8 +517,11 @@ class Orchestrator {
     const staging = this.store.stagingDir();
     const outJson = path.join(staging, 'model.json');
     this.emit({ event: 'stage', stage: 'search', message: search.name + ': Evolvo structure search (bounded MLP width/depth)' });
-    const result = await runProcess(this.python, evolvoArgs(search, { root: this.root, outJson }), { cwd: this.root,
-      onLine: (line) => this.emit({ event: 'trainer', line }) });
+    const result = await this._run(evolvoArgs(search, { root: this.root, outJson }), (line) => this.emit({ event: 'trainer', line }));
+    if (this._wasCancelled(result)) {
+      fs.rmSync(staging, { recursive: true, force: true });
+      throw new JobCancelled('cancelled during the Evolvo search ' + search.name);
+    }
     if (result.code !== 0 || !fs.existsSync(outJson)) {
       fs.rmSync(staging, { recursive: true, force: true });
       throw new Error('evolvo search failed (exit ' + result.code + '):\n' + result.tail.slice(-1500));
@@ -448,7 +539,7 @@ class Orchestrator {
       report.evolvo = meta;
       report.best = { checkpoint: best.id, structure_label: best.structure_label, structure_id: best.structure_id,
         selection_loss: meta.selection_loss, holdout_source: 'test_runs', metrics: best.metrics };
-      if (search.activate) this.store.activate(best.id);
+      if (search.activate) report.activation = this._activate(best.id);
     } finally {
       fs.rmSync(staging, { recursive: true, force: true });
     }
@@ -475,4 +566,4 @@ function instantiate(loaded, search, structure) {
   return plan.candidates[0];
 }
 
-module.exports = { Orchestrator, trainerArgs, evolvoArgs, pythonCommand, repoRoot, expandRuns, provenanceConfigHash };
+module.exports = { Orchestrator, JobCancelled, trainerArgs, evolvoArgs, pythonCommand, repoRoot, expandRuns, provenanceConfigHash };

@@ -261,6 +261,25 @@ Each gate is `pass`, `warn`, `fail` or `skip` with its reason:
 A verdict never upgrades trust: a passing model is still a learned comparison model, and a
 distilled one is still `measured:false`.
 
+**Safe activation (2026-12-08).** The *active* checkpoint is the one a scenario's `modelEntry`
+resolves by default, so activating a bad model changes later runs. With `--activate --validate`
+on `train` (or `activate: true` and `--validate` on a search) the checkpoint is validated first
+and becomes active only when the verdict is `pass` or `warn`. On `fail` the previously active
+checkpoint stays active, and the job reports `activation {activated: false, reason}`. For
+example, a retrain whose `test_accuracy` gate fails leaves the earlier version in use. Without
+`--validate`, activation still happens and the reason says the checkpoint was not validated.
+`trech-ml activate <id>` refuses a checkpoint whose latest validation failed; `--force`
+activates it anyway.
+
+**Cancelling a job (2026-12-08).** Ctrl-C (SIGINT) or SIGTERM on `train`, `search` or
+`validate` stops the Python trainer: SIGTERM first, SIGKILL after 3 s. The CLI removes the
+job's staging files and, for a search, the candidate checkpoints it had registered. It
+registers no best model, activates nothing, records no search report, prints a `cancelled`
+event and exits with code 130. Checkpoints that earlier definitions of the same `train` command
+had finished stay registered. Studio's **Stop** button sends the same SIGTERM and waits up to
+8 s for this cleanup before killing the process. Searches also emit `progress` events
+(`done`, `total`) before each candidate.
+
 **Committed-model audit.** `PYTHONPATH=tools/torch python3 -m trech_torch.validate_model --scan
 data projects --audit-json docs/validation/ml_model_audit.json --audit-md docs/validation/ml_model_audit.md` runs the
 static gates over every committed `generic_surrogate` model. [`ml_model_audit.md`](../validation/ml_model_audit.md)
@@ -418,7 +437,7 @@ validated models stay in `data/`; the store is a working area, not a source of t
 ```bash
 node tools/ml/bin/trech-ml.cjs help
 node tools/ml/bin/trech-ml.cjs inspect ml/searches/event_step_count.search.js
-node tools/ml/bin/trech-ml.cjs train ml/definitions/event_step_count.model.js [--dry-run] [--activate]
+node tools/ml/bin/trech-ml.cjs train ml/definitions/event_step_count.model.js [--dry-run] [--activate [--validate]]
 node tools/ml/bin/trech-ml.cjs search ml/searches/event_step_count.search.js [--validate] [--dry-run]
 node tools/ml/bin/trech-ml.cjs validate event_step_count_search [--test-run DIR]... [--min-r2 0.5]
 node tools/ml/bin/trech-ml.cjs register data/cascade_demo/meso_response.json --name cascade_meso   # import
@@ -437,13 +456,17 @@ needs `numpy`, and `torch` for MLPs. `tools/torch` is put on `PYTHONPATH`.
   hashing, signatures read from weights, candidate enumeration/budgets, objectives/ranking, sandbox
   errors and time limits, store registration/conflicts/version monotonicity, resolution,
   provenance usage, prune/delete/verify/gc, and orchestration with a fake trainer. That includes
-  the torch-missing linear-fallback conflict and an honest search. Also CLI dry-run safety.
+  the torch-missing linear-fallback conflict and an honest search. Also CLI dry-run safety, safe
+  activation (a failed validation keeps the earlier active checkpoint; `activate` refuses it
+  without `force`), and cancellation (an aborted search removes its candidates and stages; a
+  SIGTERM to `trech-ml train` exits 130 with nothing registered).
 - CTest `trech_ml_registry_quickjs`: `trech inspect` of
   [`tests/fixtures/ml_registry/resolve_scenario.js`](../../tests/fixtures/ml_registry/resolve_scenario.js).
   The same library runs in QuickJS, resolves the active checkpoint via `TRECH_READ_JSON`, and
   refuses a structure conflict.
 - `studio/tests/test_models.py`: registry/inspection parsing, live draft inspection with line
-  numbers, pin/activate/prune/delete/usage through the real CLI, and the validation verdict.
+  numbers, pin/activate/prune/delete/usage through the real CLI, the validation verdict, and Stop
+  cancelling a running job cleanly.
 - CTest `trech_ml_model_audit` ([`tests/test_ml_model_validation.py`](../../tests/test_ml_model_validation.py)):
   audit staleness, static gates on crafted models (unknown activation, broken chain, v1 links,
   exp overflow, negative carried R²). With NumPy: holdout reproduction, leakage by directory and

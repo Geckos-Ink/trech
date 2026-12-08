@@ -14,7 +14,7 @@
 //   trech-ml register <model.json> [--name n | --definition file.js --model n] [--pt model.pt] [--role r] [--no-budget]
 //   trech-ml touch --run <dir>... | touch <id>...  record usage (from run provenance SHA-256)
 //   trech-ml usage                       fold the engine's usage journal (usage.jsonl) into the index
-//   trech-ml pin|unpin|activate <id> ; deactivate <name>
+//   trech-ml pin|unpin|activate <id> [--force] ; deactivate <name>
 //   trech-ml delete <id> | delete <name> --all [--force] [--yes]
 //   trech-ml prune [--name n] [--keep-last 3] [--unused-days D] [--roles candidate,...] [--max-bytes 2G] [--yes]
 //   trech-ml verify ; trech-ml gc [--yes]
@@ -125,7 +125,12 @@ async function main(argv) {
     : (event) => process.stderr.write((event.event === 'trainer' ? '    ' + event.line : event.event === 'candidate'
       ? '  [' + event.index + '/' + event.total + '] ' + event.structure_label + '  loss=' + (event.loss === null ? 'n/a' : event.loss.toPrecision(5)) + (event.error ? '  ERROR ' + event.error.split('\n')[0] : '')
       : '[' + event.event + '] ' + (event.message || event.checkpoint || '')) + '\n');
-  const orchestrator = new Orchestrator(store, { root, python: flags.python, emit });
+  // SIGINT/SIGTERM cancel a running train, search or validate: the trainer child is stopped,
+  // staging removed, unfinished checkpoints dropped and nothing activated (exit 130).
+  const controller = new AbortController();
+  if (['train', 'search', 'validate'].includes(command))
+    for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, () => controller.abort());
+  const orchestrator = new Orchestrator(store, { root, python: flags.python, emit, signal: controller.signal });
 
   // The store's standing budget (trech-ml budget) runs after every command that registers
   // checkpoints (train, register, search), never deleting the ones the command just made.
@@ -260,7 +265,7 @@ async function main(argv) {
       return 0;
     }
     case 'activate': {
-      const record = store.activate(args[0]);
+      const record = store.activate(args[0], { force: !!flags.force });
       print(record, (r) => r.name + ' active = ' + r.id);
       return 0;
     }
@@ -330,6 +335,13 @@ async function main(argv) {
 }
 
 main(process.argv.slice(2)).then((code) => { process.exitCode = code; }, (error) => {
+  if (error && error.code === 'cancelled') {
+    const payload = { event: 'cancelled', message: String(error.message || error) };
+    if (process.argv.includes('--json')) process.stdout.write(JSON.stringify(payload) + '\n');
+    process.stderr.write('trech-ml: ' + payload.message + '\n');
+    process.exitCode = 130;
+    return;
+  }
   const payload = { event: 'error', code: error.code || 'error', message: String(error.message || error) };
   if (process.argv.includes('--json')) process.stdout.write(JSON.stringify(payload) + '\n');
   process.stderr.write('trech-ml: ' + payload.message + '\n');

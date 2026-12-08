@@ -224,6 +224,19 @@ with `runFolds` it trains every candidate per fold × seed (fold 0 / seed 0 regi
 winner on all fold runs and validates it against those runs. `store.js` counts parameters with
 `planParameterCount` (dense lists and v3 plans).
 `bin/trech-ml.cjs` is the CLI (`--json` for Studio).
+Jobs are cancellable and activation is validation-gated (2026-12-08): `Orchestrator` takes an
+`AbortSignal`; `runProcess` sends the trainer SIGTERM then SIGKILL after `KILL_GRACE_MS` (3 s);
+a cancel (or a signal aborted by the time the child exits, since a terminal Ctrl-C reaches the
+child's process group) throws `JobCancelled`, removes staging and, in a search, every checkpoint
+it registered (candidates and an unfinished best), records no report and activates nothing. The
+CLI aborts on SIGINT/SIGTERM for `train`/`search`/`validate` and exits 130 with a `cancelled`
+event. `_activate` runs after validation and skips a `fail` verdict (`activation {activated,
+reason}` on the record and report); `store.activate` refuses a failed-validation checkpoint
+without `force` (`trech-ml activate --force`). Searches emit `progress {done, total}`. Studio's
+`ModelJob.stop` waits `STOP_GRACE_MS` (8 s) for that cleanup and reports exit 130 as cancelled.
+Tests: three Node cases in `tools/ml/test/ml.test.js` (the fake trainer's `FAKE_SLEEP_MS`,
+`FAKE_SLEEP_AFTER` and `FAKE_COUNTER_FILE` make a job to cancel) and
+`studio/tests/test_models.py::test_stopping_a_model_job_cancels_it_cleanly`.
 
 - **Pitfalls:** structure is read from the checkpoint's weights, so a torch-less trainer's
   linear fallback is a *conflict*, never a silently mismatched checkpoint. Versions are

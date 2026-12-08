@@ -117,11 +117,24 @@ def describe_event(event: dict) -> str:
     if kind == "search_done":
         best = event.get("best") or {}
         return f"search done: best {best.get('checkpoint')} {best.get('structure_label')} (holdout: {best.get('holdout_source')})"
+    if kind == "progress":
+        return f"[{int(event.get('done', 0)) + 1}/{event.get('total')}] " + str(event.get("message") or "")
+    if kind == "activation":
+        verb = "activated" if event.get("activated") else "not activated"
+        return f"{verb} {event.get('checkpoint')}: {event.get('reason')}"
+    if kind == "cancelled":
+        return "CANCELLED " + str(event.get("message") or "")
     if kind == "error":
         return "ERROR " + str(event.get("message"))
     if kind == "done":
         return "done"
     return str(event.get("message") or json.dumps(event))
+
+
+# The CLI's own cancel path needs up to its trainer grace period (3 s) to stop the Python child,
+# remove staging and unfinished checkpoints; Stop waits this long before killing it outright.
+STOP_GRACE_MS = 8000
+CANCELLED_EXIT = 130
 
 
 class ModelJob(QObject):
@@ -155,6 +168,7 @@ class ModelJob(QObject):
         proc = QProcess(self)
         self.process = proc
         self._buffer, self._error, self._tail = "", "", ""
+        self._cancelled = ""
         proc.setWorkingDirectory(str(self.root))
         proc.readyReadStandardOutput.connect(self._read)
         proc.readyReadStandardError.connect(self._read_stderr)
@@ -182,6 +196,8 @@ class ModelJob(QObject):
             if isinstance(event, dict):
                 if event.get("event") == "error":
                     self._error = str(event.get("message"))
+                if event.get("event") == "cancelled":
+                    self._cancelled = str(event.get("message") or "cancelled")
                 self.event.emit(event)
                 self.message.emit(describe_event(event))
 
@@ -195,13 +211,18 @@ class ModelJob(QObject):
         self.process = None
         if code == 0:
             self.finished.emit(True, "finished")
+        elif code == CANCELLED_EXIT or self._cancelled:
+            self.finished.emit(False, "cancelled: " + (self._cancelled or "stopped") +
+                               "; nothing unfinished was registered or activated")
         else:
             self.finished.emit(False, self._error or self._tail.strip()[-800:] or f"exit {code}")
 
     def stop(self) -> None:
+        """Cancel the job: SIGTERM lets ``trech-ml`` stop its trainer and clean up; it is killed
+        only if it has not exited after ``STOP_GRACE_MS``."""
         if self.is_running():
             self.process.terminate()
-            if not self.process.waitForFinished(1500):
+            if not self.process.waitForFinished(STOP_GRACE_MS):
                 self.process.kill()
 
 
