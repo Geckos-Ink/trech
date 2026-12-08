@@ -4071,6 +4071,96 @@ globalThis.TRECH_CONFIG = {formal: {
               merged && js ? "pass" : "FAIL");
 }
 
+void reactionEnergyPairs() {
+  // js/trech_process_operators.js books reaction enthalpy per fired channel and lets a thermal
+  // binding balance against it (Trech.Methods.ReactionEnergy). A planned fake engine fires one
+  // channel (or none) per element, including a second channel with the same delta and enthalpy.
+  const auto root = std::filesystem::path(TRECH_SOURCE_DIR);
+  const trech::test::TemporaryDirectory fixture;
+  const auto path = fixture.path() / "reaction.js";
+  constexpr int kCells = 64;
+  std::vector<int> plan(kCells);
+  std::vector<double> split(kCells), burn(kCells), heatCapacity(kCells);
+  for (int i = 0; i < kCells; ++i) {
+    plan[i] = (i * 7 + 3) % 4;  // 0 none, 1 split, 2 burn, 3 burn_again
+    split[i] = 480.0 + 0.37 * i;
+    burn[i] = -(470.0 + 0.11 * i);
+    heatCapacity[i] = 40.0 + 0.5 * i;
+  }
+  {
+    std::ofstream script(path);
+    script << "TRECH_INCLUDE(" << nlohmann::json((root / "js/trech_process_operators.js").string()).dump() << ");\n"
+           << "const plan = " << nlohmann::json(plan).dump() << ", split = " << nlohmann::json(split).dump()
+           << ", burn = " << nlohmann::json(burn).dump() << ", heat = " << nlohmann::json(heatCapacity).dump() << ";\n"
+           << R"JS(
+const P = TRECH_PROCESS_OPERATORS, names = [null, 'split', 'burn', 'burn_again'];
+const cells = P.bind({id:'cells', operation:'react', operator_role:'r', element_kind:'cell',
+  species:[{name:'water', unit:'molecule'}, {name:'hydrogen', unit:'molecule'}, {name:'oxygen', unit:'molecule'}],
+  aux:[{name:'h_split', unit:'J'}, {name:'h_burn', unit:'J'}],
+  channels:[{name:'split', delta:{water:-2, hydrogen:2, oxygen:1}}, {name:'burn', delta:{water:2, hydrogen:-2, oxygen:-1}},
+            {name:'burn_again', delta:{water:2, hydrogen:-2, oxygen:-1}}],
+  conservation:[{name:'H', coefficients:{water:2, hydrogen:2}}, {name:'O', coefficients:{water:1, oxygen:2}}],
+  provenance:{basis:'conformance'}, energy_balance:{unit:'J', channels:[{channel:'split', enthalpy:'h_split'},
+    {channel:'burn', enthalpy:'h_burn'}, {channel:'burn_again', enthalpy:'h_burn'}]}});
+const engine = {runtime:{mode:'predictive'}, react(spec) {
+  plan.forEach((k, i) => { const c = spec.channels.find(x => x.name === names[k]);
+    if (c) for (const [s, d] of Object.entries(c.delta)) spec.state[s][i] += d; });
+  return {ran:true}; }};
+const n = plan.length, dt = 0.25;
+const step = cells.advance(engine, {water:Array(n).fill(10), hydrogen:Array(n).fill(4), oxygen:Array(n).fill(2),
+  h_split:split, h_burn:burn}, dt, {});
+const absorbed = step.energy.absorbed;
+const thermal = P.bind({id:'heat', operation:'evolve', operator_role:'t', element_kind:'cell',
+  fields:[{name:'temperature_k', unit:'K'}], aux:[{name:'heat_capacity', unit:'J/K'}, {name:'reaction_power_w', unit:'W'}],
+  provenance:{basis:'conformance'}, energy_balance:{unit:'J', source:'reaction_power_w', relative_tolerance:1e-12,
+    terms:[{field:'temperature_k', per_unit:'heat_capacity'}]}});
+const warm = {runtime:{mode:'predictive'}, evolve(spec) {
+  spec.state.temperature_k = spec.state.temperature_k.map((t, i) => t - absorbed[i] / heat[i]); return {ran:true}; }};
+const state = {temperature_k:Array(n).fill(300), heat_capacity:heat, reaction_power_w:absorbed.map(a => -a / dt)};
+const coupled = thermal.advance(warm, state, dt, {});
+globalThis.TRECH_CONFIG = {reaction: {accepted: step.accepted && coupled.accepted, absorbed,
+  net: step.energy.net_absorbed, uptake: step.energy.uptake, released: step.energy.released,
+  thermal: state.temperature_k.map((t, i) => (t - 300) * heat[i])}};
+)JS";
+  }
+  trech::JsRuntime runtime;
+  const auto out = nlohmann::json::parse(runtime.evalExperimentAndGetConfigJson(path.string())).at("reaction");
+  if (!out.at("accepted").get<bool>()) {
+    std::fprintf(stderr, "reaction energy conformance steps were not accepted: %s\n", out.dump().c_str());
+    ++failures;
+    return;
+  }
+  const std::vector<double> absorbed = out.at("absorbed"), thermal = out.at("thermal");
+  std::vector<double> expectedFired, bookedFired, bookedUnchanged;
+  for (int i = 0; i < kCells; ++i) {
+    if (plan[i] == 0) { bookedUnchanged.push_back(absorbed[i]); continue; }
+    expectedFired.push_back(plan[i] == 1 ? split[i] : burn[i]);
+    bookedFired.push_back(absorbed[i]);
+  }
+  expect(formal::checkAgreement("process.reaction_identified_enthalpy",
+                                "Trech.Methods.ReactionEnergy.identify_enthalpy", expectedFired, bookedFired, 0.0, 0.0));
+  expect(formal::checkAgreement("process.reaction_unchanged_zero", "Trech.Methods.ReactionEnergy.identify_none",
+                                std::vector<double>(bookedUnchanged.size(), 0.0), bookedUnchanged, 0.0, 0.0));
+  // Coupled total: chemical plus thermal energy is conserved within the summed tolerances
+  // (the thermal binding's 1e-12 relative tolerance of each element's exchange).
+  double gross = 0.0;
+  std::vector<double> total(kCells);
+  for (int i = 0; i < kCells; ++i) { total[i] = absorbed[i] + thermal[i]; gross += std::abs(absorbed[i]); }
+  expect(formal::checkWithinBounds("process.reaction_coupled_total", "Trech.Methods.ReactionEnergy.coupled_total",
+                                   {formal::compensatedSum(total.data(), total.size())}, {-1e-12 * gross},
+                                   {1e-12 * gross}, 0.0));
+  // Negative control: dropping one element's thermal response breaks the coupled total.
+  auto dropped = total;
+  dropped[1] = absorbed[1];
+  expect(formal::checkWithinBounds("process.reaction_coupled_total_control", "",
+                                   {formal::compensatedSum(dropped.data(), dropped.size())}, {-1e-12 * gross},
+                                   {1e-12 * gross}, 0.0), false);
+  const double net = out.at("net"), uptake = out.at("uptake"), released = out.at("released");
+  expect(formal::checkAgreement("process.reaction_net_split",
+                                "Trech.Methods.ReactionEnergy.net_eq_uptake_sub_released", {net},
+                                {uptake - released}, 0.0, 1e-12));
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -4119,6 +4209,7 @@ int main(int argc, char** argv) {
     hysteresisPairs();
     decayPairs();
     javascriptPairs();
+    reactionEnergyPairs();
     runRecordContract();
     const auto sample = formal::checkProbabilityVector("probability.example", "", {0.25, 0.25, 0.5}, 1e-15);
     expect(sample);

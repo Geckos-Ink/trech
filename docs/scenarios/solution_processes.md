@@ -433,6 +433,10 @@ or is not an energy, a channel appears twice, a channel changes no species, or t
 the same change carry different enthalpies (they cannot be told apart after the step). A step
 whose element change matches no declared channel is refused as `invalid_proposal`.
 
+The accounting has a Lean statement, `Trech.Methods.ReactionEnergy`: the booked energy is the
+fired channel's enthalpy under these bind rules, and a coupled reaction and thermal step keeps
+the total energy within the summed tolerances ([formal laws](../engine/formal_laws.md)).
+
 These are accounting contracts over declared quantities. They supply no thermal, phase-change or
 reaction law and do not move heat between elements, and no scenario declares them yet.
 

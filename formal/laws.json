@@ -913,6 +913,37 @@
           "shallow_water.rest_negative_control"
         ]
       }
+    },
+    {
+      "id": "process.reaction_energy",
+      "role": "invariant",
+      "statement": "On a react binding with energy_balance, the energy booked for an element is the enthalpy of the channel that fired (channels with equal deltas share an enthalpy; no channel is a no-op, so an unchanged element books zero). A thermal binding accepted against the per-element reaction heat keeps each element's chemical plus thermal energy within its tolerance and the population's within the summed tolerance; element budgets imply the population budget; net absorbed energy is uptake minus release.",
+      "lean": {
+        "file": "formal/Trech/Methods/ReactionEnergy.lean",
+        "declarations": [
+          "Trech.Methods.ReactionEnergy.identify_enthalpy",
+          "Trech.Methods.ReactionEnergy.identify_none",
+          "Trech.Methods.ReactionEnergy.coupled_element",
+          "Trech.Methods.ReactionEnergy.coupled_total",
+          "Trech.Methods.ReactionEnergy.element_budget_total",
+          "Trech.Methods.ReactionEnergy.net_eq_uptake_sub_released"
+        ]
+      },
+      "classic": [
+        {
+          "path": "js/trech_process_operators.js",
+          "cites": "Trech.Methods.ReactionEnergy"
+        }
+      ],
+      "conformance": {
+        "test": "tests/test_formal_laws.cpp",
+        "checks": [
+          "process.reaction_identified_enthalpy",
+          "process.reaction_unchanged_zero",
+          "process.reaction_coupled_total",
+          "process.reaction_net_split"
+        ]
+      }
     }
   ]
 }

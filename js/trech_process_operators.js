@@ -223,6 +223,9 @@
   // firings must be paid for: an element (or the population, scope "total") that absorbs more
   // than source*dt plus tolerance is refused as `energy_imbalance`. Exothermic heat is reported
   // for the caller to hand on; it is not an inequality's slack.
+  // Lean pair: Trech.Methods.ReactionEnergy (formal/Trech/Methods/ReactionEnergy.lean) states that
+  // the booked enthalpy is the fired channel's under bind's shared-delta and no-op rules, and
+  // that a thermal step accepted against the reaction heat keeps total energy within tolerance.
   function energySource(spec, contract, target) {
     if (spec.source === undefined) return null;
     const item = contract.context.find(c => c.name === spec.source);
