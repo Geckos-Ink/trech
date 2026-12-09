@@ -11,7 +11,9 @@ the protocol implies. These checks need only numpy (no Geant4 run):
 - gradients 3% weak shrink the reconstructed geometry by 3%;
 - block_mean and scanner_axis put each scanner pixel at the centre of its oversampled cells;
 - 2D and 3D radial spokes are direct voxel sums, their density-compensated adjoints register an
-  off-centre point, and each comparison archive replays its reconstruction exactly.
+  off-centre point, and each comparison archive replays its reconstruction exactly;
+- the Toeplitz embedding applies E^H E exactly (2D and 3D), and the conjugate-gradient
+  reconstruction stops by the discrepancy principle and beats the density-compensated adjoint.
 """
 from __future__ import annotations
 
@@ -129,6 +131,60 @@ class AcquisitionTests(unittest.TestCase):
                 actual = mr.reconstruct_radial(arrays["samples"], arrays["kxy_per_m"],
                                                 arrays["radial_weights"], arrays["axis_mm"])
                 np.testing.assert_array_equal(arrays["reconstruction"], actual)
+                iterative, _ = mr.reconstruct_radial_iterative(
+                    arrays["samples"], arrays["kxy_per_m"], arrays["axis_mm"],
+                    mr.radial_noise_sigma(arrays["samples"]))
+                np.testing.assert_array_equal(arrays["iterative_reconstruction"], iterative)
+            solve = comparison["iterative"]
+            self.assertEqual(solve["stopped_by"], "discrepancy")
+            self.assertGreater(solve["phantom_corr"], comparison["recon_phantom_corr"] + 0.03)
+
+    def test_toeplitz_embedding_applies_the_normal_operator_exactly(self):
+        rng = np.random.default_rng(11)
+        for dims, n in ((2, 8), (3, 6)):
+            fov = 30.0
+            axis = mr.scanner_axis(n, fov)
+            k = rng.normal(scale=40.0, size=(5, 7, dims))          # arbitrary non-uniform samples
+            x = rng.normal(size=(n,) * dims) + 1j * rng.normal(size=(n,) * dims)
+            e = [mr.encoding_matrix(k[..., d].ravel(), axis) for d in range(dims)]
+            if dims == 2:     # [y, x] image
+                forward = np.einsum("sy,sx,yx->s", e[1], e[0], x)
+            else:             # [x, y, z] image
+                forward = np.einsum("sx,sy,sz,xyz->s", e[0], e[1], e[2], x)
+            want = mr.radial_normal_adjoint(forward.reshape(k.shape[:-1]), k, axis)
+            spectrum = mr.radial_toeplitz_kernel(k, axis)
+            padded = np.zeros((2 * n,) * dims, dtype=complex)
+            padded[(slice(0, n),) * dims] = x
+            got = np.fft.ifftn(spectrum * np.fft.fftn(padded))[(slice(0, n),) * dims]
+            np.testing.assert_allclose(got, want, atol=1e-9 * np.abs(want).max())
+
+    def test_iterative_reconstruction_stops_on_noise_and_beats_the_adjoint(self):
+        n, fov = 32, 180.0
+        proton = dict(csf=1., fat=.96, grey=.84, muscle=.68, white=.67, skull=.14, air=.001)
+        kxy, weights, times, _ = mr.radial_encoding(n, fov)
+        over = mr.PROTOCOL["object_oversample"]
+        fine = mr.scanner_axis(n, fov, over)
+        lab = mr.build_phantom(n, fov, axis=fine)
+        rho = np.array([proton.get(mr.LAB_TISSUE[i], 0.0) for i in range(len(mr.LAB))])[lab]
+        axis = mr.scanner_axis(n, fov)
+        samples = mr.acquire_radial(rho, fine, kxy, times)
+        truth = mr.block_mean(rho, over)
+        adjoint = mr.reconstruct_radial(samples, kxy, weights, axis)
+        image, record = mr.reconstruct_radial_iterative(samples, kxy, axis, mr.radial_noise_sigma(samples))
+        self.assertEqual(record["stopped_by"], "discrepancy")
+        self.assertLessEqual(record["residual_to_noise"], 1.0)
+        self.assertLess(record["iterations"], 50)
+        corr = lambda a: np.corrcoef(truth.ravel(), a.ravel())[0, 1]
+        self.assertGreater(corr(image), corr(adjoint) + 0.02)
+        # A point on the grid with no decay or noise: the solve registers it, and no signal gives 0.
+        point = np.zeros((n, n))
+        point[7, 20] = 1.0
+        quiet = mr.acquire_radial(point, axis, kxy, times, QUIET)
+        image, record = mr.reconstruct_radial_iterative(quiet, kxy, axis, 1e-6)
+        self.assertEqual(np.unravel_index(image.argmax(), image.shape), (7, 20))
+        empty, record = mr.reconstruct_radial_iterative(quiet * 0, kxy, axis, 1e-6)
+        np.testing.assert_array_equal(empty, 0.0)
+        self.assertEqual((record["iterations"], record["stopped_by"]), (0, "no signal"))
 
     def test_3d_radial_spokes_cover_the_sphere_at_nyquist(self):
         n, fov = 16, 48.0
@@ -190,6 +246,13 @@ class AcquisitionTests(unittest.TestCase):
                 actual = mr.reconstruct_radial_3d(arrays["samples"], arrays["kxyz_per_m"],
                                                    arrays["radial_weights"], arrays["axis_mm"])
                 np.testing.assert_array_equal(arrays["reconstruction"], actual)
+                iterative, _ = mr.reconstruct_radial_iterative(
+                    arrays["samples"], arrays["kxyz_per_m"], arrays["axis_mm"],
+                    mr.radial_noise_sigma(arrays["samples"]))
+                np.testing.assert_array_equal(arrays["iterative_reconstruction"], iterative)
+            solve = comparison["iterative"]
+            self.assertEqual(solve["stopped_by"], "discrepancy")
+            self.assertGreater(solve["phantom_corr"], comparison["recon_phantom_corr"])
 
 
 if __name__ == "__main__":

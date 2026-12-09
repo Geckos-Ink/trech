@@ -102,6 +102,32 @@ The NumPy test checks an off-axis spoke against direct voxel sums, verifies that
 an off-centre point reconstructs on its own pixel and rebuilds the image from the
 saved radial data.
 
+### Iterative radial reconstruction
+
+Since 2026-12-09 both radial comparisons also reconstruct each image iteratively. An adjoint
+only sums the samples back onto the grid, so the radial point-spread function stays in the
+image as blur. The iterative reconstruction instead finds the image whose simulated samples
+best match the measured ones in the least-squares sense. It solves the normal equations
+E^H E x = E^H y by conjugate gradients, where E maps an image on the scanner grid to the
+sampled k-space points.
+
+Two choices keep it fast and honest:
+
+- **Toeplitz embedding.** On a uniform grid, E^H E depends only on the offset between two
+  pixels, so it is a convolution. The driver computes that convolution kernel once, embeds it in
+  a grid twice as large along every axis and applies it with two FFTs per iteration. The test
+  checks that this equals the explicit E^H E on random non-uniform samples, in 2D and 3D.
+- **Stopping on the noise level (the discrepancy principle).** More iterations fit finer detail
+  and, eventually, the receiver noise. The solver stops as soon as the remaining data mismatch
+  |E x − y|² falls to the noise energy the protocol declares (`noise_fraction` × the peak sample
+  per component, 2σ² per complex sample). The phantom is never consulted.
+
+The `radial_comparison` and `radial_comparison_3d` blocks gain an `iterative` record
+(`iterations`, `stopped_by`, `residual_to_noise`, `phantom_corr`), and the archives gain
+`iterative_reconstruction`. The adjoint image stays the archived `reconstruction`. With the
+Geant4-derived proton densities, the 2D 64² image improves from r = 0.933 to 0.985 after 8
+iterations.
+
 ### 3D radial comparison
 
 Add `--radial-3d-size 24` to acquire the volumetric phantom along 3D radial spokes, often
@@ -118,25 +144,29 @@ The run directory gains `mr_brain_radial_3d.npz` with the complex samples, their
 `(kx, ky, kz)` coordinates, readout times, weights, the phantom at scanner resolution, the
 radial reconstruction and the Cartesian reconstruction of the same object on the same grid.
 The `radial_comparison_3d` block in `mr_brain_image.json` reports both correlations with the
-phantom. With the Geant4-derived proton densities (2026-12-08):
+phantom. With the Geant4-derived proton densities (2026-12-09, adjoint and
+[iterative](#iterative-radial-reconstruction) reconstructions of the same samples):
 
-| Grid | Spokes | Radial samples | 3D radial r | Cartesian r | Time |
-| --- | --- | --- | --- | --- | --- |
-| 16³ | 403 | 6,851 | 0.965 | 0.976 | 0.1 s |
-| 24³ | 905 | 22,625 | 0.958 | 0.973 | 0.5 s |
-| 48³ | 3,620 | 177,380 | 0.949 | 0.986 | 14 s |
+| Grid | Spokes | Radial samples | Adjoint r | Iterative r (iterations) | Cartesian r | Time |
+| --- | --- | --- | --- | --- | --- | --- |
+| 16³ | 403 | 6,851 | 0.967 | 0.982 (18) | 0.976 | 0.3 s |
+| 24³ | 905 | 22,625 | 0.958 | 0.968 (17) | 0.973 | 1.2 s |
+| 48³ | 3,620 | 177,380 | 0.952 | 0.979 (21) | 0.986 | about 25 s |
 
-The direct adjoint trails the Cartesian inverse FFT and the gap widens with the grid. An
-adjoint is not an inverse: it leaves the blur of the radial point-spread function in place,
-and an iterative reconstruction would remove it. The run time grows as n⁶ because every sample
-is an explicit sum over the oversampled voxels, so grids beyond 48 are slow. The test checks
+The adjoint trails the Cartesian inverse FFT and the gap widens with the grid, because it leaves
+the blur of the radial point-spread function in place. The iterative reconstruction removes most
+of that blur: it beats the Cartesian image at 16³ and closes two thirds of the gap or more at
+24³ and 48³. The run time grows as n⁶ because every sample is an explicit sum over the
+oversampled voxels, and the Toeplitz kernel costs one more such sum on a grid twice as large,
+so grids beyond 48 are slow. The test checks
 that the spokes meet the Nyquist spacing, that an off-axis sample equals its voxel sum, that an
-off-centre point reconstructs on its own voxel and that the archive replays its reconstruction.
+off-centre point reconstructs on its own voxel and that the archive replays both reconstructions.
 
 ## Remaining work
 
 The README brain GIF and the catalog thumbnail were rendered with the earlier FFT-of-phantom
 acquisition; recapturing them is a gated media task. T1/T2-weighted sequences (they need a
-Geant4-anchored relaxation proxy), real BrainWeb ingestion, an iterative or gridded radial
-reconstruction and other non-Cartesian trajectories (spirals, stack-of-stars) are queued in the
+Geant4-anchored relaxation proxy), real BrainWeb ingestion, a gridded non-uniform FFT for the
+radial encoding (the direct sums limit grids to about 48), the remaining 3D gap to the Cartesian
+image and other non-Cartesian trajectories (spirals, stack-of-stars) are queued in the
 [resonance roadmap](../../AGENTS/scenarios/resonance/ROADMAP.md#priority-queue).

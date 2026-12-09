@@ -31,3 +31,14 @@ centre weight 1/12) and reconstructs with the direct 3D adjoint. `radial_compari
 its correlation beside the Cartesian 3D reconstruction of the same object and grid (24³:
 0.958 vs 0.973), and `mr_brain_radial_3d.npz` archives samples, coordinates, weights, both
 reconstructions and the phantom. Cost grows as n⁶ (48³: 14 s).
+
+Both radial comparisons also reconstruct iteratively (2026-12-09,
+`reconstruct_radial_iterative`): unweighted least squares by conjugate gradients, with E^H E
+applied through its Toeplitz embedding (`radial_toeplitz_kernel`, a (2n)^D FFT per iteration;
+the kernel costs one adjoint on the 2n−1 lag grid). It stops by the discrepancy principle, when
+the data residual falls to the protocol's declared noise energy (`radial_noise_sigma`:
+noise_fraction × peak sample), and never reads the phantom. Results go to
+`radial_comparison[_3d].iterative` (`iterations`, `stopped_by`, `residual_to_noise`,
+`phantom_corr`) and the archives' `iterative_reconstruction`. Measured: 2D 64² r 0.933 → 0.985
+(8 iterations); 3D 16³ 0.967 → 0.982 (Cartesian 0.976), 24³ 0.958 → 0.968 (0.973), 48³
+0.952 → 0.979 (0.986). The adjoint stays the archived `reconstruction`; its replay is unchanged.

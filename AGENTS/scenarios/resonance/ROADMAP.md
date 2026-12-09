@@ -13,7 +13,7 @@ where they disagree. Keys and route steps: [priority keys](../../ROADMAP.md#prio
 dated record below, and queue its residuals in the same change.
 
 - **P1** · R3 · Magnetic-resonance forward dynamics migration (ledger row 3) and a proton density → image cascade (inference queue). (owned by the [scenarios/migrations queue](../migrations/ROADMAP.md#priority-queue))
-- **P3** · R2 · T1/T2-weighted sequences (needs a Geant4-anchored relaxation proxy), real BrainWeb ingestion, non-Cartesian trajectories. Spin-warp phase encoding landed 2026-11-28, the 2D radial comparison 2026-12-04 and the 3D radial (kooshball) comparison 2026-12-08. Open: an iterative or gridded non-uniform FFT radial reconstruction (the direct adjoint trails the Cartesian image, 24³ r 0.958 vs 0.973 and 48³ 0.949 vs 0.986, and its n⁶ direct encoding makes grids beyond 48 slow), spiral and stack-of-stars trajectories. ([detail](#magnetic-resonance-mrinmr-track--standing-objective))
+- **P3** · R2 · T1/T2-weighted sequences (needs a Geant4-anchored relaxation proxy), real BrainWeb ingestion, non-Cartesian trajectories. Spin-warp phase encoding landed 2026-11-28, the 2D radial comparison 2026-12-04 and the 3D radial (kooshball) comparison 2026-12-08. The iterative (Toeplitz conjugate-gradient) radial reconstruction landed 2026-12-09 (3D 48³ r 0.979 against Cartesian 0.986). Open: a gridded non-uniform FFT for the radial encoding and the Toeplitz kernel (direct n⁶ sums make grids beyond 48 slow), the remaining 3D gap at 24³ and 48³ (try a decay-aware encoding or a circulant preconditioner), spiral and stack-of-stars trajectories. ([detail](#magnetic-resonance-mrinmr-track--standing-objective))
 - **gated** · R6 · Recapture the README brain GIF and catalog thumbnail with the spin-warp acquisition (they still show the FFT-of-phantom pipeline). ([detail](#magnetic-resonance-mrinmr-track--standing-objective))
 
 ## Magnetic-resonance (MRI/NMR) track — standing objective
@@ -99,6 +99,14 @@ is used only to grade the gap-to-truth.
   archives samples, coordinates, weights and both reconstructions; the reconstruction replays
   exactly from the archive. The end-to-end driver still passes all nine checks, and the 2D
   radial r stays 0.9325. [Acquisition guide](../../../docs/scenarios/magnetic_resonance_imaging.md#3d-radial-comparison)
+- **[iterative radial reconstruction landed 2026-12-09]** `reconstruct_radial_iterative` solves
+  E^H E x = E^H y by conjugate gradients, applying E^H E through its Toeplitz embedding (exact
+  against the explicit operator in the test, 2D and 3D), and stops by the discrepancy principle
+  at the protocol's noise level, never reading the phantom. Same samples, adjoint → iterative:
+  2D 64² r 0.933 → 0.985 (8 iterations); 3D 16³ 0.967 → 0.982 (Cartesian 0.976), 24³
+  0.958 → 0.968 (0.973), 48³ 0.952 → 0.979 (0.986), about 25 s for the 48³ comparison. Reported in
+  `radial_comparison[_3d].iterative`, archived as `iterative_reconstruction` and replayed exactly
+  by `tests/test_mr_brain_acquisition.py` (15 tests). Residuals are in the priority queue.
 - **[optional future]** T1/T2-weighted sequences (relaxation contrast, needs a Geant4-anchored
-  relaxation proxy), real BrainWeb data ingestion, an iterative/gridded radial reconstruction and
+  relaxation proxy), real BrainWeb data ingestion, a gridded non-uniform FFT radial encoding and
   spiral or stack-of-stars trajectories remain open MRI extensions.
