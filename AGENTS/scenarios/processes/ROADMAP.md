@@ -20,7 +20,7 @@ dated record below, and queue its residuals in the same change.
 - **P2** · R3 · Contract extensions: persistent-link/pair-state bindings, process pins for separate loaders, artifact signatures. ([detail](#deep-reusable-js-process-libraries))
 - **P2** · R3 · Spatial process completion: empty populations for per-kind/spatial bindings and per-domain evidence that "no neighbour" means "no change". ([detail](#deep-reusable-js-process-libraries))
 - **P2** · R2 · Train composition/concentration-conditioned dissolution, thermal and phase-change operators from particle-derived context with labelled independent anchors. ([detail](#deep-reusable-js-process-libraries))
-- **P3** · R3 · Coupled thermal/latent energy, mass transport and 3D solution state; the `energy_balance` contract (2026-11-28) refuses steps whose sensible and latent energy do not balance, and `react` bindings account reaction enthalpy per channel and pass their heat to a thermal binding through an aux power source (2026-12-08), but nothing transports energy or mass between elements, no recipe or furnace binding declares either contract, and the engine's `ctx.react` report does not name each element's fired channel (the binding infers it from the delta); supersaturation, nucleation and reversible faceted growth; generalize the domain libraries across families. ([detail](#2026-11-28-coupled-energy-accounting))
+- **P3** · R3 · Coupled thermal/latent energy, mass transport and 3D solution state; the `energy_balance` contract (2026-11-28) refuses steps whose sensible and latent energy do not balance, and `react` bindings account reaction enthalpy per channel and pass their heat to a thermal binding through an aux power source (2026-12-08), but nothing transports energy or mass between elements, and no recipe or furnace binding declares either contract (the engine names each element's fired channel since 2026-12-09); supersaturation, nucleation and reversible faceted growth; generalize the domain libraries across families. ([detail](#2026-11-28-coupled-energy-accounting))
 - **gated** · R5 · Calibrated microscope-scale interface data (no calibrated 3D sequence is bundled; external data needed). ([detail](#deep-reusable-js-process-libraries))
 
 ## 2026-12-03 the solution library audits its units
@@ -35,6 +35,28 @@ dated record below, and queue its residuals in the same change.
   emits are otherwise unchanged (still blocked: no solution response model is bundled).
   `trech_process_references` checks the four reports and the declared dimensions.
 - Not covered: `model_units` (queued above), so the audit applies no output rule yet.
+
+## 2026-12-09 the engine names each fired channel
+
+- [x] `ctx.react` takes `report_channels: true` (boolean, else `TypeError`) and then returns
+  `elementChannels`: per element, the name of the channel that fired and was applied this call,
+  or `null` (no draw, or a draw rejected for availability). C++ `DiscreteTransitionResult::
+  elementChannels` records the index for every call; without the flag the JS result, every
+  existing emit and the RNG sequence are unchanged.
+- [x] `react` bindings with reaction enthalpy ask for it and book the named channel's enthalpy
+  (`energy.attribution: "engine"`), refusing an element that changed by anything but its named
+  channel's delta, changed while unnamed, or names an undeclared channel. Bind no longer refuses
+  channels that share a delta but differ in enthalpy; only the delta fallback (an engine report
+  without `elementChannels`, `attribution: "delta"`) refuses such a change at the step.
+- Verification: CTest `trech_discrete_transition` (256 weighted draws: each named channel's delta
+  is the element's change, counts agree with the channel trace, same seed same names),
+  `trech_js_runtime` (`["electrolysis", null]` for an accepted and an availability-rejected
+  draw; a non-boolean flag throws), `trech_process_energy` (same-delta twins with different
+  enthalpies booked by name, refused under the fallback; a mismatched, missing, undeclared or
+  short `elementChannels` refused), `trech_formal_laws`/`trech_formal_law_pairs` (the Lean
+  description now names both paths; `identify_enthalpy` covers the fallback).
+- Not covered: still no scenario or recipe declares the contract, so no real `ctx.react` run has
+  booked reaction enthalpy (queued above).
 
 ## 2026-12-08 reaction enthalpy and reaction-heat coupling
 
@@ -52,7 +74,7 @@ dated record below, and queue its residuals in the same change.
   scaling, a rogue delta, and a thermal step balanced by — and refused without — the reaction
   heat). Synthetic fake-engine steps: this tests the contract, not a reaction response.
 - Residuals (queued above): adoption by a recipe or the furnace, energy transport between
-  elements, the fired channel named by the engine report rather than inferred.
+  elements. The fired channel named by the engine report landed 2026-12-09.
 
 ## 2026-11-28 coupled energy accounting
 

@@ -97,9 +97,11 @@ rejects(() => TRECH_PROCESS_OPERATORS.bind({...reaction, energy_balance:{...enth
   channels:[enthalpy.channels[0], {channel:'burn', enthalpy:'missing'}]}}), /declared aux/);
 rejects(() => TRECH_PROCESS_OPERATORS.bind({...reaction, aux:[{name:'h_split', unit:'J'}, {name:'h_burn', unit:'K'}],
   energy_balance:enthalpy}), /energy per firing/);
-rejects(() => TRECH_PROCESS_OPERATORS.bind({...reaction, channels:[...reaction.channels,
+// Two channels with one delta but different enthalpies bind since 2026-12-09: the engine names
+// the fired channel. Only an engine that names none (delta fallback) is refused at the step.
+const twins = TRECH_PROCESS_OPERATORS.bind({...reaction, channels:[...reaction.channels,
   {name:'burn_again', delta:{water:2, hydrogen:-2, oxygen:-1}}], energy_balance:{...enthalpy,
-  channels:[...enthalpy.channels, {channel:'burn_again', enthalpy:'h_split'}]}}), /share a delta/);
+  channels:[...enthalpy.channels, {channel:'burn_again', enthalpy:'h_split'}]}});
 rejects(() => TRECH_PROCESS_OPERATORS.bind({...base, energy_balance:{...energy, channels:enthalpy.channels}}),
   /react bindings/);
 rejects(() => TRECH_PROCESS_OPERATORS.bind({id:'pairs', operation:'interact', operator_role:'melt_ok', element_kind:'wax',
@@ -116,6 +118,30 @@ const plan = (fired) => ({runtime:{mode:'predictive'}, react(spec) {
 }});
 const cells = () => ({water:[10, 10, 10], hydrogen:[4, 4, 4], oxygen:[2, 2, 2],
   h_split:[500, 500, 500], h_burn:[-480, -480, -480], cell_power_w:[0, 0, 0]});
+// As ctx.react with report_channels: the same firing, and the channel named per element.
+const named = (fired, names = fired) => ({runtime:{mode:'predictive'}, react(spec) {
+  check(spec.report_channels === true, 'a reaction-energy binding asks the engine to name channels');
+  const result = plan(fired).react(spec);
+  return {...result, elementChannels:names};
+}});
+let twin = twins.advance(named(['burn_again', 'burn', null]), cells(), 1, {power_w:0});
+check(twin.accepted && twin.energy.attribution === 'engine' && twin.energy.absorbed.join() === '500,-480,0' &&
+  twin.energy.per_channel.burn_again.fired === 1 && twin.energy.per_channel.burn.fired === 1,
+  'same-delta channels book the engine-named enthalpy: ' + JSON.stringify(twin.energy));
+twin = twins.advance(plan(['burn_again', 'burn', null]), cells(), 1, {power_w:0});
+check(!twin.accepted && twin.error.code === 'invalid_proposal' && /named no fired channel.*share element 0/.test(twin.error.message),
+  'the delta fallback refuses same-delta channels with different enthalpies: ' + JSON.stringify(twin.error));
+twin = twins.advance(plan([null, 'split', null]), cells(), 1, {power_w:0});
+check(twin.accepted && twin.energy.attribution === 'delta' && twin.energy.absorbed.join() === '0,500,0',
+  'the delta fallback still books an unambiguous channel');
+twin = twins.advance(named(['split', 'burn', null], ['burn', 'burn', null]), cells(), 1, {power_w:0});
+check(!twin.accepted && /not by its named channel burn/.test(twin.error.message), 'a named channel must match the change');
+twin = twins.advance(named(['split', null, null], [null, null, null]), cells(), 1, {power_w:0});
+check(!twin.accepted && /names no fired channel/.test(twin.error.message), 'a change needs a named channel');
+twin = twins.advance(named([null, null, null], ['leak', null, null]), cells(), 1, {power_w:0});
+check(!twin.accepted && /undeclared channel/.test(twin.error.message), 'an undeclared named channel is refused');
+twin = twins.advance(named([null, null, null], [null]), cells(), 1, {power_w:0});
+check(!twin.accepted && /one channel or null per element/.test(twin.error.message), 'elementChannels has one entry per element');
 const fired = plan(['split', 'burn', null]);
 const reported = TRECH_PROCESS_OPERATORS.bind({...reaction, energy_balance:enthalpy});
 let state = cells();

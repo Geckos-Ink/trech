@@ -636,6 +636,39 @@
         "structure": "pass",
         "trust_profile": "pass"
       },
+      "holdout_n": 213300,
+      "holdout_r2_min": 1.0,
+      "inputs": 8,
+      "kind": "generic_surrogate_v1",
+      "measured": false,
+      "outputs": 1,
+      "parameter_count": 4801,
+      "path": "data/glass_furnace_conduction_set/conduction_pair_message.json",
+      "problems": [],
+      "profile": {
+        "holdout_r2": true,
+        "joint_reference": true,
+        "measured_flag": false,
+        "measured_hull": true,
+        "occupancy": true,
+        "per_output_rmse": true,
+        "prediction_interval": true,
+        "scale_bands": true
+      },
+      "sha256": "f3e78aa8f8750cc32ab7f6eab40cb7ab083efff1fcaef0faa38bb7f10dd4e890",
+      "status": "pass",
+      "structure": "mlp(64x2,silu)",
+      "trust": "complete"
+    },
+    {
+      "accuracy_warnings": [],
+      "gates": {
+        "carried_accuracy": "pass",
+        "finite_on_domain": "pass",
+        "portable_metadata": "pass",
+        "structure": "pass",
+        "trust_profile": "pass"
+      },
       "holdout_n": 14717,
       "holdout_r2_min": 0.9998,
       "inputs": 30,
@@ -1860,20 +1893,20 @@
   "schema": "trech_ml_model_audit_v1",
   "totals": {
     "carried_r2_negative": 2,
-    "distilled_measured_false": 26,
+    "distilled_measured_false": 27,
     "failing": 0,
-    "finite_on_domain": 56,
-    "models": 56,
-    "structure_ok": 56,
-    "trust_complete": 20,
+    "finite_on_domain": 57,
+    "models": 57,
+    "structure_ok": 57,
+    "trust_complete": 21,
     "trust_none": 28,
     "trust_partial": 8,
-    "with_holdout_r2": 28,
-    "with_joint_reference": 20,
-    "with_measured_hull": 28,
-    "with_occupancy": 28,
-    "with_per_output_rmse": 28,
-    "with_prediction_interval": 5,
-    "with_scale_bands": 28
+    "with_holdout_r2": 29,
+    "with_joint_reference": 21,
+    "with_measured_hull": 29,
+    "with_occupancy": 29,
+    "with_per_output_rmse": 29,
+    "with_prediction_interval": 6,
+    "with_scale_bands": 29
   }
 }

@@ -10,20 +10,20 @@ Static validation of every committed `generic_surrogate` model under `data/`, `p
 
 | Measure | Count |
 | --- | ---: |
-| Models scanned | 56 |
-| Load under engine rules (`structure`) | 56 |
-| Finite on their trained domain | 56 |
+| Models scanned | 57 |
+| Load under engine rules (`structure`) | 57 |
+| Finite on their trained domain | 57 |
 | Failing a static gate | 0 |
-| Trust profile complete / partial / none | 20 / 8 / 28 |
-| Measured hull | 28 |
-| Occupancy histogram | 28 |
-| Joint reference | 20 |
-| Held-out R² | 28 |
-| Per-output measured σ (RMSE) | 28 |
-| Trained scale bands | 28 |
-| Calibrated prediction interval | 5 |
+| Trust profile complete / partial / none | 21 / 8 / 28 |
+| Measured hull | 29 |
+| Occupancy histogram | 29 |
+| Joint reference | 21 |
+| Held-out R² | 29 |
+| Per-output measured σ (RMSE) | 29 |
+| Trained scale bands | 29 |
+| Calibrated prediction interval | 6 |
 | Own holdout R²min below 0 (worse than the mean on some output) | 2 |
-| Labelled `measured:false` (distilled) | 26 |
+| Labelled `measured:false` (distilled) | 27 |
 
 ## Models
 
@@ -48,6 +48,7 @@ Static validation of every committed `generic_surrogate` model under `data/`, `p
 | `data/glass_cascade/nano_coarse_grain.json` | linear 2→2 | 6 | — | — | — | — | — | — | — | none | warn |
 | `data/glass_furnace_cascade/macro_furnace_response.json` | linear 5→4 | 24 | — | — | — | — | — | — | — | none | warn |
 | `data/glass_furnace_cascade/nano_batch_material_response.json` | linear 5→4 | 24 | — | — | — | — | — | — | — | none | warn |
+| `data/glass_furnace_conduction_set/conduction_pair_message.json` | mlp(64x2,silu) 8→1 | 4801 | yes | yes | yes | 1.0000 (213300) | yes | yes | false | complete | pass |
 | `data/glass_furnace_conduction_set/conduction_set_batch_solid.json` | deepsets(6x5,phi=32-32,sum,rho=16,silu) 30→1 | 1793 | yes | yes | yes | 0.9998 (14717) | yes | yes | false | complete | pass |
 | `data/glass_furnace_conduction_set/conduction_set_glass.json` | deepsets(6x5,phi=32-32,sum,rho=16,silu) 30→1 | 1793 | yes | yes | yes | 0.9999 (5226) | yes | yes | false | complete | pass |
 | `data/glass_furnace_conduction_set/conduction_set_melt.json` | deepsets(6x5,phi=32-32,sum,rho=16,silu) 30→1 | 1793 | yes | yes | yes | 0.9997 (5707) | yes | yes | false | complete | pass |

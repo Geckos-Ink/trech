@@ -757,7 +757,11 @@ load. Changing either after startup requires a restart.
 
   The report separates `inferenceCount` (N×K learned evaluations), `drawCount`,
   `transitionAttempts`, `transitionsAccepted`, and `rejectedAvailability`, and carries per-channel
-  attempt/accept/conservation trace, contextual `selection`, and the same per-stage coverage,
+  attempt/accept/conservation trace. With `report_channels: true` (a boolean; 2026-12-09) it also
+  returns `elementChannels`: one entry per element, the name of the channel that fired and was
+  applied this call, or `null` where none was (no transition drawn, or a draw rejected for
+  availability). For example, two cells that both draw `electrolysis` when only the first has
+  the water give `elementChannels: ["electrolysis", null]`. The report also carries contextual `selection`, and the same per-stage coverage,
   starvation, scale and holdout trust fields as `ctx.evolve`. Each call gets a deterministic
   sub-seed from the hook/run/event identity plus `rngCallIndex`. Strict mode returns `null` before
   consuming that call sequence and leaves every integer array untouched.

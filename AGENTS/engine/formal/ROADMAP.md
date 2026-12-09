@@ -51,9 +51,10 @@ implementation as the running path, with the Lean definition beside it for valid
   (`reactionEnergyPairs`): 64 planned cells, exact booked enthalpies, zero for unchanged cells,
   the coupled total within `1e-12` relative of the gross exchange (a dropped cell fails on
   purpose), net = uptake − release within `1e-12`. Lean audit 281/281 from standard axioms.
-- Residual (queued in the law inventory): the engine's `ctx.react` report does not name each
-  element's fired channel, so the classic side infers it from the delta; a recorded run of a
-  scenario that declares the contract does not exist yet (no scenario declares it).
+- Residual (queued in the law inventory): a recorded run of a scenario that declares the
+  contract does not exist yet (no scenario declares it). Since 2026-12-09 `ctx.react` names
+  each element's fired channel and the classic side books it; `identify_enthalpy` now covers
+  the delta fallback and shows it books what the named path books.
 
 <a name="shallow-water-equilibrium-2026-12-05"></a>
 

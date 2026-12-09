@@ -217,8 +217,12 @@
   //
   // On a `react` binding (2026-12-08) the declaration names a per-element reaction enthalpy for
   // every channel (`channels: [{channel, enthalpy}]`, an aux energy per firing; positive
-  // absorbs energy). The engine fires at most one channel per element, so each element's
-  // integer delta identifies its channel. The step reports the energy each element absorbed
+  // absorbs energy). The engine fires at most one channel per element and, asked with
+  // `report_channels` (2026-12-09), names it (`elementChannels`); the binding books the named
+  // channel's enthalpy and refuses a step whose element changed by anything but that channel's
+  // delta. An engine that names no channel falls back to identifying it from the element's
+  // integer delta, which is refused when two channels with that delta carry different
+  // enthalpies. The step reports the energy each element absorbed
   // (negative: released) and per-channel firings and energy. With a `source`, endothermic
   // firings must be paid for: an element (or the population, scope "total") that absorbs more
   // than source*dt plus tolerance is refused as `energy_imbalance`. Exothermic heat is reported
@@ -273,15 +277,12 @@
       }
       const missing = contract.channels.filter(c => !own(enthalpies, c.name)).map(c => c.name);
       if (missing.length) throw new Error("energy_balance needs a reaction enthalpy for every channel: " + missing.join(", "));
-      // Channels with the same delta are indistinguishable after the step: they must share an enthalpy.
+      // Channels with the same delta are indistinguishable from the change alone. The engine names
+      // the fired channel, so they may differ in enthalpy; only the delta fallback refuses them.
       const key = channel => writable.map(f => channel.delta[f.name] || 0).join(",");
       const zero = writable.map(() => 0).join(",");
-      for (const [i, a] of contract.channels.entries()) {
+      for (const a of contract.channels)
         if (key(a) === zero) throw new Error("energy_balance channel changes no species: " + a.name);
-        for (const b of contract.channels.slice(i + 1))
-          if (key(a) === key(b) && enthalpies[a.name].enthalpy !== enthalpies[b.name].enthalpy)
-            throw new Error("Channels " + a.name + " and " + b.name + " share a delta but not an enthalpy");
-      }
       return {unit: spec.unit, scope, relative, absolute, channels: contract.channels.map(c => enthalpies[c.name]),
         source, kind: "reaction"};
     }
@@ -340,27 +341,50 @@
     return {ok: element < 0, residual: element < 0 ? maxResidual : violation, gross: totalGross,
       element: element < 0 ? null : element};
   }
-  // Reaction enthalpy of a react step: identify each element's fired channel from its delta,
-  // sum the declared enthalpies and compare absorbed energy with the declared source.
-  function reactionEnergy(energy, contract, writable, before, after, aux, context, dt) {
+  // Reaction enthalpy of a react step: take each element's fired channel from the engine's
+  // `elementChannels` (or, from an engine that names none, identify it from the element's
+  // delta), sum the declared enthalpies and compare absorbed energy with the declared source.
+  function reactionEnergy(energy, contract, writable, before, after, aux, context, dt, named) {
     const count = before[writable[0].name].length;
     const supplied = suppliedEnergy(energy, aux, context, dt, count);
     const totalSupplied = !energy.source ? 0 : energy.source.kind === "aux" ?
       supplied.reduce((sum, value) => sum + value, 0) : supplied[0] || 0;
-    const byDelta = new Map();
+    const keyOf = channel => writable.map(f => channel.delta[f.name] || 0).join(",");
+    const byDelta = new Map(), indexOf = new Map();
     contract.channels.forEach((channel, index) => {
-      const key = writable.map(f => channel.delta[f.name] || 0).join(",");
-      if (!byDelta.has(key)) byDelta.set(key, index);
+      indexOf.set(channel.name, index);
+      if (!byDelta.has(keyOf(channel))) byDelta.set(keyOf(channel), index);
     });
+    if (named !== undefined && (!Array.isArray(named) || named.length !== count))
+      return {error: "Engine elementChannels must name one channel or null per element"};
     const absorbed = new Array(count).fill(0);
     const perChannel = Object.fromEntries(contract.channels.map(c => [c.name, {fired: 0, energy: 0}]));
     let total = 0, gross = 0, released = 0, uptake = 0, excess = 0, element = -1, worst = 0;
     for (let i = 0; i < count; i++) {
       const delta = writable.map(f => after[f.name][i] - before[f.name][i]);
-      if (delta.every(d => d === 0)) continue;
-      const index = byDelta.get(delta.join(","));
-      if (index === undefined)
-        return {error: "Element " + i + " changed by a delta that is no declared channel: " + delta.join(",")};
+      const unchanged = delta.every(d => d === 0);
+      let index;
+      if (named !== undefined) {
+        if (named[i] === null) {
+          if (!unchanged)
+            return {error: "Element " + i + " changed by " + delta.join(",") + " but the engine names no fired channel"};
+          continue;
+        }
+        index = indexOf.get(named[i]);
+        if (index === undefined) return {error: "Engine named an undeclared channel at element " + i + ": " + named[i]};
+        if (keyOf(contract.channels[index]) !== delta.join(","))
+          return {error: "Element " + i + " changed by " + delta.join(",") + ", not by its named channel " + named[i]};
+      } else {
+        if (unchanged) continue;
+        index = byDelta.get(delta.join(","));
+        if (index === undefined)
+          return {error: "Element " + i + " changed by a delta that is no declared channel: " + delta.join(",")};
+        const rival = contract.channels.find((c, j) => j !== index && keyOf(c) === delta.join(",") &&
+          energy.channels[j].enthalpy !== energy.channels[index].enthalpy);
+        if (rival)
+          return {error: "The engine named no fired channel, and channels " + contract.channels[index].name + " and " +
+            rival.name + " share element " + i + "'s delta but not an enthalpy"};
+      }
       const entry = energy.channels[index];
       const dH = entry.factor * aux[entry.enthalpy][i];
       absorbed[i] = dH;
@@ -385,7 +409,7 @@
       }
     }
     return {ok: excess <= 0, excess: Math.max(0, worst), element: element < 0 ? null : element,
-      absorbed, perChannel, total, gross, released, uptake,
+      absorbed, perChannel, total, gross, released, uptake, attribution: named !== undefined ? "engine" : "delta",
       supplied: energy.source ? totalSupplied : null};
   }
   function bind(definition) {
@@ -658,7 +682,8 @@
         spec.fields = writable.map(({name, min, max, symmetry}) => ({name,
           ...(spatial ? {symmetry} : {}), ...(min !== undefined ? {min} : {}), ...(max !== undefined ? {max} : {})}));
       else Object.assign(spec, {species: writable.map(f => f.name),
-        channels: copy(contract.channels), conservation: copy(contract.conservation)});
+        channels: copy(contract.channels), conservation: copy(contract.conservation),
+        ...(energy && energy.kind === "reaction" ? {report_channels: true} : {})});
       if (spatial) Object.assign(spec, {positions, cutoff: contract.spatial.cutoff,
         ...(contract.spatial.max_pairs !== undefined ? {max_pairs: contract.spatial.max_pairs} : {})});
       let engine;
@@ -694,7 +719,8 @@
       } catch (error) { return failure("invalid_proposal", error.message, engine, true); }
       let balance = null, reaction = null;
       if (energy && energy.kind === "reaction") {
-        reaction = reactionEnergy(energy, contract, writable, state, proposed, aux, context, dt);
+        reaction = reactionEnergy(energy, contract, writable, state, proposed, aux, context, dt,
+          engine.elementChannels === undefined || engine.elementChannels === null ? undefined : engine.elementChannels);
         if (reaction.error) return failure("invalid_proposal", reaction.error, engine, true);
         if (!reaction.ok)
           return failure("energy_imbalance", "Reaction enthalpy exceeds the declared source" +
@@ -718,7 +744,8 @@
           gross_exchange: balance.gross}} : {}),
         ...(reaction ? {energy: {scope: energy.scope, unit: energy.unit, absorbed: reaction.absorbed,
           net_absorbed: reaction.total, uptake: reaction.uptake, released: reaction.released,
-          per_channel: reaction.perChannel, supplied: reaction.supplied, max_excess: reaction.excess}} : {}),
+          per_channel: reaction.perChannel, supplied: reaction.supplied, max_excess: reaction.excess,
+          attribution: reaction.attribution}} : {}),
         ...(artifacts ? {artifacts: copy(artifacts)} : {})};
     }
     trace.debug("process contract bound", {contract: contract.id, operation: contract.operation,

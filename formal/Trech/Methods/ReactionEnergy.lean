@@ -12,16 +12,19 @@ guarantees; they say nothing about which reaction fires or how fast.
 
 Classic implementation (the running path): `energyAudit`, `reactionEnergy` and
 `energyResidual` in `js/trech_process_operators.js`. A `react` binding declares an enthalpy per
-firing for every channel. The engine fires at most one channel per element, so after the step
-the binding finds the element's channel as the first declared channel whose integer delta
-equals the element's change, and books that channel's enthalpy as the energy the element
-absorbed. Bind refuses a channel that changes nothing and two channels with the same delta but
-different enthalpies. A thermal binding whose `energy_balance.source` is a per-element aux power
-`-absorbed / dt` accepts its step when `|ΔH_i - source_i · dt| ≤ tol_i`.
+firing for every channel. The engine fires at most one channel per element. Since 2026-12-09 it
+names that channel (`ctx.react` `report_channels` → `elementChannels`), and the binding books
+the named channel's enthalpy after checking that the element changed by exactly its delta. An
+engine that names no channel falls back to identification: the first declared channel whose
+integer delta equals the element's change. That fallback refuses, at the step, a change shared
+by two channels with different enthalpies. Bind refuses a channel that changes nothing. A
+thermal binding whose `energy_balance.source` is a per-element aux power `-absorbed / dt`
+accepts its step when `|ΔH_i - source_i · dt| ≤ tol_i`.
 
-* `identify_enthalpy`: under bind's shared-delta rule, the channel found from a fired channel's
-  delta carries that channel's enthalpy, so the booked energy does not depend on which of two
-  indistinguishable channels the engine drew.
+* `identify_enthalpy`: when the channels sharing a fired channel's delta share its enthalpy
+  (the fallback's step rule), the channel found from that delta carries the fired channel's
+  enthalpy. So the fallback books what the named path books, and the booked energy does not
+  depend on which of two indistinguishable channels the engine drew.
 * `identify_none`: under bind's no-op rule, an unchanged element matches no channel and is
   booked zero energy.
 * `coupled_element`: a thermal step accepted against the reaction heat of an element keeps that

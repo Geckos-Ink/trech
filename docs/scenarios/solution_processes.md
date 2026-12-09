@@ -409,10 +409,13 @@ const cells = TRECH_PROCESS_OPERATORS.bind({...reactionDefinition,
                {channel: "burn", enthalpy: "h_burn"}]}});
 ```
 
-The engine fires at most one channel per element per call, so the binding recognises which
-channel fired from each element's integer change. An accepted step reports
-`energy: {scope, unit, absorbed, net_absorbed, uptake, released, per_channel, supplied,
-max_excess}`: `absorbed` lists the energy each element took in (negative when it released
+The engine fires at most one channel per element per call. Since 2026-12-09 the binding asks
+`ctx.react` to name it (`report_channels: true`), books the named channel's enthalpy, and checks
+that the element changed by exactly that channel's delta. An engine report that names no channel
+(an older or a test engine) falls back to recognising the channel from the element's integer
+change. An accepted step reports `energy: {scope, unit, absorbed, net_absorbed, uptake, released,
+per_channel, supplied, max_excess, attribution}`, where `attribution` is `"engine"` or
+`"delta"`: `absorbed` lists the energy each element took in (negative when it released
 energy), and `per_channel` counts the firings of each channel and their energy. With a `source`,
 energy that endothermic firings absorb must be paid for. An element (or the population, with
 `scope: "total"`) that absorbs more than `source` × dt plus the tolerance is refused as
@@ -429,12 +432,18 @@ whose `energy_balance.source` names that aux array. The thermal step is then acc
 the operator's temperature change carries exactly the heat the reaction released.
 
 Bind fails when a channel has no enthalpy, an enthalpy names an undeclared channel or aux array
-or is not an energy, a channel appears twice, a channel changes no species, or two channels with
-the same change carry different enthalpies (they cannot be told apart after the step). A step
-whose element change matches no declared channel is refused as `invalid_proposal`.
+or is not an energy, a channel appears twice, or a channel changes no species. Two channels with
+the same change may carry different enthalpies (since 2026-12-09), for example one reaction
+written as two channels that release different heat because they pass through different
+intermediates: the engine names which one fired. These steps are refused as `invalid_proposal`:
 
-The accounting has a Lean statement, `Trech.Methods.ReactionEnergy`: the booked energy is the
-fired channel's enthalpy under these bind rules, and a coupled reaction and thermal step keeps
+- an element changed by something other than its named channel's delta, or changed while the
+  engine named no channel for it, or the engine named a channel the binding did not declare;
+- under the delta fallback, an element change that matches no declared channel, or one shared by
+  two channels with different enthalpies (they cannot be told apart from the change alone).
+
+The accounting has a Lean statement, `Trech.Methods.ReactionEnergy`: the energy the delta
+fallback books is the fired channel's enthalpy, the same as the named path books, and a coupled reaction and thermal step keeps
 the total energy within the summed tolerances ([formal laws](../engine/formal_laws.md)).
 
 These are accounting contracts over declared quantities. They supply no thermal, phase-change or

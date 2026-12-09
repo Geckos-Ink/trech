@@ -144,6 +144,11 @@ struct DiscreteTransitionResult {
   std::vector<TransitionStageTrace> stages;
   DomainRouting routing;  // active only when the request asked for routing
   std::vector<TransitionChannelTrace> channelTrace;
+  // Per element, the index of the channel that fired and was applied this step, or -1 when
+  // the element drew no transition, its draw was rejected for availability, or it was not
+  // drawn at all. At most one channel fires per element per step. Sized elementCount whenever
+  // the topology is valid (empty otherwise).
+  std::vector<int> elementChannels;
   // Overlapping rival candidates handed to arbitrateRivals (with the choices).
   std::vector<RivalCandidates> rivals;
 };

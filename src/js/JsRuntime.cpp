@@ -3978,6 +3978,26 @@ static JSValue jsHookReact(JSContext* ctx, JSValueConst /*this_val*/, int argc,
     }
   }
 
+  // Optional `report_channels` (boolean): the result then names, per element, the channel
+  // that fired and was applied this step (`elementChannels`, null where none did).
+  bool reportChannels = false;
+  {
+    JSValue flag = JS_GetPropertyStr(ctx, spec, "report_channels");
+    if (JS_IsException(flag)) {
+      releaseState();
+      return flag;
+    }
+    if (!JS_IsUndefined(flag)) {
+      if (!JS_IsBool(flag)) {
+        JS_FreeValue(ctx, flag);
+        releaseState();
+        return JS_ThrowTypeError(ctx, "ctx.react report_channels must be boolean");
+      }
+      reportChannels = JS_ToBool(ctx, flag) != 0;
+      JS_FreeValue(ctx, flag);
+    }
+  }
+
   // Rival arbitration (routing only): optional `reference_hazards`
   // {channel: [transition probability this step, per cell]} is evidence; the
   // engine chooses among overlapping hazard rivals (RivalArbitration.hpp).
@@ -4134,6 +4154,18 @@ static JSValue jsHookReact(JSContext* ctx, JSValueConst /*this_val*/, int argc,
     JS_SetPropertyUint32(ctx, channelTrace, static_cast<uint32_t>(c), item);
   }
   JS_SetPropertyStr(ctx, result, "channels", channelTrace);
+  if (reportChannels) {
+    // [channel name | null per element]: the channel each element fired and applied.
+    JSValue fired = JS_NewArray(ctx);
+    for (std::size_t e = 0; e < request.elementCount; ++e) {
+      const int c = e < run.elementChannels.size() ? run.elementChannels[e] : -1;
+      JS_SetPropertyUint32(ctx, fired, static_cast<uint32_t>(e),
+                           c >= 0 && static_cast<std::size_t>(c) < request.channels.size()
+                               ? JS_NewString(ctx, request.channels[c].name.c_str())
+                               : JS_NULL);
+    }
+    JS_SetPropertyStr(ctx, result, "elementChannels", fired);
+  }
 
   JSValue trace = JS_NewArray(ctx);
   for (std::size_t i = 0; i < run.stages.size(); ++i) {

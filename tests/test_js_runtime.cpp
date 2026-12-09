@@ -1766,7 +1766,7 @@ globalThis.TRECH_HOOKS = {onInit() { return {override: {
       out << "globalThis.TRECH_HOOKS={onEventEnd(ctx){\n";
       out << " const water=[2,1],hydrogen=[0,0],oxygen=[0,0];\n";
       out << " const r=ctx.react({dt:1,species:[\"water\",\"hydrogen\",\"oxygen\"],\n";
-      out << "  state:{water,hydrogen,oxygen},context:{drive:1},\n";
+      out << "  state:{water,hydrogen,oxygen},context:{drive:1},report_channels:true,\n";
       out << "  operator_role:\"discrete_reaction\",element_kind:\"reaction_site\",\n";
       out << "  channels:[\n";
       out << "   {name:\"electrolysis\",delta:{water:-2,hydrogen:2,oxygen:1}},\n";
@@ -1783,7 +1783,12 @@ globalThis.TRECH_HOOKS = {onInit() { return {override: {
       out << "  channels:[{name:\"bad\",delta:{water:-2,hydrogen:1,oxygen:1}}],\n";
       out << "  conservation:[{name:\"H_atoms\",coefficients:{water:2,hydrogen:2}}]\n";
       out << " });\n";
+      out << " let badFlag=null; try{ctx.react({dt:1,species:[\"water\"],state:{water:[1]},"
+             "context:{drive:1},channels:[{name:\"n\",delta:{water:-1}}],"
+             "conservation:[{name:\"w\",coefficients:{water:0}}],report_channels:\"yes\"});}"
+             "catch(e){badFlag=String(e.message);}\n";
       out << " ctx.emit(\"react\",{ran:r?r.ran:null,mode:r?r.hazardMode:null,"
+             "fired:r?r.elementChannels:null,badFlag,"
              "selection:r?r.selection.status:null,inferences:r?r.inferenceCount:-1,"
              "draws:r?r.drawCount:-1,attempts:r?r.transitionAttempts:-1,"
              "accepted:r?r.transitionsAccepted:-1,rejected:r?r.rejectedAvailability:-1,"
@@ -1821,6 +1826,10 @@ globalThis.TRECH_HOOKS = {onInit() { return {override: {
               payload.find("\"accepted\":1") != std::string::npos &&
               payload.find("\"rejected\":1") != std::string::npos,
           "Expected honest discrete inference/draw/attempt/accept accounting.");
+      // Element 0 fired electrolysis; element 1 drew it too but lacked the water (rejected).
+      failures += expect(payload.find("\"fired\":[\"electrolysis\",null]") != std::string::npos &&
+                             payload.find("report_channels must be boolean") != std::string::npos,
+                         "Expected report_channels to name each element's applied channel.");
       failures += expect(
           (payload.find("\"water\":[0,1]") != std::string::npos ||
            payload.find("\"water\":[0.0,1.0]") != std::string::npos) &&

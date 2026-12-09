@@ -232,6 +232,7 @@ DiscreteTransitionResult DiscreteTransition::react(
   if (!result.transitionSchemaValid) {
     return result;  // invalid topology never evaluates, draws, or mutates
   }
+  result.elementChannels.assign(elementCount, -1);
 
   // ---- order and plan learned stages --------------------------------------
   std::vector<const TransitionStage*> ordered;
@@ -784,6 +785,7 @@ DiscreteTransitionResult DiscreteTransition::react(
     }
     ++channelTrace.accepted;
     ++result.transitionsAccepted;
+    result.elementChannels[e] = static_cast<int>(selected);
   }
 
   for (std::size_t p = 0; p < planned.size(); ++p) {

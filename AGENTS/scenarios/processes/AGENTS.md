@@ -34,8 +34,11 @@ per-element aux quantities (sensible: field × heat capacity; latent: melt fract
 compares the total with a declared context power × dt per element or for the whole population,
 and refuses an unbalanced proposal as `energy_imbalance` before commit (CTest
 `trech_process_energy`). The source may be a context power or (2026-12-08) a per-element aux power.
-On `react` bindings it instead declares an aux reaction enthalpy per channel: each element's
-integer delta identifies its fired channel (the engine fires at most one), the step reports
+On `react` bindings it instead declares an aux reaction enthalpy per channel: the binding asks
+`ctx.react` for `report_channels` and books each element's engine-named channel, refusing a change
+that is not that channel's delta (2026-12-09); an engine report without `elementChannels` falls
+back to identifying the channel from the integer delta, refusing a delta two channels with
+different enthalpies share. The step reports
 absorbed/released energy per element and per channel, and with a source refuses absorption
 beyond source × dt; `-absorbed/dt` handed to a thermal binding's aux source couples the two. It is accounting, not a heat-transport law; no scenario declares it yet. C++ `ctx.operatorCatalog()`
 exposes detached role/kind/IO/load/training metadata without inference or RNG, including strict mode;

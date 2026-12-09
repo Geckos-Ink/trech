@@ -180,6 +180,26 @@ int main() {
   failures += expect(weightedA.channelTrace[0].accepted > 0 &&
                          weightedA.channelTrace[1].accepted > 0,
                      "both positive channel weights should be sampled");
+  {
+    // elementChannels names each element's applied channel: its state is the start plus that
+    // channel's delta, and the per-channel counts agree with the channel trace.
+    bool consistent = weightedA.elementChannels.size() == weightedRequest.elementCount &&
+                      weightedA.elementChannels == weightedB.elementChannels;
+    std::size_t counts[2] = {0, 0};
+    for (std::size_t e = 0; consistent && e < weightedRequest.elementCount; ++e) {
+      const int c = weightedA.elementChannels[e];
+      consistent = c == 0 || c == 1;
+      if (!consistent) break;
+      ++counts[c];
+      for (std::size_t s = 0; s < 3; ++s) {
+        consistent = consistent && weightedA.state[e * 3 + s] ==
+                                       weightedRequest.state[e * 3 + s] + weightedRequest.channels[c].delta[s];
+      }
+    }
+    failures += expect(consistent && counts[0] == weightedA.channelTrace[0].accepted &&
+                           counts[1] == weightedA.channelTrace[1].accepted,
+                       "elementChannels should name each element's applied channel");
+  }
 
   const fs::path renormalizedPath = writeModel(
       "renormalized", "[\"drive\"]",

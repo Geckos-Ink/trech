@@ -81,7 +81,7 @@ Performance source: [`docs/validation/validation_report.json`](validation_report
 | [elephants_toothpaste](#elephants_toothpaste) | **D** ⚠ | `reference_only` | 25% | 1 / 3 | 3.7 | 2×hand | nano→macro | 1 pass |
 | [geometry_procedural_assembly](#geometry_procedural_assembly) | **G** | `no_active_material_law` | — | 0 / 0 | 0.0 | — | — | 1 pass |
 | [geometry_refusal_guard](#geometry_refusal_guard) | **G** | `configuration_or_transport` | — | 0 / 0 | 0.0 | — | — | 1 pass |
-| [glass_from_sand](#glass_from_sand) | **B** ⚠ | `operator_backed` | 100% | 6 / 0 | 0.6 | 8×dist 8×hand | nano→micro→meso→macro | 4 pass |
+| [glass_from_sand](#glass_from_sand) | **B** ⚠ | `operator_backed` | 100% | 7 / 0 | 0.7 | 9×dist 8×hand | nano→micro→meso→macro | 4 pass |
 | [glass_of_water_shaken](#glass_of_water_shaken) | **C** ⚠ | `operator_partial` | 25% | 1 / 3 | 7.4 | 3×hand | nano→micro→macro | 1 pass |
 | [glass_of_water_spectral](#glass_of_water_spectral) | **G** | `configuration_or_transport` | — | 0 / 0 | 0.0 | — | — | none recorded |
 | [glass_of_water_varied](#glass_of_water_varied) | **G** | `configuration_or_transport` | — | 0 / 0 | 0.0 | — | — | 1 pass |
@@ -90,7 +90,7 @@ Performance source: [`docs/validation/validation_report.json`](validation_report
 | [h2o_cluster_fluid](#h2o_cluster_fluid) | **E** | `reference_only` | — | 0 / 0 | 2.3 | — | — | 1 pass |
 | [h2o_diffusion_temperature](#h2o_diffusion_temperature) | **E** | `reference_only` | 0% | 0 / 3 | 4.7 | — | — | 1 pass |
 | [h2o_fluid](#h2o_fluid) | **G** | `configuration_or_transport` | — | 0 / 0 | 0.0 | — | — | 1 pass |
-| [h2o_molecule_stability](#h2o_molecule_stability) | **E** | `reference_only` | 0% | 0 / 3 | 1.9 | — | — | 1 pass |
+| [h2o_molecule_stability](#h2o_molecule_stability) | **E** | `reference_only` | 0% | 0 / 5 | 1.8 | — | — | 1 pass |
 | [h2o_optics_beam](#h2o_optics_beam) | **G** | `configuration_or_transport` | — | 0 / 0 | 0.0 | — | — | none recorded |
 | [h2o_single_molecule](#h2o_single_molecule) | **G** | `configuration_or_transport` | — | 0 / 0 | 0.0 | — | — | none recorded |
 | [hello_world](#hello_world) | **G** | `no_active_material_law` | — | 0 / 0 | 0.0 | — | — | none recorded |
@@ -121,7 +121,7 @@ Performance source: [`docs/validation/validation_report.json`](validation_report
 | [validation_glass_of_water](#validation_glass_of_water) | **G** | `configuration_or_transport` | — | 0 / 0 | 0.0 | — | — | none recorded |
 | [viz_refraction_demo](#viz_refraction_demo) | **G** | `configuration_or_transport` | — | 0 / 0 | 0.0 | — | — | 3 info, 11 pass |
 | [water_box](#water_box) | **G** | `configuration_or_transport` | — | 0 / 0 | 0.0 | — | — | none recorded |
-| [water_salt_recipe](#water_salt_recipe) | **G** | `no_active_material_law` | 0% | 0 / 1 | 1.3 | — | — | none recorded |
+| [water_salt_recipe](#water_salt_recipe) | **G** | `no_active_material_law` | 0% | 0 / 1 | 1.1 | — | — | none recorded |
 
 ## Scenarios
 
@@ -771,13 +771,13 @@ Performance source: [`docs/validation/validation_report.json`](validation_report
 
 - Status: ledger `operator_backed`, companion `operator_backed`.
 - Ledger note: Material-creation scenario. The default physics_source=operator runs the distilled trained per-material thermal/chemistry family (measured meso hull + independent holdout); the hand-authored illustrative family it was distilled from is reachable only with physics_source=reference and is the harvest/audit teacher. Cell-to-cell conduction deliberately stays in the reference family: its law is exactly linear in the temperature difference.
-- Inference sites: 6 (`cascade` 1, `evolve` 3, `react` 1, `interact` 1) · law-shaped math: 0 · inference share: 100%
-- Embedded coefficients: 8 in 1333 code lines (0.6/100) · top-level literals: 25 · geometry math: 5
+- Inference sites: 7 (`cascade` 1, `evolve` 3, `react` 1, `interact` 2) · law-shaped math: 0 · inference share: 100%
+- Embedded coefficients: 10 in 1408 code lines (0.7/100) · top-level literals: 25 · geometry math: 5
 - Geant4 fact reads: 2 · seeded RNG draws: 0 · hooks: yes
 - Comparison-only (excluded): functions `harvestTeacherRows`
 - Inherited from modules: `js/trech_domain_learning.js` — 0 inference / 0 law-shaped / 0 coefficients
 - Utility/data includes (not counted): `js/trech_helpers.js`, `js/trech_math.js`, `js/trech_random.js`, `js/trech_material_facts.js`
-- Runtime-supplied model paths: 1 (chosen by parameters at run time; not graded)
+- Runtime-supplied model paths: 2 (chosen by parameters at run time; not graded)
 - Scale bands reached by declared models: nano → micro → meso → macro
 
 **Models**
@@ -786,6 +786,7 @@ Performance source: [`docs/validation/validation_report.json`](validation_report
 | --- | --- | --- | --- | --- |
 | [`data/glass_furnace_cascade/macro_furnace_response.json`](../../data/glass_furnace_cascade/macro_furnace_response.json) | hand-authored response surface | macro | — | — |
 | [`data/glass_furnace_cascade/nano_batch_material_response.json`](../../data/glass_furnace_cascade/nano_batch_material_response.json) | hand-authored response surface | nano | — | — |
+| [`data/glass_furnace_conduction_set/conduction_pair_message.json`](../../data/glass_furnace_conduction_set/conduction_pair_message.json) | distilled from authored teacher | meso | 1.0000 | 213300 |
 | [`data/glass_furnace_conduction_set/conduction_set_batch_solid.json`](../../data/glass_furnace_conduction_set/conduction_set_batch_solid.json) | distilled from authored teacher | meso | 0.9998 | 14717 |
 | [`data/glass_furnace_conduction_set/conduction_set_glass.json`](../../data/glass_furnace_conduction_set/conduction_set_glass.json) | distilled from authored teacher | meso | 0.9999 | 5226 |
 | [`data/glass_furnace_conduction_set/conduction_set_melt.json`](../../data/glass_furnace_conduction_set/conduction_set_melt.json) | distilled from authored teacher | meso | 0.9997 | 5707 |
@@ -991,9 +992,10 @@ Comparison/teacher models off the normal path: 5 (hand-authored response surface
 
 - Status: ledger `reference_only`, companion `reference_only`.
 - Authored residual still forcing behaviour: flexible-water bond and angle force laws
-- Inference sites: 0 · law-shaped math: 3 · inference share: 0%
-- Embedded coefficients: 6 in 312 code lines (1.9/100) · top-level literals: 11 · geometry math: 14
-- Geant4 fact reads: 0 · seeded RNG draws: 1 · hooks: yes
+- Inference sites: 0 · law-shaped math: 5 · inference share: 0%
+- Embedded coefficients: 7 in 392 code lines (1.8/100) · top-level literals: 17 · geometry math: 20
+- Geant4 fact reads: 0 · seeded RNG draws: 3 · hooks: yes
+- Comparison-only (excluded): functions `quasiClassicalFundamentals`
 - Utility/data includes (not counted): `js/trech_helpers.js`, `js/trech_math.js`, `js/trech_random.js`, `js/trech_material_facts.js`
 
 **Performance**
@@ -1773,7 +1775,7 @@ Comparison/teacher models off the normal path: 5 (hand-authored response surface
 - Status: ledger `no_active_material_law`, companion `no_active_material_law`.
 - Ledger note: Calls reusable solution process libraries; no built-in kinetics or models. The supplied recipe blocks on missing operators and emits no invented spatial motion.
 - Inference sites: 0 · law-shaped math: 1 · inference share: 0%
-- Embedded coefficients: 10 in 749 code lines (1.3/100) · top-level literals: 7 · geometry math: 0
+- Embedded coefficients: 10 in 870 code lines (1.1/100) · top-level literals: 7 · geometry math: 0
 - Geant4 fact reads: 0 · seeded RNG draws: 0 · hooks: yes
 - Inherited from modules: `js/trech_solution_processes.js`, `js/trech_process_runtime.js`, `js/trech_process_operators.js` — 0 inference / 1 law-shaped / 10 coefficients
 
