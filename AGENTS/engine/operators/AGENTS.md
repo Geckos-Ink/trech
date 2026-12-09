@@ -89,6 +89,9 @@ stoichiometric channels and conserved linear quantities, evaluated through scale
   `DiscreteTransitionResult::elementChannels` (2026-12-09) holds each element's applied channel
   index or -1 (sized to the elements once the topology is valid); `ctx.react` returns it by name
   only with `report_channels: true`, so existing results and emits are unchanged.
+  `channelProbabilities` (2026-12-09) holds each element's per-channel odds as drawn (NaN where no
+  stage claimed the element, 0 where it cannot draw); `ctx.react` returns them as `hazards` only
+  with `report_hazards: true`. Neither consumes RNG.
 - **Tests:** [`tests/test_discrete_transition.cpp`](../../../tests/test_discrete_transition.cpp) +
   the `ctx.react` boundary/strict-mode case in [`tests/test_js_runtime.cpp`](../../../tests/test_js_runtime.cpp).
 

@@ -1766,7 +1766,7 @@ globalThis.TRECH_HOOKS = {onInit() { return {override: {
       out << "globalThis.TRECH_HOOKS={onEventEnd(ctx){\n";
       out << " const water=[2,1],hydrogen=[0,0],oxygen=[0,0];\n";
       out << " const r=ctx.react({dt:1,species:[\"water\",\"hydrogen\",\"oxygen\"],\n";
-      out << "  state:{water,hydrogen,oxygen},context:{drive:1},report_channels:true,\n";
+      out << "  state:{water,hydrogen,oxygen},context:{drive:1},report_channels:true,report_hazards:true,\n";
       out << "  operator_role:\"discrete_reaction\",element_kind:\"reaction_site\",\n";
       out << "  channels:[\n";
       out << "   {name:\"electrolysis\",delta:{water:-2,hydrogen:2,oxygen:1}},\n";
@@ -1788,7 +1788,7 @@ globalThis.TRECH_HOOKS = {onInit() { return {override: {
              "conservation:[{name:\"w\",coefficients:{water:0}}],report_channels:\"yes\"});}"
              "catch(e){badFlag=String(e.message);}\n";
       out << " ctx.emit(\"react\",{ran:r?r.ran:null,mode:r?r.hazardMode:null,"
-             "fired:r?r.elementChannels:null,badFlag,"
+             "fired:r?r.elementChannels:null,odds:r?r.hazards:null,badFlag,"
              "selection:r?r.selection.status:null,inferences:r?r.inferenceCount:-1,"
              "draws:r?r.drawCount:-1,attempts:r?r.transitionAttempts:-1,"
              "accepted:r?r.transitionsAccepted:-1,rejected:r?r.rejectedAvailability:-1,"
@@ -1827,6 +1827,8 @@ globalThis.TRECH_HOOKS = {onInit() { return {override: {
               payload.find("\"rejected\":1") != std::string::npos,
           "Expected honest discrete inference/draw/attempt/accept accounting.");
       // Element 0 fired electrolysis; element 1 drew it too but lacked the water (rejected).
+      failures += expect(payload.find("\"odds\":{\"electrolysis\":[1,1],\"combustion\":[0,0]}") != std::string::npos,
+                         "Expected report_hazards to return the odds each element was drawn with.");
       failures += expect(payload.find("\"fired\":[\"electrolysis\",null]") != std::string::npos &&
                              payload.find("report_channels must be boolean") != std::string::npos,
                          "Expected report_channels to name each element's applied channel.");

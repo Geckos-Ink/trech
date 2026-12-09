@@ -722,6 +722,46 @@ function learnThermal(ctx, rates, start, kinds, dt, subStepIndex) {
   }
 }
 
+// The chemistry operator's step odds, learned the same way (learn mode only, 2026-12-09).
+// Features are what the chemistry law could read (the cell's temperature, melt and glass state
+// before the draw, and the run's inferred onsets); targets are the per-channel probabilities the
+// engine drew with (ctx.react report_hazards). A cell no chemistry law claims (formed glass)
+// has no target: it is routed but neither scored nor learned. Like the thermal learner it is a
+// diagnostic and changes nothing; it starts cold, never from the thermal learner's state.
+function chemistryFeatures(cells) {
+  return {
+    temperature_k: cells.temperature_k.slice(),
+    melt_fraction: cells.melt_fraction.slice(),
+    glass_silica_fraction: glassSilicaFractions(cells),
+    calcination_onset_k: new Float64Array(CELL_COUNT).fill(state.params.calcination_onset_k),
+    fusion_onset_k: new Float64Array(CELL_COUNT).fill(state.params.fusion_onset_k)
+  };
+}
+
+function learnChemistry(ctx, hazards, features, labels, dt, subStepIndex) {
+  const toArray = (values) => Float64Array.from(values, (v) => (v === null ? NaN : v));
+  const targets = {};
+  for (const channel of CHANNELS) targets["p_" + channel.name] = toArray(hazards[channel.name]);
+  const lastSubStep = subStepIndex === SUB_STEPS - 1;
+  const report = ctx.learnDomains({
+    name: "furnace_chemistry",
+    time: state.timeS + (subStepIndex + 1) * dt,
+    features,
+    targets,
+    options: { frozen: false, min_elements: 24, forgetting: 1.0 },
+    report: lastSubStep && state.tick + 1 >= TICKS ? "full" : "summary"
+  });
+  if (!report) return;
+  const agreement = TRECH_DOMAIN_LEARNING.agreement(report.elementDomains, labels);
+  state.chemistryLearning = state.chemistryLearning || TRECH_DOMAIN_LEARNING.accumulator();
+  TRECH_DOMAIN_LEARNING.accumulate(state.chemistryLearning, report, agreement.contingency);
+  if (lastSubStep) {
+    ctx.emit("domain_learning_chemistry", TRECH_DOMAIN_LEARNING.summarize(report,
+      { scenario: "glass_from_sand", tick: state.tick + 1, mode: learnDomains, learner: "furnace_chemistry" },
+      { labels }));
+  }
+}
+
 // Per cell: does the operator that applies to it rate `field`? Read from the call's own report:
 // the routed group path of each cell (domain grouping) or the stage bound to the cell's
 // material (declared grouping); a kind-free stage applies to every cell.
@@ -826,6 +866,9 @@ function learningSummary() {
           "this scenario's classifier afterwards.",
     learner_state: domainLearnerModel || null,
     online: state.learning ? TRECH_DOMAIN_LEARNING.finish(state.learning) : null,
+    // The chemistry operator's per-channel step odds (learn mode only; targets from ctx.react
+    // report_hazards).
+    chemistry: state.chemistryLearning ? TRECH_DOMAIN_LEARNING.finish(state.chemistryLearning) : null,
     shadow: learnDomains === "deploy" ? {
       calls: s.calls, element_steps: s.elements, untouched: s.untouched, extrapolated: s.extrapolated,
       rmse: { temperature_k: Math.sqrt(s.sq.temperature_k / Math.max(s.elements, 1)),
@@ -1051,6 +1094,11 @@ function advanceLocal(ctx, cells, kinds, dt, context, conduction, subStepIndex) 
   // Thermal inference can cross the melt boundary within this substep.
   const chemistryKinds = routeByDomain ? undefined : kinds.map((_, i) => kindOf(cells, i));
   harvestTeacherRows(ctx, cells, chemistryKinds, subStepIndex, "chemistry");
+  const learnChemistryNow = learnDomains === "learn";
+  const chemistryLearnStart = learnChemistryNow
+    ? { features: chemistryFeatures(cells),
+        labels: kinds.map((_, i) => LEARNER_KIND_LABELS[kindOf(cells, i)]) }
+    : null;
   const reaction = ctx.react({
     dt,
     species: SPECIES,
@@ -1066,8 +1114,12 @@ function advanceLocal(ctx, cells, kinds, dt, context, conduction, subStepIndex) 
     channels: CHANNELS,
     conservation: CONSERVATION,
     operator_role: "batch_chemistry",
-    element_kind: chemistryKinds
+    element_kind: chemistryKinds,
+    ...(learnChemistryNow ? { report_hazards: true } : {})
   });
+  if (reaction && learnChemistryNow) {
+    learnChemistry(ctx, reaction.hazards, chemistryLearnStart.features, chemistryLearnStart.labels, dt, subStepIndex);
+  }
   if (reaction && routeByDomain) {
     recordRouting(reaction, "chemistry_",
                   (kind) => (kind === KIND_GLASS ? null : "chemistry_" + kind), chemistryStart);

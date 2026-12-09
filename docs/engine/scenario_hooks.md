@@ -761,7 +761,14 @@ load. Changing either after startup requires a restart.
   returns `elementChannels`: one entry per element, the name of the channel that fired and was
   applied this call, or `null` where none was (no transition drawn, or a draw rejected for
   availability). For example, two cells that both draw `electrolysis` when only the first has
-  the water give `elementChannels: ["electrolysis", null]`. The report also carries contextual `selection`, and the same per-stage coverage,
+  the water give `elementChannels: ["electrolysis", null]`. With `report_hazards: true` (a
+  boolean; 2026-12-09) it returns `hazards: {channel: [probability per element]}`: the probability
+  that each channel fires for that element this call, after clamping, renormalisation and rival
+  arbitration, which are exactly the odds the draw used and the quantity `reference_hazards`
+  grades. An element whose chemistry no stage claimed gets `null`; one that was claimed but cannot
+  transition gets 0. In the same example the odds are `{electrolysis: [1, 1], combustion: [0, 0]}`:
+  both cells were certain to attempt electrolysis, and availability rejected the second. Neither
+  flag consumes randomness or changes the draw. The report also carries contextual `selection`, and the same per-stage coverage,
   starvation, scale and holdout trust fields as `ctx.evolve`. Each call gets a deterministic
   sub-seed from the hook/run/event identity plus `rngCallIndex`. Strict mode returns `null` before
   consuming that call sequence and leaves every integer array untouched.

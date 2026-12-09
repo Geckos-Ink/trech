@@ -149,6 +149,11 @@ struct DiscreteTransitionResult {
   // drawn at all. At most one channel fires per element per step. Sized elementCount whenever
   // the topology is valid (empty otherwise).
   std::vector<int> elementChannels;
+  // Per element and channel (element-major, elementCount x channels), the probability that the
+  // channel fires this step, after clamping, renormalisation and rival arbitration: the odds
+  // the draw used. 0 for an element whose chemistry was claimed but cannot draw; NaN for an
+  // element no stage claimed (it is never drawn). Sized whenever the topology is valid.
+  std::vector<double> channelProbabilities;
   // Overlapping rival candidates handed to arbitrateRivals (with the choices).
   std::vector<RivalCandidates> rivals;
 };

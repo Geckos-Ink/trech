@@ -5974,7 +5974,11 @@ class GlassDomainLearningUnlabelled(ValidationCase):
         "scenario's material classes they never read (adjusted Rand index >= 0.5, purity >= 0.9), "
         "and in steady state (after the first tenth of calls) the prequential error must be at "
         "least 50% (melt rate) and 25% (heating rate) below a pooled single-domain law fed the "
-        "same rows. Targets are the operator's pre-bound rates (ctx.evolve report_rates)."
+        "same rows. Targets are the operator's pre-bound rates (ctx.evolve report_rates). "
+        "A second cold learner learns the chemistry operator's per-channel step odds (ctx.react "
+        "report_hazards, 2026-12-09): its steady prequential error must be at least 30% below the "
+        "pooled law for each channel, and its domains must reach purity >= 0.9 against the "
+        "material classes."
     )
 
     def required_runs(self) -> List[str]:
@@ -5990,6 +5994,10 @@ class GlassDomainLearningUnlabelled(ValidationCase):
         steady = learning.get("steady") or {}
         agreement = learning.get("agreement") or {}
         gain = steady.get("gain") or {}
+        chemistry = (learned.get("domain_learning") or {}).get("chemistry") or {}
+        chemistry_gain = (chemistry.get("steady") or {}).get("gain") or {}
+        chemistry_agreement = chemistry.get("agreement") or {}
+        channels = ("p_soda_calcination", "p_lime_calcination", "p_glass_fusion")
         checks = {
             "state_unchanged": all(declared.get(k) == learned.get(k) for k in ("product", "thermal", "chemistry")),
             "learn_mode": (learned.get("domain_learning") or {}).get("mode") == "learn",
@@ -5997,6 +6005,8 @@ class GlassDomainLearningUnlabelled(ValidationCase):
             "agrees_with_unread_classes": (agreement.get("ari") or 0.0) >= 0.5 and (agreement.get("purity") or 0.0) >= 0.9,
             "melt_rate_beats_pooled": (gain.get("d_melt_fraction_dt") or -1.0) >= 0.5,
             "heating_rate_beats_pooled": (gain.get("d_temperature_k_dt") or -1.0) >= 0.25,
+            "chemistry_odds_beat_pooled": all((chemistry_gain.get(c) or -1.0) >= 0.3 for c in channels),
+            "chemistry_domains_pure": (chemistry_agreement.get("purity") or 0.0) >= 0.9,
             "scenario_checks_pass": bool(learned.get("validation")) and all(learned["validation"].values()),
         }
         ok = all(checks.values())
@@ -6004,12 +6014,18 @@ class GlassDomainLearningUnlabelled(ValidationCase):
             name=self.name, description=self.description, category=self.category,
             status="pass" if ok else "fail",
             summary=(f"checks={sum(checks.values())}/{len(checks)} ARI={agreement.get('ari')} "
-                     f"purity={agreement.get('purity')} steady gain={gain} over {steady.get('scored')} rows"),
+                     f"purity={agreement.get('purity')} steady gain={gain} over {steady.get('scored')} rows; "
+                     f"chemistry odds gain={chemistry_gain} purity={chemistry_agreement.get('purity')} "
+                     f"ARI={chemistry_agreement.get('ari')}"),
             measured={"checks": checks, "steady": steady, "agreement": {k: agreement.get(k) for k in
                                                                          ("ari", "purity", "inverse_purity")},
-                      "events": learning.get("events"), "learner_seconds": learning.get("seconds")},
+                      "events": learning.get("events"), "learner_seconds": learning.get("seconds"),
+                      "chemistry": {"steady": chemistry.get("steady"), "events": chemistry.get("events"),
+                                    "agreement": {k: chemistry_agreement.get(k) for k in
+                                                  ("ari", "purity", "inverse_purity")}}},
             expected={"ari": ">= 0.5", "purity": ">= 0.9", "melt_rate_gain": ">= 0.5",
-                      "heating_rate_gain": ">= 0.25"},
+                      "heating_rate_gain": ">= 0.25", "chemistry_odds_gain": ">= 0.3 per channel",
+                      "chemistry_purity": ">= 0.9"},
             notes=["The teacher is the trained furnace operator family, itself distilled from an "
                    "illustrative linear map; this measures domain emergence and online learning, "
                    "not glass metrology. Learner capacity follows the host compute budget."])

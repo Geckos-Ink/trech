@@ -95,6 +95,10 @@ int main() {
   failures += expect(directResult.transitionsAccepted == 1 &&
                          directResult.rejectedAvailability == 1,
                      "availability should accept one and reject one transition");
+  failures += expect(directResult.channelProbabilities == std::vector<double>({1.0, 0.0, 1.0, 0.0}) &&
+                         directResult.elementChannels == std::vector<int>({0, -1}),
+                     "the reported odds are the clamped hazards the draw used; only the accepted "
+                     "element names its channel");
   failures += expect(
       directResult.state == std::vector<std::int64_t>({0, 2, 1, 1, 0, 0}),
       "stoichiometry should apply atomically without negative species");
@@ -199,6 +203,14 @@ int main() {
     failures += expect(consistent && counts[0] == weightedA.channelTrace[0].accepted &&
                            counts[1] == weightedA.channelTrace[1].accepted,
                        "elementChannels should name each element's applied channel");
+    // Weighted mode: the event hazard is one, split by the weights, so each element's
+    // reported channel probabilities sum to one.
+    bool sumsToOne = weightedA.channelProbabilities.size() == 2 * weightedRequest.elementCount;
+    for (std::size_t e = 0; sumsToOne && e < weightedRequest.elementCount; ++e) {
+      const double a = weightedA.channelProbabilities[2 * e], b = weightedA.channelProbabilities[2 * e + 1];
+      sumsToOne = a > 0.0 && b > 0.0 && std::abs(a + b - 1.0) < 1e-12;
+    }
+    failures += expect(sumsToOne, "weighted odds should split one event hazard across the channels");
   }
 
   const fs::path renormalizedPath = writeModel(

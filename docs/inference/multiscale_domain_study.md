@@ -111,6 +111,28 @@ the whole run, including the start-up while every domain is young, the gains are
 reads: purity 0.995, adjusted Rand index 0.82. The ±1.96σ prediction interval covered 99.4% of
 graded rows: conservative, not calibrated.
 
+**The chemistry operator's odds (2026-12-09).** The same `learn` run now trains a second, cold
+learner on the furnace chemistry. Its targets are the probabilities that each reaction channel
+(soda calcination, lime calcination, glass fusion) fires in a cell this sub-step, the odds the
+engine drew with, which `ctx.react` returns with `report_hazards: true`. Its features are the
+cell's temperature, melt fraction and glass silica fraction before the draw, and the run's
+inferred calcination and fusion onsets. Formed glass has no chemistry, so its cells are routed but
+never graded. Over the run's 98,161 graded rows, after the first tenth of calls, the prequential
+RMSE was 49–59% below the pooled single law. In probability per sub-step:
+
+| Channel | Learned domains | Pooled law | Gain |
+| --- | --- | --- | --- |
+| soda calcination | 0.0134 | 0.0187 | 59% |
+| lime calcination | 0.0100 | 0.0140 | 59% |
+| glass fusion | 0.0022 | 0.0037 | 49% |
+
+(the table gives whole-run RMSE; the gain column is the steady-state one). The 44 domains split
+finer than the three material classes, which they never read: purity 0.97, adjusted Rand index
+0.55. The furnace state stays byte-identical to the declared run; the learner added about 9 s.
+The suite's `glass_domain_learning_unlabelled` case requires a gain of at least 30% per channel
+and purity of at least 0.9. These odds are learned only; driving the draw from the frozen learner
+is the next step ([inference roadmap](../../AGENTS/engine/inference/ROADMAP.md#priority-queue)).
+
 ### Glass furnace campaign: learn, freeze, deploy at held-out temperatures
 
 [`study_domain_learning.py`](../../tools/torch/study_domain_learning.py) ran five whole training runs

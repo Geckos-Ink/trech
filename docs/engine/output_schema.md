@@ -1224,7 +1224,10 @@ Efflux `deploy` (frozen learner drives the transport) emits one with `samples` e
 its `efflux_summary.domain_learning.shadow` holds `calls`, `element_steps`, `applied`,
 `untouched`, `extrapolated`, `rmse` and `max_abs` (`position`, `velocity`: learner minus the
 shadow operator per component and particle-step) and `rmse_by_third`, and
-`efflux_summary.inference.transport_driver` is `"learned_domains"`. The furnace emits one per tick (last thermal sub-step), the lamp one
+`efflux_summary.inference.transport_driver` is `"learned_domains"`. The furnace emits one per tick (last thermal sub-step); in `learn` it also emits
+`domain_learning_chemistry` per tick (learner `furnace_chemistry`, targets `p_<channel>`, the
+chemistry operator's step odds from `ctx.react` `report_hazards`), and its
+`glass_furnace_summary.domain_learning.chemistry` holds the same totals as `.online`. The lamp one
 per frame and efflux every 50 ticks. Each payload holds `learner`, `call`, `time`, `frozen`,
 `features`, `targets`, `scored`, `extrapolated`, `seconds`, `metrics` (`routed_rmse`,
 `pooled_rmse` and `interval_coverage`, the share of graded rows within ±1.96 `predictionStd`,

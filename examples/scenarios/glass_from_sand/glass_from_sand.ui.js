@@ -73,8 +73,9 @@ TRECH_PARAMETERS({
 "learn_domains": function() { return Object.assign({}, {
   label: "Learn response domains", group: "Inference",
   description: "learn = the engine grows unlabelled response domains of the thermal law online " +
-               "(ctx.learnDomains) and grades them prequentially against a pooled model; state " +
-               "is unchanged. deploy = a frozen learner (domain_learner_model) drives the thermal " +
+               "(ctx.learnDomains) and grades them prequentially against a pooled model, and a " +
+               "second learner does the same for the chemistry step odds (ctx.react " +
+               "report_hazards); state is unchanged. deploy = a frozen learner (domain_learner_model) drives the thermal " +
                "update in place of the per-material operators, with the declared operator run " +
                "as a shadow to measure its error. evaluate = the frozen learner is graded on the " +
                "declared trajectory without driving it (held-out prequential error).",

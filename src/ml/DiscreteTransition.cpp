@@ -537,6 +537,7 @@ DiscreteTransitionResult DiscreteTransition::react(
   // replace a rival's odds); they still run once per element in element
   // order, so the arithmetic and the RNG sequence are unchanged.
   std::vector<unsigned char> drawable(elementCount, 0);
+  std::vector<unsigned char> claimed(elementCount, 0);
   std::vector<double> eventHazardOf(elementCount, 0.0);
   std::vector<double> scoreSumOf(elementCount, 0.0);
   std::vector<double> scoresOf(elementCount * channelCount, 0.0);
@@ -676,6 +677,7 @@ DiscreteTransitionResult DiscreteTransition::react(
       continue;
     }
     ++elementsTouched;
+    claimed[e] = 1;
 
     if (!result.hazardSchemaValid) {
       continue;  // inference is counted; invalid output schema never draws
@@ -743,6 +745,16 @@ DiscreteTransitionResult DiscreteTransition::react(
         }
       }
       result.rivals = std::move(pending);
+    }
+  }
+
+  // The odds each element is drawn with (reported; consumes no RNG).
+  result.channelProbabilities.assign(elementCount * channelCount, std::numeric_limits<double>::quiet_NaN());
+  for (std::size_t e = 0; e < elementCount; ++e) {
+    if (!claimed[e] || !result.hazardSchemaValid) continue;
+    for (std::size_t c = 0; c < channelCount; ++c) {
+      result.channelProbabilities[e * channelCount + c] =
+          drawable[e] && scoreSumOf[e] > 0.0 ? eventHazardOf[e] * scoresOf[e * channelCount + c] / scoreSumOf[e] : 0.0;
     }
   }
 

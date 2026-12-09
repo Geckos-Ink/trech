@@ -3980,9 +3980,14 @@ static JSValue jsHookReact(JSContext* ctx, JSValueConst /*this_val*/, int argc,
 
   // Optional `report_channels` (boolean): the result then names, per element, the channel
   // that fired and was applied this step (`elementChannels`, null where none did).
+  // Optional `report_hazards` (boolean): the result then carries `hazards` {channel:
+  // [probability the channel fires this step | null where no stage claimed the element]},
+  // the odds the draw used, the same quantity `reference_hazards` grades.
   bool reportChannels = false;
-  {
-    JSValue flag = JS_GetPropertyStr(ctx, spec, "report_channels");
+  bool reportHazards = false;
+  for (auto [key, target] : {std::pair<const char*, bool*>{"report_channels", &reportChannels},
+                             std::pair<const char*, bool*>{"report_hazards", &reportHazards}}) {
+    JSValue flag = JS_GetPropertyStr(ctx, spec, key);
     if (JS_IsException(flag)) {
       releaseState();
       return flag;
@@ -3991,9 +3996,9 @@ static JSValue jsHookReact(JSContext* ctx, JSValueConst /*this_val*/, int argc,
       if (!JS_IsBool(flag)) {
         JS_FreeValue(ctx, flag);
         releaseState();
-        return JS_ThrowTypeError(ctx, "ctx.react report_channels must be boolean");
+        return JS_ThrowTypeError(ctx, "ctx.react %s must be boolean", key);
       }
-      reportChannels = JS_ToBool(ctx, flag) != 0;
+      *target = JS_ToBool(ctx, flag) != 0;
       JS_FreeValue(ctx, flag);
     }
   }
@@ -4165,6 +4170,22 @@ static JSValue jsHookReact(JSContext* ctx, JSValueConst /*this_val*/, int argc,
                                : JS_NULL);
     }
     JS_SetPropertyStr(ctx, result, "elementChannels", fired);
+  }
+  if (reportHazards) {
+    const std::size_t channelCount = request.channels.size();
+    JSValue hazards = JS_NewObject(ctx);
+    for (std::size_t c = 0; c < channelCount; ++c) {
+      JSValue column = JS_NewArray(ctx);
+      for (std::size_t e = 0; e < request.elementCount; ++e) {
+        const std::size_t at = e * channelCount + c;
+        const double p = at < run.channelProbabilities.size() ? run.channelProbabilities[at]
+                                                              : std::numeric_limits<double>::quiet_NaN();
+        JS_SetPropertyUint32(ctx, column, static_cast<uint32_t>(e),
+                             std::isfinite(p) ? JS_NewFloat64(ctx, p) : JS_NULL);
+      }
+      JS_SetPropertyStr(ctx, hazards, request.channels[c].name.c_str(), column);
+    }
+    JS_SetPropertyStr(ctx, result, "hazards", hazards);
   }
 
   JSValue trace = JS_NewArray(ctx);
