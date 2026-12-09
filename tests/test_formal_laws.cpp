@@ -3614,6 +3614,101 @@ void priorPairs() {
                                    {static_cast<double>(movedUnselected)}, {1.0}, {static_cast<double>(rankError.size())}, 0.0));
 }
 
+void policyGatePairs() {
+  // Trech.Methods.PolicyGate on the classic MethodArbiter. (1) arbiterAppliesLearnedPolicy
+  // against `Open` on random inputs (NaNs keep the leader). (2) An arbiter whose methods swap
+  // accuracy halfway: on every call the learned policy runs exactly when the gate holds for the
+  // state exported before the call; each total advances by lambda D + d; after a call run open,
+  // the learned excess is at most the call's own excess (excess_le_last_call) and the log-ratio
+  // score at least the call's ratio (score_ge_last_call). The run must open and close the gate.
+  const double nan = std::numeric_limits<double>::quiet_NaN();
+  std::mt19937_64 rng(0x6A7E5EEDu);
+  std::uniform_real_distribution<double> value(-1.0, 1.0), unit(0.0, 1.0);
+  std::vector<double> ruleGot, ruleWant;
+  for (int i = 0; i < 20000; ++i) {
+    const bool informative = unit(rng) < 0.8;
+    auto draw = [&]() { return unit(rng) < 0.03 ? nan : unit(rng) < 0.05 ? 0.0 : value(rng); };
+    const double score = draw(), leader = draw(), learned = unit(rng) < 0.05 ? leader : draw();
+    ruleGot.push_back(trech::ml::arbiterAppliesLearnedPolicy(informative, score, leader, learned) ? 1.0 : 0.0);
+    ruleWant.push_back(informative && 0.0 < score && learned <= leader ? 1.0 : 0.0);  // PolicyGate.Open
+  }
+  expect(formal::checkAgreement("policy_gate.rule", "Trech.Methods.PolicyGate.Open", ruleGot, ruleWant, 0.0, 0.0));
+
+  trech::ml::MethodArbiterOptions o;
+  o.methods = {"left", "mid", "right"};
+  o.features = {"x"};
+  trech::ml::MethodArbiter arbiter(o);
+  const double lam = o.policyForgetting;
+  std::uint64_t state = 0x2545F4914F6CDD1DULL;
+  auto noise = [&]() {
+    state = state * 6364136223846793005ULL + 1442695040888963407ULL;
+    return 2.0 * (static_cast<double>(state >> 11) / 9007199254740992.0) - 1.0;
+  };
+  const std::size_t n = 128;
+  std::vector<double> gateGot, gateWant, totalGot, totalWant, scoreGot, scoreWant, excess, excessBound, scoreSlack;
+  std::size_t openCalls = 0, closedAfterOpen = 0;
+  bool wasOpen = false;
+  for (int call = 0; call < 80; ++call) {
+    const auto before = arbiter.exportState();
+    const bool informative = before.at("informative").get<bool>();
+    auto num = [](const nlohmann::json& j) { return j.is_number() ? j.get<double>() : 0.0; };
+    const double S = num(before.at("policy_score"));
+    const double L = num(before.at("policy_total")[0]), R = num(before.at("policy_total")[1]);
+    const bool open = informative && 0.0 < S && R <= L;  // PolicyGate.Open
+    trech::ml::MethodArbiterBatch b;
+    b.time = call;
+    b.count = n;
+    // After call 40 the accurate sides swap, so the error laws learned so far point the wrong way.
+    const bool swapped = call >= 40;
+    for (std::size_t e = 0; e < n; ++e) {
+      const double x = (static_cast<double>(e) + 0.5) / static_cast<double>(n);
+      const double truth = std::sin(4.0 * x);
+      double sl = 0.01 + 0.2 * x, sr = 0.01 + 0.2 * (1.0 - x);
+      if (swapped) std::swap(sl, sr);
+      b.features.push_back(x);
+      b.predictions.insert(b.predictions.end(), {truth + sl * noise(), truth + 0.08 * noise(), truth + sr * noise()});
+      b.reference.push_back(truth);
+    }
+    const auto r = arbiter.step(b);
+    gateGot.push_back(r.policy == "learned_domains" ? 1.0 : 0.0);
+    gateWant.push_back(open ? 1.0 : 0.0);
+    if (open) ++openCalls;
+    if (wasOpen && !open && informative) ++closedAfterOpen;
+    wasOpen = open;
+    if (!r.graded || !r.report.contains("policy_rmse")) continue;
+    const double rows = static_cast<double>(r.gradedElements);
+    const double leaderSq = std::pow(r.report["policy_rmse"]["recent_leader"].get<double>(), 2) * rows;
+    const double learnedSq = std::pow(r.report["policy_rmse"]["learned_domains"].get<double>(), 2) * rows;
+    const auto after = arbiter.exportState();
+    const double L2 = num(after.at("policy_total")[0]), R2 = num(after.at("policy_total")[1]), S2 = num(after.at("policy_score"));
+    totalGot.insert(totalGot.end(), {L2, R2});
+    totalWant.insert(totalWant.end(), {lam * L + leaderSq, lam * R + learnedSq});  // Decay.decayStep
+    if (R <= L) {  // excess_le_last_call
+      excess.push_back((R2 - L2) - (learnedSq - leaderSq));
+      excessBound.push_back(0.0);
+    }
+    // The call's log ratio; the floor's `tiny` (rows x (1e-6 x output scale)^2) is below 1e-9
+    // of either sum here, inside the tolerance.
+    const double ratio = std::log(leaderSq / learnedSq);
+    scoreGot.push_back(S2);
+    scoreWant.push_back(lam * S + ratio);  // Decay.decayStep of PolicyGate.logRatio
+    if (0.0 < S) scoreSlack.push_back(S2 - ratio);  // score_ge_last_call: S2 >= the call's ratio
+  }
+  std::printf("policy gate: %zu of 80 calls open, %zu closings after an open call\n", openCalls, closedAfterOpen);
+  if (!openCalls || !closedAfterOpen) {
+    std::fprintf(stderr, "policyGatePairs: the run must open the gate and close it again\n");
+    ++failures;
+  }
+  expect(formal::checkAgreement("policy_gate.engine_gate", "Trech.Methods.PolicyGate.Open", gateGot, gateWant, 0.0, 0.0));
+  expect(formal::checkAgreement("policy_gate.totals_step", "Trech.Methods.Decay.decayStep", totalGot, totalWant, 1e-12, 1e-9));
+  expect(formal::checkWithinBounds("policy_gate.excess_le_last_call", "Trech.Methods.PolicyGate.excess_le_last_call", excess,
+                                   std::vector<double>(excess.size(), -std::numeric_limits<double>::infinity()), excessBound, 1e-9));
+  expect(formal::checkAgreement("policy_gate.score_step", "Trech.Methods.PolicyGate.logRatio", scoreGot, scoreWant, 1e-8, 1e-9));
+  expect(formal::checkWithinBounds("policy_gate.score_ge_last_call", "Trech.Methods.PolicyGate.score_ge_last_call", scoreSlack,
+                                   std::vector<double>(scoreSlack.size(), 0.0),
+                                   std::vector<double>(scoreSlack.size(), std::numeric_limits<double>::infinity()), 1e-8));
+}
+
 void hysteresisPairs() {
   // Trech.Methods.Hysteresis on the classic MethodArbiter. (1) arbiterLeavesLeader against
   // `select` on random inputs: it leaves exactly when best + sqrt(vb + vl) < leader, keeps the
@@ -4207,6 +4302,7 @@ int main(int argc, char** argv) {
     arbiterPairs();
     priorPairs();
     hysteresisPairs();
+    policyGatePairs();
     decayPairs();
     javascriptPairs();
     reactionEnergyPairs();

@@ -411,7 +411,10 @@ score must keep both or update the pair). The arbiter works as follows:
   used before 2026-12-05. That older margin measured the spread of single-element errors and
   kept most cells on the leader;
 - the learned policy competes with the recent leader (lowest decayed log error) and is used while
-  it wins on both the decayed log-ratio and the decayed total squared error;
+  it wins on both the decayed log-ratio and the decayed total squared error
+  (`arbiterAppliesLearnedPolicy`, Lean pair `Trech.Methods.PolicyGate` since 2026-12-09: behind
+  that gate a call adds at most its own excess to the learned total, and neither score suffices
+  alone);
 - before any evidence separates the methods, the lower median of distinct predictions is used;
 - the summary reports own-element and common-element RMSE, coverage, shares, per-method error
   domains and three phase windows.

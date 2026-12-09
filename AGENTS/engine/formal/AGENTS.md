@@ -214,6 +214,13 @@ conservation, exponential attenuation from a constant interaction rate, energy c
   standard error of each predicted mean (2026-12-05; it was the single-row prequential
   variance), and a kept leader is at most the margin worse (`regret_le_margin`). Infinite variances (no evidence) and NaNs keep the leader: Lean's
   reals have neither, so `hysteresisPairs` checks them.
+- **The policy gate needs both scores.** `arbiterAppliesLearnedPolicy` runs the learned policy
+  only while its decayed log-ratio score is positive and its decayed squared-error total is no
+  larger than the leader's (`Trech.Methods.PolicyGate`, 2026-12-09). Behind that gate a call
+  can push the learned total above the leader's by at most its own excess
+  (`excess_le_last_call`); the two counterexamples show either score alone admits a policy the
+  other rejects. The engine's floor term `tiny` is below 1e-9 of the sums in `policyGatePairs`,
+  so the Lean `logRatio` with the same `tiny` matches within 1e-8.
 - **A nudge keeps the flux.** `Lattice::addScalar` adds `w_q δ` (the resting equilibrium of
   `δ`), so a cell's scalar rises by exactly `δ` and its flux is unchanged
   (`Trech.Methods.AddScalar`). At a velocity `u` the kept flux lags the shifted equilibrium flux

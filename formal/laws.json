@@ -249,6 +249,30 @@
       "conformance": {"test": "tests/test_formal_laws.cpp", "checks": ["hysteresis.rule", "hysteresis.zero_margin", "hysteresis.regret_le_margin", "hysteresis.antitone", "hysteresis.engine_select", "hysteresis.select_le_leader", "hysteresis.advantage_of_leave", "hysteresis.margin_keeps_gain", "hysteresis.no_margin_negative_control"]}
     },
     {
+      "id": "arbiter.policy_gate",
+      "role": "method_property",
+      "statement": "The learned policy selects only while the decayed log-ratio score S (each call adds log((leaderSq + tiny)/(learnedSq + tiny))) is positive and the learned policy's decayed summed squared error R is no larger than the leader's L. While R <= L, the call it runs on leaves the learned total above the leader's by at most that call's own excess learnedSq - leaderSq (lambda >= 0), so losses never compound behind an open gate; after a call run with S > 0 the score is at least that call's ratio (strictly above it for lambda > 0). Neither score suffices alone: wins by 4x and losses by 3x give S > 0 with R = 13/4 > L = 2, and one win 4 against 1 with three losses 1 against 2 tie the totals at 7 with S = -log 2.",
+      "lean": {
+        "file": "formal/Trech/Methods/PolicyGate.lean",
+        "declarations": [
+          "Trech.Methods.PolicyGate.logRatio",
+          "Trech.Methods.PolicyGate.Open",
+          "Trech.Methods.PolicyGate.excess_step_of_open",
+          "Trech.Methods.PolicyGate.excess_le_last_call",
+          "Trech.Methods.PolicyGate.excess_le_last_call_of_open",
+          "Trech.Methods.PolicyGate.score_ge_last_call",
+          "Trech.Methods.PolicyGate.score_gt_last_call",
+          "Trech.Methods.PolicyGate.score_alone_admits_worse_total",
+          "Trech.Methods.PolicyGate.total_alone_admits_worse_score"
+        ]
+      },
+      "classic": [
+        {"path": "src/ml/MethodArbiter.cpp", "cites": "Trech.Methods.PolicyGate"},
+        {"path": "include/trech/ml/MethodArbiter.hpp", "cites": "Trech.Methods.PolicyGate"}
+      ],
+      "conformance": {"test": "tests/test_formal_laws.cpp", "checks": ["policy_gate.rule", "policy_gate.engine_gate", "policy_gate.totals_step", "policy_gate.score_step", "policy_gate.excess_le_last_call", "policy_gate.score_ge_last_call"]}
+    },
+    {
       "id": "domains.routing_partition",
       "role": "method_property",
       "statement": "The domain learner's routing tree sends every row to exactly one current domain: the leaves' regions are disjoint and cover the input, so the per-domain row counts add up to the batch; replacing one leaf by a subtree (a split) or a split node by a leaf (a merge) changes the domain only of rows that were in the replaced domains.",

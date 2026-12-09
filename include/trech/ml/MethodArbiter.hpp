@@ -98,6 +98,14 @@ struct MethodArbiterResult {
 // margin) or any value is NaN.
 bool arbiterLeavesLeader(double bestLog, double leaderLog, double bestVariance, double leaderVariance);
 
+// The policy gate (Trech.Methods.PolicyGate, formal/Trech/Methods/PolicyGate.lean): the learned
+// policy selects only while it beats the recent leader on both decayed scores, the log-ratio
+// score (positive) and the summed squared error (learned total no larger), and enough calls
+// have distinguished the methods (informative). Behind an open gate a call can leave the learned
+// total above the leader's by at most its own excess (excess_le_last_call); neither score alone
+// suffices (score_alone_admits_worse_total, total_alone_admits_worse_score). False on any NaN.
+bool arbiterAppliesLearnedPolicy(bool informative, double policyScore, double leaderTotal, double learnedTotal);
+
 class MethodArbiter {
  public:
   explicit MethodArbiter(MethodArbiterOptions options);

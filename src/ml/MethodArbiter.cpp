@@ -37,6 +37,10 @@ bool arbiterLeavesLeader(double bestLog, double leaderLog, double bestVariance, 
   return bestLog + margin < leaderLog;
 }
 
+bool arbiterAppliesLearnedPolicy(bool informative, double policyScore, double leaderTotal, double learnedTotal) {
+  return informative && policyScore > 0.0 && learnedTotal <= leaderTotal;
+}
+
 struct MethodArbiter::Impl {
   MethodArbiterOptions o;
   std::size_t M = 0, F = 0, K = 1, fallback = 0;
@@ -217,7 +221,8 @@ MethodArbiterResult MethodArbiter::stepUntraced(const MethodArbiterBatch& b) {
     }
   }
   const auto order = s.leaderOrder();
-  const bool useLearned = s.informative && s.policyScore > 0.0 && s.policyTotal[1] <= s.policyTotal[0];
+  // Trech.Methods.PolicyGate.
+  const bool useLearned = arbiterAppliesLearnedPolicy(s.informative, s.policyScore, s.policyTotal[0], s.policyTotal[1]);
   r.policy = useLearned ? "learned_domains" : s.informative ? "recent_leader" : "candidate_median";
   r.leader = s.o.methods[order.front()];
   std::vector<int> leaderSel(n, -1), learnedSel(n, -1);
