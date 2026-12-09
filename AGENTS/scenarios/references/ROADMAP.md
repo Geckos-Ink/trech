@@ -15,7 +15,7 @@ where they disagree. Keys and route steps: [priority keys](../../ROADMAP.md#prio
 dated record below, and queue its residuals in the same change.
 
 - **P2** · R1 · Deterministic host math residuals: cross-host golden runs (the embedded V8 backend installs `trech_dmath` natively and refuses `**`, 2026-11-21). (owned by the [engine/runtime queue](../../engine/runtime/ROADMAP.md#priority-queue))
-- **P2** · R6 · JS workflow execution: editable training/harvest/inference jobs with provenance, progress/cancellation and safe model activation. Training, search and validation jobs (`trech-ml`, Studio's Models dock) gained cancellation that cleans up and validation-gated activation on 2026-12-08; open: harvest and inference jobs as editable descriptions with the same provenance, cancellation of a running `trech` harvest from the job surface, and a non-blocking Stop in Studio (it waits up to 8 s on the UI thread). ([detail](#author-notes-foundations-phase-change-airflow-and-js-authoring-2026-10-30))
+- **P2** · R6 · JS workflow execution: editable training/harvest/inference jobs with provenance, progress/cancellation and safe model activation. Training, search and validation jobs (`trech-ml`, Studio's Models dock) gained cancellation that cleans up and validation-gated activation on 2026-12-08; open: harvest and inference jobs as editable descriptions with the same provenance, and cancellation of a running `trech` harvest from the job surface. Studio's Stop no longer blocks the UI thread (2026-12-09). ([detail](#author-notes-foundations-phase-change-airflow-and-js-authoring-2026-10-30))
 - **P2** · R6 · Studio render parity across every scenario and the authoring residuals. (owned by the [studio/authoring queue](../../studio/authoring/ROADMAP.md#priority-queue))
 - **P3** · RX · Metals heat treatment as a separate family (composition, histories, microstructure, strength anchors). ([detail](#author-notes-foundations-phase-change-airflow-and-js-authoring-2026-10-30))
 - **gated** · R5 · NaCl and aerodynamics quantitative validation need independent external anchors (concentration/evaporation data; shock/flow data) before any learned phase/continuum lift. ([detail](#author-notes-foundations-phase-change-airflow-and-js-authoring-2026-10-30))
@@ -63,8 +63,12 @@ dated record below, and queue its residuals in the same change.
     `--force`, and searches emit `progress` events. Fixed on the way: `train --activate --validate`
     and an `activate: true` search used to activate before validating. Tests: Node
     `trech_ml_models_js` (32 cases, three new) and Studio `test_models.py` (two new).
+  - [x] (2026-12-09) Non-blocking Stop in Studio's Models dock: `ModelJob.stop` sends SIGTERM and
+    returns; a single-shot timer kills the process after the 8 s grace period, the button reads
+    "Stopping…" meanwhile, and only shutdown waits. Tests: `test_models.py` (Stop returns within
+    0.5 s; a process that ignores SIGTERM is killed while the event loop keeps running).
   - [ ] Residual: harvest and inference jobs, cancelling an engine harvest from the same surface,
-    a non-blocking Stop in Studio, and whether `--activate` without `--validate` (still allowed,
+    and whether `--activate` without `--validate` (still allowed,
     unvalidated checkpoints activate as before) should require a passing verdict by default.
 - [x] Same-input QuickJS vs installed Node/V8 differential (2026-11-16):
   `scripts/js_engine_differential.py` + probe fixture + CTest `trech_js_engine_differential`.

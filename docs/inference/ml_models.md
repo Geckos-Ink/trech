@@ -307,8 +307,11 @@ activates it anyway.
 job's staging files and, for a search, the candidate checkpoints it had registered. It
 registers no best model, activates nothing, records no search report, prints a `cancelled`
 event and exits with code 130. Checkpoints that earlier definitions of the same `train` command
-had finished stay registered. Studio's **Stop** button sends the same SIGTERM and waits up to
-8 s for this cleanup before killing the process. Searches also emit `progress` events
+had finished stay registered. Studio's **Stop** button sends the same SIGTERM and returns
+immediately (since 2026-12-09; before, the window froze for up to 8 s): the button reads
+"Stopping…" while the CLI cleans up, the log reports the cancellation when the process exits,
+and a timer kills the process if it is still running 8 s after Stop. Closing Studio still waits
+for the cleanup. Searches also emit `progress` events
 (`done`, `total`) before each candidate.
 
 **Committed-model audit.** `PYTHONPATH=tools/torch python3 -m trech_torch.validate_model --scan
@@ -496,8 +499,8 @@ needs `numpy`, and `torch` for MLPs. `tools/torch` is put on `PYTHONPATH`.
   The same library runs in QuickJS, resolves the active checkpoint via `TRECH_READ_JSON`, and
   refuses a structure conflict.
 - `studio/tests/test_models.py`: registry/inspection parsing, live draft inspection with line
-  numbers, pin/activate/prune/delete/usage through the real CLI, the validation verdict, and Stop
-  cancelling a running job cleanly.
+  numbers, pin/activate/prune/delete/usage through the real CLI, the validation verdict, Stop
+  cancelling a running job cleanly without blocking, and the kill after the grace period.
 - CTest `trech_ml_model_audit` ([`tests/test_ml_model_validation.py`](../../tests/test_ml_model_validation.py)):
   audit staleness, static gates on crafted models (unknown activation, broken chain, v1 links,
   exp overflow, negative carried R²). With NumPy: holdout reproduction, leakage by directory and

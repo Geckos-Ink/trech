@@ -148,6 +148,7 @@ class ModelsPanel(QWidget):
         self.inspector.failed.connect(self._on_inspect_failed)
         self.job.message.connect(self._append)
         self.job.finished.connect(self._job_finished)
+        self.job.stopping.connect(self._update_buttons)
         self._timer = QTimer(self)
         self._timer.setSingleShot(True)
         self._timer.setInterval(INSPECT_DELAY_MS)
@@ -172,7 +173,7 @@ class ModelsPanel(QWidget):
         self.revert_button = QPushButton("Revert"); self.revert_button.clicked.connect(self.revert)
         self.run_button = QPushButton("Train ▶"); self.run_button.clicked.connect(lambda: self.start_job(dry_run=False))
         self.dry_button = QPushButton("Dry run"); self.dry_button.clicked.connect(lambda: self.start_job(dry_run=True))
-        self.stop_button = QPushButton("Stop"); self.stop_button.clicked.connect(self.job.stop)
+        self.stop_button = QPushButton("Stop"); self.stop_button.clicked.connect(lambda: self.job.stop())
         edit_bar = QHBoxLayout()
         for button in (self.save_button, self.revert_button):
             edit_bar.addWidget(button)
@@ -759,7 +760,9 @@ class ModelsPanel(QWidget):
         self.revert_button.setEnabled(has_file and self.is_dirty())
         self.run_button.setEnabled(has_file and bool(valid) and not running)
         self.dry_button.setEnabled(has_file and bool(valid) and not running)
-        self.stop_button.setEnabled(running)
+        stopping = self.job.is_stopping()
+        self.stop_button.setEnabled(running and not stopping)
+        self.stop_button.setText("Stopping…" if stopping else "Stop")
         c = self.selected_checkpoint()
         self.pin_button.setEnabled(c is not None)
         self.pin_button.setText("Unpin" if c is not None and c.pinned else "Pin")
@@ -780,5 +783,5 @@ class ModelsPanel(QWidget):
         self.status_message.emit(text)
 
     def shutdown(self) -> None:
-        self.job.stop()
+        self.job.stop(wait=True)
         self.inspector.stop()

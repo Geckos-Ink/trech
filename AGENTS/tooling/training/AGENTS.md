@@ -240,10 +240,14 @@ CLI aborts on SIGINT/SIGTERM for `train`/`search`/`validate` and exits 130 with 
 event. `_activate` runs after validation and skips a `fail` verdict (`activation {activated,
 reason}` on the record and report); `store.activate` refuses a failed-validation checkpoint
 without `force` (`trech-ml activate --force`). Searches emit `progress {done, total}`. Studio's
-`ModelJob.stop` waits `STOP_GRACE_MS` (8 s) for that cleanup and reports exit 130 as cancelled.
+`ModelJob.stop` returns at once (2026-12-09): it sends SIGTERM, emits `stopping` (the dock shows
+"Stopping…" and disables the button), and a single-shot `QTimer` kills the process if it is still
+running after `STOP_GRACE_MS` (8 s); `finished` reports exit 130 as cancelled. A repeated Stop
+sends nothing new. `stop(wait=True)` blocks instead and is used only by `ModelsPanel.shutdown`.
 Tests: three Node cases in `tools/ml/test/ml.test.js` (the fake trainer's `FAKE_SLEEP_MS`,
 `FAKE_SLEEP_AFTER` and `FAKE_COUNTER_FILE` make a job to cancel) and
-`studio/tests/test_models.py::test_stopping_a_model_job_cancels_it_cleanly`.
+`studio/tests/test_models.py::test_stopping_a_model_job_cancels_it_cleanly` (Stop returns within
+0.5 s) and `::test_stop_kills_a_job_that_ignores_sigterm_after_the_grace_period`.
 
 - **Pitfalls:** structure is read from the checkpoint's weights, so a torch-less trainer's
   linear fallback is a *conflict*, never a silently mismatched checkpoint. Versions are

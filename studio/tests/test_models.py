@@ -18,6 +18,7 @@ import pytest
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from PySide6.QtCore import QProcess  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
 from trech_studio.engine import models as bridge  # noqa: E402
@@ -495,8 +496,14 @@ def test_stopping_a_model_job_cancels_it_cleanly(tmp_path, monkeypatch):
         app.processEvents()
         time.sleep(0.01)
     assert any("fake trainer started" in line for line in lines), lines
+    stopping = []
+    job.stopping.connect(lambda: stopping.append(True))
     started = time.monotonic()
     job.stop()
+    assert time.monotonic() - started < 0.5, "Stop returns at once; it never waits on the UI thread"
+    assert stopping == [True] and job.is_stopping() and not done
+    job.stop()  # a second Stop while one is pending sends nothing new
+    assert stopping == [True]
     while not done and time.monotonic() < deadline:
         app.processEvents()
         time.sleep(0.01)
@@ -506,6 +513,35 @@ def test_stopping_a_model_job_cancels_it_cleanly(tmp_path, monkeypatch):
     registry = bridge.read_registry(store)
     assert all(not m.checkpoints for m in registry.models)
     assert not any((store / "staging").iterdir())
+
+
+@needs_node
+def test_stop_kills_a_job_that_ignores_sigterm_after_the_grace_period(monkeypatch):
+    """The grace period is a timer: a process that ignores SIGTERM is killed when it fires,
+    and the event loop runs meanwhile."""
+    monkeypatch.setattr(bridge, "STOP_GRACE_MS", 300)
+    job = bridge.ModelJob(REPO)
+    lines, done = [], []
+    job.message.connect(lines.append)
+    job.finished.connect(lambda ok, summary: done.append((ok, summary)))
+    proc = QProcess(job)
+    job.process = proc
+    proc.finished.connect(job._finished)
+    proc.start(NODE, ["-e", "process.on('SIGTERM', () => {}); console.log('up'); setInterval(() => {}, 1000)"])
+    assert proc.waitForStarted(5000) and proc.waitForReadyRead(5000)
+    app = QApplication.instance()
+    started = time.monotonic()
+    job.stop()
+    assert time.monotonic() - started < 0.2 and job.is_stopping()
+    ticks = 0
+    while not done and time.monotonic() - started < 10:
+        app.processEvents()
+        ticks += 1
+        time.sleep(0.01)
+    assert done and done[0][0] is False, done
+    assert ticks > 10, "the event loop kept running during the grace period"
+    assert any("killed it" in line for line in lines), lines
+    assert not job.is_running() and not job.is_stopping()
 
 
 def test_job_events_describe_progress_activation_and_cancel():

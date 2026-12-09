@@ -15,7 +15,7 @@ from pathlib import Path
 import subprocess
 from typing import Any, List, Optional, Sequence
 
-from PySide6.QtCore import QObject, QProcess, Signal
+from PySide6.QtCore import QObject, QProcess, QTimer, Signal
 
 from ..models import Registry, parse_registry
 from .spectra import node_executable
@@ -143,6 +143,7 @@ class ModelJob(QObject):
     message = Signal(str)
     event = Signal(dict)
     finished = Signal(bool, str)  # ok, summary
+    stopping = Signal()  # Stop was requested; ``finished`` follows once the process exits
 
     def __init__(self, root, parent=None):
         super().__init__(parent)
@@ -151,9 +152,20 @@ class ModelJob(QObject):
         self._buffer = ""
         self._error = ""
         self._tail = ""
+        self._cancelled = ""
+        # Escalation after Stop: kills the process if it outlives the grace period. A timer, not
+        # a wait, so the UI thread keeps running while trech-ml cleans up.
+        self._kill_timer = QTimer(self)
+        self._kill_timer.setSingleShot(True)
+        self._kill_timer.timeout.connect(self._kill_if_running)
+        self._stop_process: Optional[QProcess] = None
 
     def is_running(self) -> bool:
         return self.process is not None and self.process.state() != QProcess.NotRunning
+
+    def is_stopping(self) -> bool:
+        """Stop was requested and the process has not exited yet."""
+        return self.is_running() and self._stop_process is self.process
 
     def start(self, command: str, path: Path, *extra: str, store: Optional[Path] = None) -> bool:
         if command not in ("train", "search"):
@@ -208,6 +220,8 @@ class ModelJob(QObject):
 
     def _finished(self, code, _status) -> None:
         self._read()
+        self._kill_timer.stop()
+        self._stop_process = None
         self.process = None
         if code == 0:
             self.finished.emit(True, "finished")
@@ -217,13 +231,36 @@ class ModelJob(QObject):
         else:
             self.finished.emit(False, self._error or self._tail.strip()[-800:] or f"exit {code}")
 
-    def stop(self) -> None:
+    def stop(self, wait: bool = False) -> None:
         """Cancel the job: SIGTERM lets ``trech-ml`` stop its trainer and clean up; it is killed
-        only if it has not exited after ``STOP_GRACE_MS``."""
-        if self.is_running():
-            self.process.terminate()
-            if not self.process.waitForFinished(STOP_GRACE_MS):
-                self.process.kill()
+        only if it has not exited after ``STOP_GRACE_MS``.
+
+        By default this returns at once: ``stopping`` is emitted, the event loop keeps running,
+        ``finished`` reports the outcome when the process exits, and a timer kills it after the
+        grace period. ``wait=True`` blocks until it exited (or was killed), for shutdown, when
+        no event loop will run afterwards. A second Stop while one is pending sends nothing new
+        (with ``wait=True`` it waits for the pending one)."""
+        if not self.is_running():
+            return
+        proc = self.process
+        if self._stop_process is not proc:
+            self._stop_process = proc
+            proc.terminate()
+            self.stopping.emit()
+            self.message.emit("stopping: trech-ml is cancelling the job and removing unfinished "
+                              f"checkpoints (killed after {STOP_GRACE_MS // 1000} s if it has not exited)")
+            self._kill_timer.start(STOP_GRACE_MS)
+        if wait:
+            self._kill_timer.stop()
+            if not proc.waitForFinished(STOP_GRACE_MS):
+                proc.kill()
+                proc.waitForFinished(3000)
+
+    def _kill_if_running(self) -> None:
+        proc = self._stop_process
+        if proc is not None and proc is self.process and proc.state() != QProcess.NotRunning:
+            self.message.emit(f"trech-ml did not exit within {STOP_GRACE_MS // 1000} s of Stop; killed it")
+            proc.kill()
 
 
 class DraftInspector(QObject):
