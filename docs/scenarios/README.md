@@ -16,7 +16,7 @@ JavaScript bundles, reusable processes, molecular examples and scenario validati
 | [Independent process references](process_references.md) | NaCl interface and airflow comparisons and their limits. |
 | [Scenario bundles](scenario_bundles.md) | Physics roots and presentation/validation companions. |
 | [Reusable solution processes](solution_processes.md) | Process-library declarations, model bindings and units. |
-| [Single water molecule spectrum](water_molecule_spectrum.md) | The 300 K thermal ensemble of one water molecule, its vibrational spectrum and how it is graded against the force field's normal modes and measured fundamentals. |
+| [Single water molecule spectrum](water_molecule_spectrum.md) | One water molecule on an anharmonic valence force field: its 300 K thermal spectrum, its quasi-classical H₂O and D₂O fundamentals, and how both are graded against measured water. |
 | [Passive membrane efflux](testscenario_efflux.md) | Biological clearance comparison and scenario design. |
 | [Osmotic-dehydration design](testscenario_osmotic-todo.md) | Comparison, validation and membrane teacher harvest. |
 | [Pascal-principle design](testscenario_pascal-todo.md) | Original mechanics validation proposal and acceptance goals. |

@@ -3648,15 +3648,18 @@ class H2oMoleculeBondsStable(ValidationCase):
     name = "h2o_molecule_bonds_stable"
     description = (
         "Sputnik north-star item: a single H2O molecule, evolved by a classical "
-        "flexible-water MD integrator in the hook layer (the three nuclei bound "
-        "by harmonic O-H bonds + H-O-H angle, velocity-Verlet NVE), must stay "
+        "MD integrator in the hook layer (the three nuclei bound by an anharmonic "
+        "valence force field: Morse O-H bonds, coupled harmonic H-O-H angle; "
+        "velocity-Verlet NVE), must stay "
         "bound and energy-conserving over time -- 'stable without exploding'. "
         "Asserts the scenario's own validation: no bond ever exceeds 1.6x "
         "equilibrium, mean bond/angle stay near equilibrium (0.957 A / 104.52 "
         "deg), and total energy drifts <2% over the run. A 300 K thermal ensemble "
         "(8 Maxwell-Boltzmann replicas) then measures the vibrational spectrum: it must "
-        "match the force field's harmonic normal modes within 1% and keep measured "
-        "water's mode order; its gap to measured gas-phase fundamentals is reported."
+        "match the force field's harmonic normal modes and measured harmonic constants "
+        "within 1% and keep measured water's mode order. Quasi-classical trajectories "
+        "(one quantum in the excited mode, zero-point in the others) give H2O and D2O "
+        "fundamentals that must lie within 2% of measured gas-phase fundamentals."
     )
     category = "molecule"
 
@@ -3678,11 +3681,25 @@ class H2oMoleculeBondsStable(ValidationCase):
         sval = spectrum.get("validation") or {}
         peaks = spectrum.get("peaks_cm1") or {}
         gaps = sval.get("relative_gap_to_measured") or {}
-        spectrum_text = (" spectrum " + "/".join(f"{peaks.get(m, 0):.0f}" for m in
-                                                 ("symmetric_stretch", "bend", "antisymmetric_stretch"))
-                         + " cm-1 (gap to measured " + "/".join(f"{100 * gaps.get(m, 0):+.1f}%" for m in
+        # A classical 300 K spectrum measures harmonic frequencies: compare it with measured ones.
+        harmonic_gaps = sval.get("relative_gap_to_measured_harmonic") or {}
+        spectrum_text = (" 300 K spectrum " + "/".join(f"{peaks.get(m, 0):.0f}" for m in
+                                                       ("symmetric_stretch", "bend", "antisymmetric_stretch"))
+                         + " cm-1 (gap to measured harmonic " + "/".join(f"{100 * harmonic_gaps.get(m, 0):+.1f}%" for m in
                                                                ("symmetric_stretch", "bend", "antisymmetric_stretch"))
                          + ")") if peaks else " (no molecule_spectrum emit)"
+        fundamentals = _last_emit_payload(run, "molecule_fundamentals") or {}
+        fval = fundamentals.get("validation") or {}
+        for iso in ("H2O", "D2O"):
+            got = ((fundamentals.get("isotopologues") or {}).get(iso) or {}).get("fundamentals_cm1") or {}
+            fgaps = (fval.get(iso) or {}).get("relative_gap_to_measured") or {}
+            if got:
+                spectrum_text += (f"; {iso} fundamentals " + "/".join(f"{got.get(m, 0):.0f}" for m in
+                                                                      ("symmetric_stretch", "bend", "antisymmetric_stretch"))
+                                  + " cm-1 (" + "/".join(f"{100 * fgaps.get(m, 0):+.1f}%" for m in
+                                                         ("symmetric_stretch", "bend", "antisymmetric_stretch")) + ")")
+        if not fundamentals:
+            spectrum_text += " (no molecule_fundamentals emit)"
         return CaseResult(
             name=self.name, description=self.description, category=self.category,
             status="pass" if ok else "fail",
@@ -3701,10 +3718,19 @@ class H2oMoleculeBondsStable(ValidationCase):
                       "spectrum_peaks_cm1": peaks,
                       "spectrum_gap_to_harmonic": sval.get("max_abs_gap_to_harmonic"),
                       "spectrum_gap_to_measured": gaps,
-                      "ensemble_temperature_k": spectrum.get("temperature_kinetic_k")},
+                      "ensemble_temperature_k": spectrum.get("temperature_kinetic_k"),
+                      "fundamentals_cm1": {iso: ((fundamentals.get("isotopologues") or {}).get(iso) or {})
+                                           .get("fundamentals_cm1") for iso in ("H2O", "D2O")},
+                      "fundamentals_gap_to_measured": {iso: (fval.get(iso) or {}).get("max_abs_gap_to_measured")
+                                                       for iso in ("H2O", "D2O")}},
             expected="stable_without_exploding (bonds bounded near r0, energy drift <2%); "
-                     "thermal spectrum within 1% of the force field's harmonic modes, measured mode order",
-            references=["Measured H2O fundamentals 3657/1595/3756 cm-1 (Shimanouchi, NIST CCCBDB)",
+                     "thermal spectrum within 1% of the force field's harmonic modes and of measured "
+                     "harmonic constants, measured mode order; H2O and D2O quasi-classical "
+                     "fundamentals within 2% of measured",
+            references=["Measured H2O fundamentals 3657/1595/3756 cm-1 and D2O 2672/1178/2788 cm-1 "
+                        "(Shimanouchi, NIST CCCBDB)",
+                        "Measured harmonic constants (Benedict, Gailar & Plyler 1956)",
+                        "Harmonic valence force field (Hoy, Mills & Strey 1972)",
                         "Wilson GF normal-mode analysis of a bent XY2 molecule"])
 
 

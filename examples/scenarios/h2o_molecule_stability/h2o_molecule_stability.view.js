@@ -2,7 +2,7 @@
 TRECH_VIEWS["h2o_molecule_stability"] = {
 "frame0": function(DEG, DT, FRAME_EVERY, R0, THETA0, TOTAL_TICKS, molecule, obs, observer, state) { return observer.frame(Object.assign(molecule, {
         physicalTimeS: state.tick * DT * 1e-15,
-        phase: "NVE velocity-Verlet (flexible harmonic water)",
+        phase: "NVE velocity-Verlet (anharmonic valence water)",
         lengthUnit: "angstrom",
         upAxis: "y",
         legend: observer.legend([["O", observer.elementRgba.O], ["H", observer.elementRgba.H]]),
