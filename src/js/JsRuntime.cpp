@@ -4060,6 +4060,39 @@ static JSValue jsHookReact(JSContext* ctx, JSValueConst /*this_val*/, int argc,
     reportArbitration = JS_ToBool(ctx, rep) > 0;
     JS_FreeValue(ctx, rep);
   }
+  // Optional `odds` {channel: [probability this step | null, per element]}: driven odds from
+  // another engine method (a frozen learned-domain law) that replace the stages' final odds of
+  // every claimed element whose channels are all given (DiscreteTransitionRequest::
+  // drivenProbabilities). A channel left out, or null, leaves that element to its stages.
+  bool driving = false;
+  {
+    const std::size_t channelCount = request.channels.size();
+    JSValue odds = JS_GetPropertyStr(ctx, spec, "odds");
+    if (!JS_IsUndefined(odds) && !JS_IsNull(odds)) {
+      nlohmann::json j;
+      try { j = nlohmann::json::parse(jsonStringifyValue(ctx, odds)); } catch (const std::exception&) { j = nullptr; }
+      JS_FreeValue(ctx, odds);
+      if (!j.is_object()) {
+        releaseState();
+        return JS_ThrowTypeError(ctx, "ctx.react odds must be {channel: [probability per element]}");
+      }
+      request.drivenProbabilities.assign(request.elementCount * channelCount,
+                                         std::numeric_limits<double>::quiet_NaN());
+      for (auto& [name, column] : j.items()) {
+        std::size_t c = 0;
+        while (c < channelCount && request.channels[c].name != name) ++c;
+        if (c == channelCount || !column.is_array() || column.size() != request.elementCount) {
+          releaseState();
+          return JS_ThrowTypeError(ctx, "ctx.react odds.%s must be a declared channel with one probability per element", name.c_str());
+        }
+        for (std::size_t e = 0; e < request.elementCount; ++e)
+          if (column[e].is_number()) request.drivenProbabilities[e * channelCount + c] = column[e].get<double>();
+      }
+      driving = true;
+    } else {
+      JS_FreeValue(ctx, odds);
+    }
+  }
   if (request.routeByDomain && (!rivalCall.reference.empty() || !runtime->reactRivalArbitration.empty())) {
     for (const auto& channel : request.channels) rivalCall.fieldNames.push_back(channel.name);
     rivalCall.featureNames = request.speciesNames;
@@ -4139,6 +4172,11 @@ static JSValue jsHookReact(JSContext* ctx, JSValueConst /*this_val*/, int argc,
                     JS_NewInt64(ctx, run.hazardRenormalizedElements));
   JS_SetPropertyStr(ctx, result, "rngCallIndex",
                     JS_NewInt64(ctx, callIndex));
+  if (driving) {
+    JS_SetPropertyStr(ctx, result, "elementsDriven", JS_NewInt64(ctx, run.elementsDriven));
+    JS_SetPropertyStr(ctx, result, "drivenClamped", JS_NewInt64(ctx, run.drivenClamped));
+    JS_SetPropertyStr(ctx, result, "drivenRenormalized", JS_NewInt64(ctx, run.drivenRenormalized));
+  }
   JS_SetPropertyStr(ctx, result, "selection",
                     operatorSelectionToJs(ctx, selection));
   if (run.routing.active) {
@@ -4207,20 +4245,25 @@ static JSValue jsHookReact(JSContext* ctx, JSValueConst /*this_val*/, int argc,
     JS_SetPropertyStr(ctx, result, "elementChannels", fired);
   }
   if (reportHazards) {
+    // {channel: [probability | null per element]} from an element-major odds block.
     const std::size_t channelCount = request.channels.size();
-    JSValue hazards = JS_NewObject(ctx);
-    for (std::size_t c = 0; c < channelCount; ++c) {
-      JSValue column = JS_NewArray(ctx);
-      for (std::size_t e = 0; e < request.elementCount; ++e) {
-        const std::size_t at = e * channelCount + c;
-        const double p = at < run.channelProbabilities.size() ? run.channelProbabilities[at]
-                                                              : std::numeric_limits<double>::quiet_NaN();
-        JS_SetPropertyUint32(ctx, column, static_cast<uint32_t>(e),
-                             std::isfinite(p) ? JS_NewFloat64(ctx, p) : JS_NULL);
+    auto oddsToJs = [&](const std::vector<double>& block) {
+      JSValue hazards = JS_NewObject(ctx);
+      for (std::size_t c = 0; c < channelCount; ++c) {
+        JSValue column = JS_NewArray(ctx);
+        for (std::size_t e = 0; e < request.elementCount; ++e) {
+          const std::size_t at = e * channelCount + c;
+          const double p = at < block.size() ? block[at] : std::numeric_limits<double>::quiet_NaN();
+          JS_SetPropertyUint32(ctx, column, static_cast<uint32_t>(e),
+                               std::isfinite(p) ? JS_NewFloat64(ctx, p) : JS_NULL);
+        }
+        JS_SetPropertyStr(ctx, hazards, request.channels[c].name.c_str(), column);
       }
-      JS_SetPropertyStr(ctx, hazards, request.channels[c].name.c_str(), column);
-    }
-    JS_SetPropertyStr(ctx, result, "hazards", hazards);
+      return hazards;
+    };
+    JS_SetPropertyStr(ctx, result, "hazards", oddsToJs(run.channelProbabilities));
+    // With `odds`, the stages' own odds too: the declared operator as a same-call shadow.
+    if (driving) JS_SetPropertyStr(ctx, result, "operatorHazards", oddsToJs(run.operatorProbabilities));
   }
 
   JSValue trace = JS_NewArray(ctx);

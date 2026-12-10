@@ -37,7 +37,8 @@ dated record below, and queue its residuals in the same change.
 - **P2** · R2 · Domain routing beyond glass from sand: route a second family (lava lamp wax/carrier, membrane efflux) and measure routing domains from particle-derived rows rather than from the scenario's own labelled harvest; let elements outside every envelope queue a Geant4 experiment plan and a `trech arch` job for the uncovered regime. ([detail](#domain-routing-2026-11-18))
 - **P2** · R2 · Record each routed call's routing summary (rival sets, unnamed groups, per-element or per-pair group ids) in run outputs beside the `__cascade` traces, so Studio's detected-domains view needs no scenario emit. `ctx.interact` now routes pairs by their own context; also let it compose pair kinds from the elements' detected groups automatically. ([detail](#domain-routing-2026-11-18))
 - **P2** · R2 · Particle-derived teachers for the online domain learner. `ctx.learnDomains` now learns dynamically changing operator responses (furnace thermal law, lamp parcels, efflux transport), but every teacher is an authored or distilled operator. Feed Geant4-derived rows (CHNO observer, atomic tables) and grade the learned domains against held-out Geant4 runs. Expose the TorchScript specialist index in engine traces and turn recurring uncovered regimes into experiment requests. ([detail](#online-response-domain-learning-2026-11-18))
-- **P2** · R3 · Closed-loop deployment of learned-domain operators beyond the furnace thermal law and efflux transport (landed 2026-11-22) and the lava lamp (measured 2026-11-28, fails): chemistry (`ctx.react` hazards) behind a paired observer gate (the furnace learns the chemistry odds since 2026-12-09, from `report_hazards`; deploying them is open), with compounding error measured over long horizons, not only per step. The efflux learner saturated the 24-domain capacity: decide whether capacity should grow with evidence or whether merges should be stricter. ([detail](#lava-lamp-closed-loop-deployment-2026-11-28))
+- **P2** · R3 · Closed-loop deployment of learned-domain operators beyond the furnace thermal law and efflux transport (landed 2026-11-22) and the lava lamp (measured 2026-11-28, fails): chemistry (`ctx.react` hazards) behind a paired observer gate (the furnace learns the chemistry odds since 2026-12-09, from `report_hazards`, and deploys them through `ctx.react` `odds` since 2026-12-10: 16/16 at a held-out 1820 K, per-tick glass gap ≤ 0.31%; open: a chemistry teacher the learner cannot fit exactly, so the gate's power is shown), with compounding error measured over long horizons, not only per step. The efflux learner saturated the 24-domain capacity: decide whether capacity should grow with evidence or whether merges should be stricter. ([detail](#lava-lamp-closed-loop-deployment-2026-11-28))
+- **P3** · R4 · The domain learner's predictor choice adds residual networks to domains whose target is exactly affine: the five-run furnace chemistry learner (2026-12-10) took `ridge+mlp` in three domains and misses the clamped affine operator odds by up to 0.059 per step, where a one-run pure-ridge learner matches to 1e-9. Prefer the ridge law when its prequential error is already at round-off, or penalise a residual network's added variance. ([detail](#furnace-chemistry-odds-deployed-2026-12-10))
 - **P2** · R3 · The lava lamp's trust-gated closed loop (2026-11-28) no longer runs away (340 K: wax ends at 307.3 K against 309.1 K authored, learner drives 85% of parcel-frames), but `lava_lamp_domain_learner_deploy_closed_loop` still fails 19/23: the per-frame gap over learned rows is 0.10 K/s and 0.59 mm/s against the pooled law's open-loop 0.0226 / 0.239, the temperature gap by third is flat but not falling (0.566 → 0.568 K), and the molten-fraction range differs by 0.116 (tolerance 0.10). Ungated, the pooled law alone also runs away (318 K → 395 K). Next, in the engine: a learned law that keeps a restoring response outside its hull (a structural prior or a basis discovered from the members' differences), a multi-frame rollout error in the campaign's selection, and debiting the carrier with the learned exchange. At 318 K the gate hands every parcel back, so that run says nothing about the learner. ([detail](#lava-lamp-closed-loop-deployment-2026-11-28))
 - **P2** · R4 · Calibrate the learner's `predictionStd`: the ±1.96σ interval covers 99% of rows in-run but 70–88% under transfer (furnace 1820 K, lamp 318 K), while on the efflux held-out seed it over-covers (~99.5%, bands too wide); add per-domain conformal half-widths from held-out calls and carry them into a deployed state. ([detail](#online-response-domain-learning-2026-11-18))
 - **P3** · R4 · The arbiter's standard-error margin ignores the bias of an error law under transfer. Restored frozen arbiters lost a little against the single-row margin it replaced (same regime 0.0928 → 0.0952 run RMSE, first window 0.1619 → 0.1661; offline-surrogate run 0.0459 → 0.0464), where the earlier run's prequential spread also carried how far its error laws missed. Add a held-out bias term per law (or the law's prequential error of its mean, per call) to the margin and grade it on `trech_field_evolution_cross_run` and `_surrogate`. ([detail](#learned-policy-hysteresis-2026-12-05))
@@ -57,6 +58,34 @@ dated record below, and queue its residuals in the same change.
 - **P2** · R2 · Turn distilled/illustrative maps into Geant4-trained response models (the 2026-10-18 change removed fabricated inputs only). ([detail](#2026-10-18--real-input-dependencies-and-continued-3d-replay-parity))
 
 <a name="learned-policy-hysteresis-2026-12-05"></a>
+
+## Furnace chemistry odds deployed (2026-12-10)
+
+- [x] `ctx.react` `odds` {channel: [probability | null]} (`DiscreteTransitionRequest::
+  drivenProbabilities`): another engine method's odds replace a claimed element's final odds
+  (clamped, renormalised above 1); `null` or a missing channel leaves the stages' odds. The
+  stages' odds come back as `operatorHazards`; `elementsDriven`, `drivenClamped`,
+  `drivenRenormalized` count. Odds equal to the stages' reproduce the undriven call exactly.
+  Tests: `test_discrete_transition` (6 checks), `test_js_runtime` (driven element, operator
+  shadow, refused column).
+- [x] `glass_from_sand` `learn_domains=deploy` with `chemistry_learner_model` drives the chemistry
+  draws from the frozen learner, trust-gated (`withhold_extrapolated`); `deploy` drives whichever
+  laws it is given. `learn` warm-starts the chemistry learner and exports its rows on the final
+  call. The summary gains `domain_learning.drives`, `.chemistry_shadow` and a per-tick
+  `trajectory`. Committed learner: `data/glass_furnace_domain_learner/chemistry.json` (5 runs,
+  1500–1880 K, 16 domains; `tools/torch/build_furnace_chemistry_learner.py`).
+- [x] `glass_chemistry_learner_deploy_held_out_1820k` passes 16/16: driven 99.8%, odds RMSE
+  4.2e-4 / 3.1e-4 / 1.8e-5 (soda, lime, fusion), per-tick glass gap ≤ 0.31% and CO2 gap ≤ 0.21%
+  over 150 ticks, end state identical (648 glass units).
+- [ ] Residual (queued): every trained chemistry operator is one clamped affine layer, so ridge
+  domains reproduce it exactly (a learner trained at 1500 K alone matches at 1820 K to 1e-9 and
+  its deployed run is identical): the deploy validates the pathway, not learner skill, and no
+  negative control has made the gate fail. Grade it against a teacher the learner cannot fit
+  exactly (the reference family's nonlinear map, or Geant4-derived or measured rates) and a
+  perturbed-odds control.
+- [ ] Residual (queued): the five-run warm-started learner chose residual networks in three
+  domains for that affine target and is less exact than the one-run learner (worst step 0.059 in
+  early calcination against 1e-9).
 
 ## Furnace chemistry odds learned online (2026-12-09)
 

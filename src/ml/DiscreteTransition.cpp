@@ -804,14 +804,45 @@ DiscreteTransitionResult DiscreteTransition::react(
   }
 
   // The odds each element is drawn with (reported; consumes no RNG).
-  result.channelProbabilities.assign(elementCount * channelCount, std::numeric_limits<double>::quiet_NaN());
-  for (std::size_t e = 0; e < elementCount; ++e) {
-    if (!claimed[e] || !result.hazardSchemaValid) continue;
-    for (std::size_t c = 0; c < channelCount; ++c) {
-      result.channelProbabilities[e * channelCount + c] =
-          drawable[e] && scoreSumOf[e] > 0.0 ? eventHazardOf[e] * scoresOf[e * channelCount + c] / scoreSumOf[e] : 0.0;
+  auto reportOdds = [&](std::vector<double>* out) {
+    out->assign(elementCount * channelCount, std::numeric_limits<double>::quiet_NaN());
+    for (std::size_t e = 0; e < elementCount; ++e) {
+      if (!claimed[e] || !result.hazardSchemaValid) continue;
+      for (std::size_t c = 0; c < channelCount; ++c) {
+        (*out)[e * channelCount + c] =
+            drawable[e] && scoreSumOf[e] > 0.0 ? eventHazardOf[e] * scoresOf[e * channelCount + c] / scoreSumOf[e] : 0.0;
+      }
+    }
+  };
+
+  // Driven odds replace a claimed element's final odds (after balance, so a driven law that
+  // learned the drawn odds is not balanced twice). The stages' odds are kept for grading.
+  const std::vector<double>& driven = request.drivenProbabilities;
+  if (!driven.empty() && driven.size() == elementCount * channelCount && result.hazardSchemaValid) {
+    reportOdds(&result.operatorProbabilities);
+    for (std::size_t e = 0; e < elementCount; ++e) {
+      if (!claimed[e]) continue;
+      const double* row = &driven[e * channelCount];
+      if (!std::all_of(row, row + channelCount, [](double v) { return std::isfinite(v); })) continue;
+      double* scores = &scoresOf[e * channelCount];
+      double sum = 0.0;
+      for (std::size_t c = 0; c < channelCount; ++c) {
+        const double p = std::min(1.0, std::max(0.0, row[c]));
+        if (p != row[c]) ++result.drivenClamped;
+        sum += (scores[c] = p);
+      }
+      if (sum > 1.0) {
+        ++result.drivenRenormalized;
+        for (std::size_t c = 0; c < channelCount; ++c) scores[c] /= sum;
+        sum = 1.0;
+      }
+      scoreSumOf[e] = sum;
+      eventHazardOf[e] = std::min(1.0, sum);
+      drawable[e] = sum > 0.0 ? 1 : 0;
+      ++result.elementsDriven;
     }
   }
+  reportOdds(&result.channelProbabilities);
 
   for (std::size_t e = 0; e < elementCount; ++e) {
     if (!drawable[e]) continue;

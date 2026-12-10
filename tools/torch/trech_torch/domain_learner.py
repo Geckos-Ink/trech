@@ -74,13 +74,15 @@ def sha256(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def extract(runs: List[Path], learner: str, out: Path, keep_rows: bool) -> dict:
-    state = final_state(runs[-1], learner)
+def extract(runs: List[Path], learner: str, out: Path, keep_rows: bool,
+            tag: str = "domain_learning") -> dict:
+    state = final_state(runs[-1], learner, tag)
     if not keep_rows:
         state = strip_rows(state)
     state["provenance"] = {
         "tool": "trech_torch.domain_learner extract",
         "learner": learner,
+        "emit_tag": tag,
         "runs": [str(r) for r in runs],
         "final_run_emits_sha256": sha256(runs[-1] / "trech_hook_emits.jsonl"),
         "rows_kept": keep_rows,
@@ -343,6 +345,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     e.add_argument("--learner", required=True)
     e.add_argument("--out", type=Path, required=True)
     e.add_argument("--keep-rows", action="store_true")
+    e.add_argument("--tag", default="domain_learning",
+                   help="emit tag that carries the learner's full report (e.g. domain_learning_chemistry)")
     r = sub.add_parser("replay")
     r.add_argument("--state", type=Path, required=True)
     r.add_argument("--run", type=Path, required=True)
@@ -360,7 +364,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     if args.command == "budget":
         print(json.dumps(engine_budget(args.binary, args.features, args.targets), indent=2))
     elif args.command == "extract":
-        state = extract(args.runs, args.learner, args.out, args.keep_rows)
+        state = extract(args.runs, args.learner, args.out, args.keep_rows, args.tag)
         print(json.dumps({"out": str(args.out), "domains": len(state["leaves"]), "calls": state["calls"]}))
     elif args.command == "replay":
         state = json.loads(args.state.read_text())

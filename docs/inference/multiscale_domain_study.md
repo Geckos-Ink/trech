@@ -133,6 +133,38 @@ The suite's `glass_domain_learning_unlabelled` case requires a gain of at least 
 and purity of at least 0.9. These odds are learned only; driving the draw from the frozen learner
 is the next step ([inference roadmap](../../AGENTS/engine/inference/ROADMAP.md#priority-queue)).
 
+**Deploying the chemistry odds (2026-12-10).** A frozen chemistry learner now drives the draws.
+It was learned in five warm-started `learn` runs at 1500, 1600, 1700, 1750 and 1880 K (16 domains
+over 3,000 calls), published as
+[`data/glass_furnace_domain_learner/chemistry.json`](../../data/glass_furnace_domain_learner/chemistry.json)
+by `tools/torch/build_furnace_chemistry_learner.py`, and deployed at the held-out 1820 K with
+`learn_domains=deploy` and `chemistry_learner_model`. Each sub-step the learner predicts every
+cell's odds and `ctx.react` draws with them through its new `odds` input. The engine still owns the
+seeded draw, availability and conservation. The learner's trust gate (`withhold_extrapolated`)
+publishes `null` for a cell it would extrapolate on, and that cell stays with the declared
+operator. The same call returns the operator's own odds (`operatorHazards`), so the shadow costs
+no second call. Thermal state and conduction stay declared.
+
+The paired runs share a seed, so wherever the two laws give equal odds they draw identically. At
+1820 K the learner drove 99.8% of the cell-steps the operator claims. Its per-step odds error was
+small: RMSE 4.2 × 10⁻⁴ (soda calcination), 3.1 × 10⁻⁴ (lime) and 1.8 × 10⁻⁵ (fusion), almost all
+in the first third of the run, with a worst single step of 0.059. Over the 150 output ticks the
+glass units never left the declared run's by more than 0.31% of the final yield (tick 32), and the
+released CO₂ by more than 0.21%. Every end-state observable matched exactly: 648 glass units,
+first glass at the same tick. The suite case `glass_chemistry_learner_deploy_held_out_1820k`
+passes 16/16. Its gates (every operator tolerance, a 5% per-tick trajectory band, 90% driven, odds
+RMSE at most half the pooled law's) were fixed before the first held-out run.
+
+Read this result for what it shows. Each trained chemistry operator is one affine layer of
+temperature and the inferred onsets, clamped to [0, 1], so a ridge domain can reproduce its odds
+exactly. A learner trained at 1500 K alone does so at 1820 K to 10⁻⁹, and its deployed run is
+identical to the declared one. The deploy therefore validates the pathway: driven odds, the trust
+gate, the same-call shadow and the per-tick comparison. It does not test the learner on a hard
+law, and that negative control could not make the gate fail. The five-run learner is less exact
+than the one-run learner because it chose residual networks in three domains for an affine
+target. Both points are queued in the
+[inference roadmap](../../AGENTS/engine/inference/ROADMAP.md#priority-queue).
+
 ### Glass furnace campaign: learn, freeze, deploy at held-out temperatures
 
 [`study_domain_learning.py`](../../tools/torch/study_domain_learning.py) ran five whole training runs

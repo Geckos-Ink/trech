@@ -132,6 +132,15 @@ struct DiscreteTransitionRequest {
   // the pre-arbitration behaviour (the last rival to run sets each hazard
   // output). Draws happen after the choice, once per cell in cell order.
   std::function<void(std::vector<RivalCandidates>&)> arbitrateRivals;
+  // Optional driven odds (element-major, elementCount x channels): the probability each channel
+  // fires this step, from another engine method (a frozen learned-domain law) that stands in for
+  // the stages. An element is driven when its stages claimed it, the hazard schema is valid and
+  // every one of its channel values is finite; its final odds (after clamping, renormalisation,
+  // arbitration and detailed balance) are then replaced by the driven ones, each clamped to
+  // [0, 1] and renormalised when they sum above 1. Every other element keeps its stages' odds,
+  // and an unclaimed element is never drawn. The engine still owns the seeded draw, availability
+  // and conservation. Empty = no driving (the existing behaviour).
+  std::vector<double> drivenProbabilities;
 };
 
 struct DiscreteTransitionResult {
@@ -171,6 +180,13 @@ struct DiscreteTransitionResult {
   // the draw used. 0 for an element whose chemistry was claimed but cannot draw; NaN for an
   // element no stage claimed (it is never drawn). Sized whenever the topology is valid.
   std::vector<double> channelProbabilities;
+  // With drivenProbabilities: the odds the stages produced for every element before driving (the
+  // declared operator's odds, laid out as channelProbabilities), so the caller can grade the
+  // driven law against it in the same call. Empty without driving.
+  std::vector<double> operatorProbabilities;
+  std::size_t elementsDriven = 0;        // elements whose draw used the driven odds
+  std::size_t drivenClamped = 0;         // driven values outside [0, 1], clamped
+  std::size_t drivenRenormalized = 0;    // driven elements whose odds summed above 1
   // Overlapping rival candidates handed to arbitrateRivals (with the choices).
   std::vector<RivalCandidates> rivals;
 };

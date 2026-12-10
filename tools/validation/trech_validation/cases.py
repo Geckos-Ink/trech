@@ -54,6 +54,7 @@ RUN_GLASS_FROM_SAND_HOT_DOMAIN = "out_glass_from_sand_hot_domain"
 RUN_GLASS_FROM_SAND_HIGH = "out_glass_from_sand_precision_high"
 RUN_GLASS_FROM_SAND_LEARN = "out_glass_from_sand_learn_domains"
 RUN_GLASS_FROM_SAND_HOT_DEPLOY = "out_glass_from_sand_hot_learned_deploy"
+RUN_GLASS_FROM_SAND_HOT_CHEMISTRY_DEPLOY = "out_glass_from_sand_hot_chemistry_deploy"
 RUN_LAVA_LAMP = "out_lava_lamp"
 RUN_LAVA_LAMP_README = "out_lava_lamp_readme_10m"
 RUN_LAVA_LAMP_HORIZON = "out_lava_lamp_horizon_60s"
@@ -6194,6 +6195,102 @@ class GlassDomainLearnerDeployHeldOut(ValidationCase):
                    "metrology. Conduction and chemistry stay declared."])
 
 
+class GlassChemistryLearnerDeployHeldOut(ValidationCase):
+    """A frozen learned-domain chemistry law drives a held-out furnace's draws."""
+
+    name = "glass_chemistry_learner_deploy_held_out_1820k"
+    category = "chemistry"
+    model = "data/glass_furnace_domain_learner/chemistry.json"
+    # Odds gates: half the pooled single law's whole-run prequential RMSE of the 2026-12-09 learn
+    # run (soda 0.0187, lime 0.0140, fusion 0.0037), fixed before the first held-out run.
+    ODDS_RMSE = {"soda_calcination": 0.009, "lime_calcination": 0.007, "glass_fusion": 0.0018}
+    TRAJECTORY_RELATIVE = 0.05
+    description = (
+        "glass_from_sand at 1820 K (never used for learning) with learn_domains=deploy and only a "
+        "chemistry_learner_model: the committed frozen learner of the chemistry step odds (five "
+        "warm-started training runs at 1500-1880 K) drives every ctx.react draw it is trusted on, "
+        "naming no material; the engine withholds cells the learner flags as extrapolating, which "
+        "stay with the declared operator. ctx.react returns the declared operator's odds of the "
+        "same call as a shadow. Gates: at least 90% of the cell-steps the operator claims are "
+        "driven; the per-step odds RMSE per channel stays at most half the pooled law's; against "
+        "the declared 1820 K run of the same seed, every created-product and temperature "
+        "observable stays within the scenario's operator tolerances, and at every output tick the "
+        "glass units and released CO2 stay within 5% of the declared run's final values, so a "
+        "drift compounding over the 150-tick horizon fails even if the end state recovers; every "
+        "scenario check passes."
+    )
+
+    def required_runs(self) -> List[str]:
+        return [RUN_GLASS_FROM_SAND_HOT, RUN_GLASS_FROM_SAND_HOT_CHEMISTRY_DEPLOY]
+
+    def evaluate(self, ctx: "RunContext") -> CaseResult:
+        for name in self.required_runs():
+            if _need_run(ctx, name) is None:
+                return _skip(self.name, self.description, self.category, name)
+        declared = _last_emit_payload(_need_run(ctx, RUN_GLASS_FROM_SAND_HOT), "glass_furnace_summary") or {}
+        deployed = _last_emit_payload(_need_run(ctx, RUN_GLASS_FROM_SAND_HOT_CHEMISTRY_DEPLOY),
+                                      "glass_furnace_summary") or {}
+        learning = deployed.get("domain_learning") or {}
+        shadow = learning.get("chemistry_shadow") or {}
+        d_block = declared.get("operator_vs_reference") or {}
+        r_block = deployed.get("operator_vs_reference") or {}
+        tolerances = d_block.get("tolerances") or {}
+        d_obs, r_obs = d_block.get("observables") or {}, r_block.get("observables") or {}
+        gaps: Dict[str, float] = {}
+        checks: Dict[str, bool] = {}
+        for key, limit in sorted(tolerances.items()):
+            name, kind = key.rsplit("_", 1)
+            ref, val = d_obs.get(name), r_obs.get(name)
+            if not isinstance(ref, (int, float)) or not isinstance(val, (int, float)):
+                checks[key] = False
+                continue
+            gap = abs(val - ref) if kind == "absolute" else abs(val - ref) / max(1e-12, abs(ref))
+            gaps[key] = round(gap, 6)
+            checks[key] = gap <= float(limit)
+        # Compounding: the per-tick product gap over the whole horizon, and its mean by third.
+        horizon: Dict[str, dict] = {}
+        for series in ("glass_units", "released_co2"):
+            a = (declared.get("trajectory") or {}).get(series) or []
+            b = (deployed.get("trajectory") or {}).get(series) or []
+            if not a or len(a) != len(b):
+                checks[f"{series}_trajectory_recorded"] = False
+                continue
+            scale = max(1e-12, abs(a[-1]))
+            rel = [abs(x - y) / scale for x, y in zip(a, b)]
+            n = len(rel)
+            thirds = [rel[i * n // 3:(i + 1) * n // 3] for i in range(3)]
+            horizon[series] = {"max_relative_gap": round(max(rel), 6),
+                               "tick_of_max": int(rel.index(max(rel))) + 1,
+                               "mean_relative_gap_by_third": [round(sum(t) / max(len(t), 1), 6) for t in thirds],
+                               "final_relative_gap": round(rel[-1], 6)}
+            checks[f"{series}_within_5pct_every_tick"] = max(rel) <= self.TRAJECTORY_RELATIVE
+        rmse = shadow.get("rmse") or {}
+        checks["deploy_mode"] = learning.get("mode") == "deploy" and \
+            str((learning.get("drives") or {}).get("chemistry", "")).startswith("learned_domains") and \
+            (learning.get("drives") or {}).get("thermal") == "declared_operator"
+        checks["driven_at_least_90pct"] = (shadow.get("driven_fraction") or 0.0) >= 0.9
+        for channel, limit in self.ODDS_RMSE.items():
+            value = rmse.get(channel)
+            checks[f"odds_rmse_{channel}"] = isinstance(value, (int, float)) and value <= limit
+        checks["scenario_checks_pass"] = bool(deployed.get("validation")) and all(deployed["validation"].values())
+        ok = all(checks.values())
+        glass = horizon.get("glass_units") or {}
+        return CaseResult(
+            name=self.name, description=self.description, category=self.category,
+            status="pass" if ok else "fail",
+            summary=(f"checks={sum(checks.values())}/{len(checks)} driven={shadow.get('driven_fraction')} "
+                     f"odds RMSE={rmse}; glass {d_obs.get('glass_units')}->{r_obs.get('glass_units')}, "
+                     f"max per-tick gap {glass.get('max_relative_gap')} at tick {glass.get('tick_of_max')}"),
+            measured={"checks": checks, "gaps": gaps, "horizon": horizon, "shadow": shadow},
+            expected={"tolerances": tolerances, "odds_rmse": self.ODDS_RMSE,
+                      "trajectory_relative_gap": f"<= {self.TRAJECTORY_RELATIVE} at every tick",
+                      "driven_fraction": ">= 0.9"},
+            notes=["The learned law replaces a trained chemistry operator family distilled from an "
+                   "illustrative map; agreement measures operator migration through unlabelled "
+                   "domains, not glass chemistry. Thermal state and conduction stay declared. Both "
+                   "runs share the seed but draw differently wherever the odds differ."])
+
+
 class EffluxDomainLearnerDeploy(ValidationCase):
     """A frozen learned-domain transport law drives the efflux bath in closed loop."""
 
@@ -6505,6 +6602,7 @@ ALL_CASES: List[ValidationCase] = [
     GlassDomainRoutingAtTransition(),
     GlassDomainLearningUnlabelled(),
     GlassDomainLearnerDeployHeldOut(),
+    GlassChemistryLearnerDeployHeldOut(),
     EffluxDomainLearnerDeploy(),
     LavaLampDomainLearnerDeploy(),
     GlassChargeRefinement(),

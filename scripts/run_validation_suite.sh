@@ -502,6 +502,12 @@ if [[ "${SKIP_SCENARIOS}" != "1" ]]; then
       --param furnace_temperature_k=1820 --param learn_domains='"deploy"' \
       --param domain_learner_model='"data/glass_furnace_domain_learner/thermal.json"' \
       --output "${RUNS_DIR}/out_glass_from_sand_hot_learned_deploy" >/dev/null 2>&1
+    echo "  - glass_from_sand at 1820 K, chemistry draws driven by the frozen learned-domain odds"
+    rm -rf "${RUNS_DIR}/out_glass_from_sand_hot_chemistry_deploy"
+    trech_run examples/scenarios/glass_from_sand/glass_from_sand.js \
+      --param furnace_temperature_k=1820 --param grouping='"declared"' --param learn_domains='"deploy"' \
+      --param chemistry_learner_model='"data/glass_furnace_domain_learner/chemistry.json"' \
+      --output "${RUNS_DIR}/out_glass_from_sand_hot_chemistry_deploy" >/dev/null 2>&1
 
     echo "  - glass_from_sand high precision (invariant stoichiometric charge)"
     rm -rf "${RUNS_DIR}/out_glass_from_sand_precision_high"

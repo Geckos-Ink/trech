@@ -1795,6 +1795,21 @@ globalThis.TRECH_HOOKS = {onInit() { return {override: {
              "water,hydrogen,oxygen,badValid:bad?bad.transitionSchemaValid:null,"
              "badInferences:bad?bad.inferenceCount:-1,badDraws:bad?bad.drawCount:-1,"
              "badWater});\n";
+      // Driven odds: element 0 is driven to never react, element 1 (a null channel) keeps the
+      // operator's certain electrolysis; the operator's odds come back as operatorHazards.
+      out << " const w2=[2,2],h2=[0,0],o2=[0,0];\n";
+      out << " const spec2=(odds)=>({dt:1,species:[\"water\",\"hydrogen\",\"oxygen\"],\n";
+      out << "  state:{water:w2,hydrogen:h2,oxygen:o2},context:{drive:1},report_hazards:true,odds,\n";
+      out << "  operator_role:\"discrete_reaction\",element_kind:\"reaction_site\",\n";
+      out << "  channels:[\n";
+      out << "   {name:\"electrolysis\",delta:{water:-2,hydrogen:2,oxygen:1}},\n";
+      out << "   {name:\"combustion\",delta:{water:2,hydrogen:-2,oxygen:-1}}],\n";
+      out << "  conservation:[{name:\"H_atoms\",coefficients:{water:2,hydrogen:2}},\n";
+      out << "   {name:\"O_atoms\",coefficients:{water:1,oxygen:2}}]});\n";
+      out << " const d=ctx.react(spec2({electrolysis:[0,null],combustion:[0,0]}));\n";
+      out << " let oddsFlag=null; try{ctx.react(spec2({nope:[1,1]}));}catch(e){oddsFlag=String(e.message);}\n";
+      out << " ctx.emit(\"driven\",{n:d?d.elementsDriven:null,odds:d?d.hazards:null,"
+             "op:d?d.operatorHazards:null,w2,h2,o2,oddsFlag});\n";
       out << "}};\n";
     }
     trech::JsRuntime js;
@@ -1805,13 +1820,28 @@ globalThis.TRECH_HOOKS = {onInit() { return {override: {
     reactCtx.eventId = 0;
     const auto report =
         js.dispatchHook("onEventEnd", reactCtx, nullptr, false);
-    failures += expect(report.predictCount == 2,
+    // Two calls infer here (the react call and the driven-odds call), two elements each.
+    failures += expect(report.predictCount == 4,
                        "Expected ctx.react to count one inference per element.");
-    failures += expect(report.starvedCount == 2 && report.scaleMismatchCount == 2 &&
+    failures += expect(report.starvedCount == 4 && report.scaleMismatchCount == 4 &&
                            report.outOfDomainCount == 0,
                        "Expected react density unions/off-band counts without OOD or invalid-call counts.");
     const auto emits = js.takeEmittedRecords();
-    failures += expect(emits.size() == 1, "Expected one ctx.react emit.");
+    failures += expect(emits.size() == 2, "Expected the ctx.react and driven-odds emits.");
+    for (const auto& record : emits) {
+      if (record.tag != "driven") continue;
+      const std::string& payload = record.payloadJson;
+      failures += expect(payload.find("\"n\":1") != std::string::npos &&
+                             payload.find("\"odds\":{\"electrolysis\":[0,1],\"combustion\":[0,0]}") != std::string::npos &&
+                             payload.find("\"op\":{\"electrolysis\":[1,1],\"combustion\":[0,0]}") != std::string::npos,
+                         "Expected odds to drive element 0 only and operatorHazards to keep the stages' odds.");
+      failures += expect(payload.find("\"w2\":[2,0]") != std::string::npos &&
+                             payload.find("\"h2\":[0,2]") != std::string::npos &&
+                             payload.find("\"o2\":[0,1]") != std::string::npos,
+                         "Expected the driven element untouched and the operator element to react.");
+      failures += expect(payload.find("odds.nope must be a declared channel") != std::string::npos,
+                         "Expected an odds column naming no channel to be refused.");
+    }
     if (!emits.empty()) {
       const std::string& payload = emits[0].payloadJson;
       failures += expect(
@@ -1853,9 +1883,10 @@ globalThis.TRECH_HOOKS = {onInit() { return {override: {
         js.dispatchHook("onEventEnd", reactCtx, nullptr, false);
     const auto replayEmits = js.takeEmittedRecords();
     failures += expect(
-        replayReport.predictCount == 2 && !emits.empty() &&
-            replayEmits.size() == 1 &&
-            replayEmits[0].payloadJson == emits[0].payloadJson,
+        replayReport.predictCount == 4 && emits.size() == 2 &&
+            replayEmits.size() == 2 &&
+            replayEmits[0].payloadJson == emits[0].payloadJson &&
+            replayEmits[1].payloadJson == emits[1].payloadJson,
         "Expected identical hook identity/seed to replay ctx.react byte-for-byte.");
 
     trech::HookRuntimeContext strictReact = reactCtx;

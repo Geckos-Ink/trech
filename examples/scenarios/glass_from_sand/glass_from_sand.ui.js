@@ -77,7 +77,9 @@ TRECH_PARAMETERS({
                "second learner does the same for the chemistry step odds (ctx.react " +
                "report_hazards); state is unchanged. deploy = a frozen learner (domain_learner_model) drives the thermal " +
                "update in place of the per-material operators, with the declared operator run " +
-               "as a shadow to measure its error. evaluate = the frozen learner is graded on the " +
+               "as a shadow to measure its error; a frozen chemistry learner (chemistry_learner_model) " +
+               "drives the chemistry draw the same way, trust-gated (cells it flags as extrapolating " +
+               "stay with the declared operator). evaluate = the frozen learner is graded on the " +
                "declared trajectory without driving it (held-out prequential error).",
   default: "off", choices: ["off", "learn", "evaluate", "deploy"]
 }, {type: "choice"}); },
@@ -85,6 +87,11 @@ TRECH_PARAMETERS({
   type: "string", default: "", group: "Inference", label: "Domain learner state",
   description: "trech_domain_learner_v1 state: warm start for learn, the frozen model for deploy. " +
                "Repository-relative unless absolute."
+}; },
+"chemistry_learner_model": function() { return {
+  type: "string", default: "", group: "Inference", label: "Chemistry learner state",
+  description: "trech_domain_learner_v1 state of the chemistry step odds: warm start for learn, the " +
+               "frozen law that drives the chemistry draw for deploy. Repository-relative unless absolute."
 }; },
 "engine_field_evolution": function() { return {
   type: "boolean", label: "Validate engine field methods", group: "Inference", default: true,

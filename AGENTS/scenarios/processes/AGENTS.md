@@ -22,7 +22,12 @@ class; agreement with it is computed afterwards. Learning runs raise `maxEmitPay
 (the final state carries reservoir rows). The committed state
 [`data/glass_furnace_domain_learner/`](../../../data/glass_furnace_domain_learner) comes from
 `tools/torch/study_domain_learning.py --scenario furnace`; validation cases
-`glass_domain_learning_unlabelled` and `glass_domain_learner_deploy_held_out_1820k`.
+`glass_domain_learning_unlabelled` and `glass_domain_learner_deploy_held_out_1820k`. The chemistry
+step odds have their own state, `chemistry.json` (`chemistry_learner_model`, 2026-12-10, built by
+`tools/torch/build_furnace_chemistry_learner.py`): `learn` warm-starts from it, and `deploy` lets it
+drive the `ctx.react` draws through `odds`, with the learner's trust gate handing extrapolating
+cells back to the operator and the operator's own odds of the same call as the shadow
+(`glass_chemistry_learner_deploy_held_out_1820k`). `deploy` drives whichever laws it is given.
 
 Read the root principles and the parent handbook first; then open only the subcategory relevant to the task. Source paths and shell commands in code spans/blocks are repository-relative unless stated otherwise; Markdown links resolve from this file.
 

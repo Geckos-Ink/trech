@@ -10,6 +10,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <limits>
 #include <string>
 #include <vector>
 
@@ -102,6 +103,62 @@ int main() {
   failures += expect(
       directResult.state == std::vector<std::int64_t>({0, 2, 1, 1, 0, 0}),
       "stoichiometry should apply atomically without negative species");
+
+  // Driven odds (a frozen learned law standing in for the stages): they replace a claimed
+  // element's final odds, the stages' odds are kept for grading, and the engine still owns the
+  // draw, availability and conservation.
+  {
+    const double nan = std::numeric_limits<double>::quiet_NaN();
+    auto same = directRequest;
+    same.drivenProbabilities = {1.0, 0.0, 1.0, 0.0};
+    const auto sameResult = direct.react(same);
+    failures += expect(sameResult.state == directResult.state &&
+                           sameResult.elementChannels == directResult.elementChannels &&
+                           sameResult.drawCount == directResult.drawCount &&
+                           sameResult.elementsDriven == 2 &&
+                           sameResult.operatorProbabilities == directResult.channelProbabilities,
+                       "odds equal to the stages' draw exactly as the stages do");
+    auto partial = directRequest;
+    partial.drivenProbabilities = {0.0, 0.0, nan, 0.0};
+    const auto partialResult = direct.react(partial);
+    failures += expect(partialResult.elementsDriven == 1 && partialResult.drawCount == 1 &&
+                           partialResult.channelProbabilities == std::vector<double>({0.0, 0.0, 1.0, 0.0}) &&
+                           partialResult.operatorProbabilities == std::vector<double>({1.0, 0.0, 1.0, 0.0}) &&
+                           partialResult.state == directRequest.state &&
+                           partialResult.rejectedAvailability == 1,
+                       "zero driven odds draw nothing; an element with a missing channel keeps its "
+                       "stages' odds");
+    auto bounded = directRequest;
+    bounded.drivenProbabilities = {0.9, 0.6, 1.5, -0.2};
+    const auto boundedResult = direct.react(bounded);
+    failures += expect(boundedResult.drivenClamped == 2 && boundedResult.drivenRenormalized == 1 &&
+                           std::abs(boundedResult.channelProbabilities[0] - 0.6) < 1e-15 &&
+                           std::abs(boundedResult.channelProbabilities[1] - 0.4) < 1e-15 &&
+                           boundedResult.channelProbabilities[2] == 1.0 &&
+                           boundedResult.channelProbabilities[3] == 0.0,
+                       "driven odds are clamped to [0, 1] and renormalised above a sum of 1");
+    bool conserved = true;
+    for (std::size_t e = 0; e < 2; ++e) {
+      const auto* x = &boundedResult.state[3 * e];
+      conserved = conserved && x[0] >= 0 && x[1] >= 0 && x[2] >= 0 &&
+                  2 * x[0] + 2 * x[1] == 2 * directRequest.state[3 * e] &&
+                  x[0] + 2 * x[2] == directRequest.state[3 * e];
+    }
+    failures += expect(conserved, "driven draws still apply declared, conserving channels");
+    auto unclaimed = directRequest;
+    unclaimed.shared.clear();
+    unclaimed.drivenProbabilities = {1.0, 0.0, 1.0, 0.0};
+    const auto unclaimedResult = direct.react(unclaimed);
+    failures += expect(unclaimedResult.elementsDriven == 0 && unclaimedResult.drawCount == 0 &&
+                           unclaimedResult.state == unclaimed.state,
+                       "an element no stage claimed is never driven");
+    auto wrongSize = directRequest;
+    wrongSize.drivenProbabilities = {0.0, 0.0};
+    const auto wrongResult = direct.react(wrongSize);
+    failures += expect(wrongResult.elementsDriven == 0 && wrongResult.operatorProbabilities.empty() &&
+                           wrongResult.state == directResult.state,
+                       "a driven block of the wrong size is ignored");
+  }
 
   // Missing Geant4/condition input must not become a constant-biased hazard.
   auto absentRequest = directRequest;

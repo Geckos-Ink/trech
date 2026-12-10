@@ -99,6 +99,14 @@ stoichiometric channels and conserved linear quantities, evaluated through scale
   `channelProbabilities` (2026-12-09) holds each element's per-channel odds as drawn (NaN where no
   stage claimed the element, 0 where it cannot draw); `ctx.react` returns them as `hazards` only
   with `report_hazards: true`. Neither consumes RNG.
+  `DiscreteTransitionRequest::drivenProbabilities` (2026-12-10, `ctx.react` `odds`) replaces the
+  final odds (after clamping, renormalisation, arbitration and detailed balance, so a law that
+  learned the drawn odds is not balanced twice) of every claimed element whose channel row is all
+  finite: clamped to [0, 1], renormalised above a sum of 1. Non-finite rows, unclaimed elements and
+  a block of the wrong size leave the stages' odds. The stages' odds are kept in
+  `operatorProbabilities` (`operatorHazards` with `report_hazards`); `elementsDriven`,
+  `drivenClamped`, `drivenRenormalized` count. Driven draws use the same seeded stream, so odds
+  equal to the stages' reproduce the undriven call exactly (tested).
 - **Tests:** [`tests/test_discrete_transition.cpp`](../../../tests/test_discrete_transition.cpp) +
   the `ctx.react` boundary/strict-mode case in [`tests/test_js_runtime.cpp`](../../../tests/test_js_runtime.cpp).
 

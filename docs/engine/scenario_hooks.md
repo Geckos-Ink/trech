@@ -801,7 +801,23 @@ load. Changing either after startup requires a restart.
   grades. An element whose chemistry no stage claimed gets `null`; one that was claimed but cannot
   transition gets 0. In the same example the odds are `{electrolysis: [1, 1], combustion: [0, 0]}`:
   both cells were certain to attempt electrolysis, and availability rejected the second. Neither
-  flag consumes randomness or changes the draw. The report also carries contextual `selection`, and the same per-stage coverage,
+  flag consumes randomness or changes the draw.
+
+  **Driven odds** (`odds`, 2026-12-10). `odds: {channel: [probability | null per element]}` lets
+  another engine method stand in for the stages: in practice a frozen `ctx.learnDomains` law of
+  this call's odds, deployed for validation (the glass furnace's `learn_domains=deploy` with a
+  `chemistry_learner_model`). An element is driven when a stage claimed it and every channel has
+  a number; its final odds are replaced by the given ones, each clamped to [0, 1] and scaled down
+  together when they sum above 1. A `null`, or a channel left out, leaves that element to its
+  stages, so a learner's trust gate (`withhold_extrapolated`) hands a cell back by publishing
+  `null`. An unclaimed element is never drawn. The engine still owns the seeded draw, availability
+  and conservation. The result adds `elementsDriven`, `drivenClamped` and `drivenRenormalized`,
+  and with `report_hazards: true` also `operatorHazards`: the stages' own odds for the same call,
+  so the driven law is graded against the declared operator without a second call. In the
+  example above, `odds: {electrolysis: [0, null], combustion: [0, 0]}` keeps the first cell from
+  reacting and lets the second electrolyse: `hazards` is `{electrolysis: [0, 1], combustion:
+  [0, 0]}`, `operatorHazards` `{electrolysis: [1, 1], combustion: [0, 0]}`, `elementsDriven` 1.
+  A column naming no declared channel is a `TypeError`. The report also carries contextual `selection`, and the same per-stage coverage,
   starvation, scale and holdout trust fields as `ctx.evolve`. Each call gets a deterministic
   sub-seed from the hook/run/event identity plus `rngCallIndex`. Strict mode returns `null` before
   consuming that call sequence and leaves every integer array untouched.

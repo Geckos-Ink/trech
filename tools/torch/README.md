@@ -394,6 +394,26 @@ PYTHONPATH=tools/torch python -m trech_torch.routing_domain --runs build/glass_r
   --model data/glass_furnace_operators_trained/thermal_melt.json
 ```
 
+## Online domain learner states
+
+`python -m trech_torch.domain_learner extract` copies an online learner's state
+(`ctx.learnDomains`) from a run's final `full` report into a JSON file that a later run can
+warm-start from or deploy frozen. `--learner` names the learner and `--tag` the emit that
+carries it (default `domain_learning`; the furnace's chemistry learner reports under
+`domain_learning_chemistry`). `--keep-rows` keeps the reservoir rows a warm start needs; a
+published state never has them.
+
+`tools/torch/build_furnace_chemistry_learner.py` builds the furnace's frozen chemistry-odds law,
+[`data/glass_furnace_domain_learner/chemistry.json`](../../data/glass_furnace_domain_learner/chemistry.json):
+one warm-started `learn_domains=learn` run at each training temperature (1500, 1600, 1700, 1750
+and 1880 K), then the last run's state without rows and a build record beside it. 1820 K is held
+out for the suite's `glass_chemistry_learner_deploy_held_out_1820k`.
+
+```bash
+PYTHONPATH=tools/torch build/render-venv/bin/python tools/torch/build_furnace_chemistry_learner.py \
+  --campaign build/chem_deploy/campaign
+```
+
 ## Evolved architectures (GFSL-NN)
 
 `python -m trech_torch.evolve_architecture` (`trech-evolve-arch`) searches whole torch

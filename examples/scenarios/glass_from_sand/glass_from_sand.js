@@ -109,9 +109,21 @@ const domainLearnerModel = TRECH_PARAMETER("domain_learner_model");
 const LEARNER_STATE = domainLearnerModel
   ? TRECH_READ_JSON(domainLearnerModel.startsWith("/") ? domainLearnerModel : "../../../" + domainLearnerModel)
   : null;
-if ((learnDomains === "deploy" || learnDomains === "evaluate") && !LEARNER_STATE) {
-  throw new Error("learn_domains=" + learnDomains + " needs domain_learner_model");
+// The chemistry step odds have their own learner state (chemistry_learner_model): a warm start
+// for learn, the frozen law for deploy. deploy drives whichever laws it is given: the thermal
+// update from domain_learner_model, the chemistry draw from chemistry_learner_model, or both.
+const chemistryLearnerModel = TRECH_PARAMETER("chemistry_learner_model");
+const CHEMISTRY_LEARNER_STATE = chemistryLearnerModel
+  ? TRECH_READ_JSON(chemistryLearnerModel.startsWith("/") ? chemistryLearnerModel : "../../../" + chemistryLearnerModel)
+  : null;
+if (learnDomains === "evaluate" && !LEARNER_STATE) {
+  throw new Error("learn_domains=evaluate needs domain_learner_model");
 }
+if (learnDomains === "deploy" && !LEARNER_STATE && !CHEMISTRY_LEARNER_STATE) {
+  throw new Error("learn_domains=deploy needs domain_learner_model, chemistry_learner_model or both");
+}
+const deployThermalLaw = learnDomains === "deploy" && LEARNER_STATE !== null;
+const deployChemistryLaw = learnDomains === "deploy" && CHEMISTRY_LEARNER_STATE !== null;
 // `domain` (default) names no material for the per-cell thermal and chemistry operators or
 // the pair conduction: the engine routes each cell, and each face-neighbour pair by the
 // lo_/hi_ facts of its two cells, by measured training domain (docs/engine/scenario_hooks.md,
@@ -262,6 +274,9 @@ const state = {
   shadow: { calls: 0, elements: 0, sq: { temperature_k: 0, melt_fraction: 0 }, maxAbs: { temperature_k: 0, melt_fraction: 0 },
             signed: {}, phases: [], byDomain: {},
             untouched: 0, extrapolated: 0 },
+  // Chemistry deploy: the frozen learner's odds against the declared operator's odds of the same
+  // call (ctx.react operatorHazards), per channel and by run third.
+  chemistryShadow: null,
   minFusionTemperatureK: Infinity,
   minCalcinationTemperatureK: Infinity,
   firstGlassTick: -1,
@@ -743,13 +758,17 @@ function learnChemistry(ctx, hazards, features, labels, dt, subStepIndex) {
   const targets = {};
   for (const channel of CHANNELS) targets["p_" + channel.name] = toArray(hazards[channel.name]);
   const lastSubStep = subStepIndex === SUB_STEPS - 1;
+  const finalCall = lastSubStep && state.tick + 1 >= TICKS;
+  // A training campaign warm-starts each run from the previous run's state (with its rows).
   const report = ctx.learnDomains({
     name: "furnace_chemistry",
     time: state.timeS + (subStepIndex + 1) * dt,
     features,
     targets,
-    options: { frozen: false, min_elements: 24, forgetting: 1.0 },
-    report: lastSubStep && state.tick + 1 >= TICKS ? "full" : "summary"
+    options: CHEMISTRY_LEARNER_STATE ? { warm_start: CHEMISTRY_LEARNER_STATE, frozen: false }
+                                     : { frozen: false, min_elements: 24, forgetting: 1.0 },
+    report: finalCall ? "full" : "summary",
+    export_rows: finalCall
   });
   if (!report) return;
   const agreement = TRECH_DOMAIN_LEARNING.agreement(report.elementDomains, labels);
@@ -853,6 +872,84 @@ function deployThermal(ctx, cells, start, thermalSpec, dt, subStepIndex) {
   }
 }
 
+// The frozen chemistry learner's step odds for this sub-step (chemistry deploy). With the trust
+// gate the engine withholds every cell the learner flags as extrapolating: its odds come back
+// null, so ctx.react leaves that cell to its declared operator (handed back, and counted).
+function chemistryOdds(ctx, features, dt, subStepIndex) {
+  const report = ctx.learnDomains({
+    name: "furnace_chemistry_deployed",
+    time: state.timeS + (subStepIndex + 1) * dt,
+    features,
+    options: { warm_start: CHEMISTRY_LEARNER_STATE, frozen: true },
+    withhold_extrapolated: true,
+    report: "summary"
+  });
+  if (!report) throw new Error("learn_domains=deploy requires determinism.mode=predictive");
+  const odds = {};
+  for (const channel of CHANNELS) {
+    odds[channel.name] = Array.from(report.predictions["p_" + channel.name] || [],
+                                    (v) => (v === null || !Number.isFinite(v) ? null : v));
+  }
+  return { odds, withheld: Number(report.withheld || 0) };
+}
+
+// Per-step gap between the odds that drew (the learner's, where it drove) and the declared
+// operator's odds of the same call, per channel and by run third; cells the operator does not
+// claim (formed glass) are neither driven nor graded.
+function recordChemistryShadow(reaction, withheld) {
+  const s = state.chemistryShadow = state.chemistryShadow || {
+    calls: 0, driven: 0, withheld: 0, claimed: 0, clamped: 0, renormalized: 0,
+    sq: {}, signed: {}, maxAbs: {}, phases: [], fired: { learned: {}, operator_expected: {} }
+  };
+  s.calls += 1;
+  s.driven += reaction.elementsDriven || 0;
+  s.withheld += withheld;
+  s.clamped += reaction.drivenClamped || 0;
+  s.renormalized += reaction.drivenRenormalized || 0;
+  const third = Math.min(2, Math.floor(3 * state.tick / TICKS));
+  const phase = s.phases[third] = s.phases[third] || { n: 0, sq: {}, signed: {} };
+  const drawn = reaction.hazards || {}, operator = reaction.operatorHazards || {};
+  for (let i = 0; i < CELL_COUNT; ++i) {
+    if (operator[CHANNELS[0].name] === undefined || operator[CHANNELS[0].name][i] === null) continue;
+    s.claimed += 1;
+    phase.n += 1;
+    for (const channel of CHANNELS) {
+      const name = channel.name;
+      const p = drawn[name][i], q = operator[name][i];
+      if (p === null || q === null) continue;
+      const e = p - q;
+      s.sq[name] = (s.sq[name] || 0) + e * e;
+      s.signed[name] = (s.signed[name] || 0) + e;
+      s.maxAbs[name] = Math.max(s.maxAbs[name] || 0, Math.abs(e));
+      phase.sq[name] = (phase.sq[name] || 0) + e * e;
+      phase.signed[name] = (phase.signed[name] || 0) + e;
+      // Expected firings: what each law's odds imply, summed (no extra draws).
+      s.fired.learned[name] = (s.fired.learned[name] || 0) + p;
+      s.fired.operator_expected[name] = (s.fired.operator_expected[name] || 0) + q;
+    }
+  }
+}
+
+function chemistryShadowSummary() {
+  const s = state.chemistryShadow;
+  if (!s) return null;
+  const per = (table, n) => Object.fromEntries(CHANNELS.map((c) => [c.name, (table[c.name] || 0) / Math.max(n, 1)]));
+  const rms = (table, n) => Object.fromEntries(CHANNELS.map((c) => [c.name, Math.sqrt((table[c.name] || 0) / Math.max(n, 1))]));
+  return {
+    note: "Odds that drew (the frozen chemistry learner's, where its trust gate published them) minus the " +
+          "declared operator's odds of the same ctx.react call (operatorHazards), per cell-sub-step the " +
+          "operator claims. Expected firings sum each law's odds; the realised product trajectory is " +
+          "compared with the declared run of the same seed by the validation suite.",
+    calls: s.calls, claimed_cell_steps: s.claimed, driven_cell_steps: s.driven,
+    withheld_cell_steps: s.withheld, driven_fraction: s.driven / Math.max(s.claimed, 1),
+    clamped: s.clamped, renormalized: s.renormalized,
+    rmse: rms(s.sq, s.claimed), mean_signed: per(s.signed, s.claimed), max_abs: s.maxAbs,
+    rmse_by_third: s.phases.map((p) => p ? rms(p.sq, p.n) : null),
+    mean_signed_by_third: s.phases.map((p) => p ? per(p.signed, p.n) : null),
+    expected_firings: s.fired
+  };
+}
+
 function learningSummary() {
   if (learnDomains === "off") return undefined;
   const s = state.shadow;
@@ -865,11 +962,17 @@ function learningSummary() {
           "update; the declared operator runs on a copy as a shadow. Agreement compares domains with " +
           "this scenario's classifier afterwards.",
     learner_state: domainLearnerModel || null,
+    chemistry_learner_state: chemistryLearnerModel || null,
+    drives: learnDomains === "deploy"
+      ? { thermal: deployThermalLaw ? "learned_domains" : "declared_operator",
+          chemistry: deployChemistryLaw ? "learned_domains (trust-gated)" : "declared_operator" }
+      : null,
     online: state.learning ? TRECH_DOMAIN_LEARNING.finish(state.learning) : null,
     // The chemistry operator's per-channel step odds (learn mode only; targets from ctx.react
     // report_hazards).
     chemistry: state.chemistryLearning ? TRECH_DOMAIN_LEARNING.finish(state.chemistryLearning) : null,
-    shadow: learnDomains === "deploy" ? {
+    chemistry_shadow: deployChemistryLaw ? chemistryShadowSummary() : null,
+    shadow: deployThermalLaw ? {
       calls: s.calls, element_steps: s.elements, untouched: s.untouched, extrapolated: s.extrapolated,
       rmse: { temperature_k: Math.sqrt(s.sq.temperature_k / Math.max(s.elements, 1)),
               melt_fraction: Math.sqrt(s.sq.melt_fraction / Math.max(s.elements, 1)) },
@@ -1046,11 +1149,13 @@ function advanceLocal(ctx, cells, kinds, dt, context, conduction, subStepIndex) 
     report_rates: learning
   });
   let thermal = null;
-  if (learnDomains === "deploy") {
+  if (deployThermalLaw) {
     deployThermal(ctx, cells, thermalStart, thermalSpec, dt, subStepIndex);
   } else {
     thermal = ctx.evolve(thermalSpec({ temperature_k: cells.temperature_k, melt_fraction: cells.melt_fraction }));
-    if (learning && thermal) learnThermal(ctx, thermal.rates, thermalStart, kinds, dt, subStepIndex);
+    if (learning && learnDomains !== "deploy" && thermal) {
+      learnThermal(ctx, thermal.rates, thermalStart, kinds, dt, subStepIndex);
+    }
   }
   if (thermal && routeByDomain) {
     // Evaluated after the call: compare with the state it started from.
@@ -1099,6 +1204,9 @@ function advanceLocal(ctx, cells, kinds, dt, context, conduction, subStepIndex) 
     ? { features: chemistryFeatures(cells),
         labels: kinds.map((_, i) => LEARNER_KIND_LABELS[kindOf(cells, i)]) }
     : null;
+  // Chemistry deploy: the frozen learner's odds drive the draw; the engine still owns the seeded
+  // draw, availability and conservation, and returns the declared operator's odds as a shadow.
+  const driven = deployChemistryLaw ? chemistryOdds(ctx, chemistryFeatures(cells), dt, subStepIndex) : null;
   const reaction = ctx.react({
     dt,
     species: SPECIES,
@@ -1115,8 +1223,10 @@ function advanceLocal(ctx, cells, kinds, dt, context, conduction, subStepIndex) 
     conservation: CONSERVATION,
     operator_role: "batch_chemistry",
     element_kind: chemistryKinds,
-    ...(learnChemistryNow ? { report_hazards: true } : {})
+    ...(learnChemistryNow || driven ? { report_hazards: true } : {}),
+    ...(driven ? { odds: driven.odds } : {})
   });
+  if (reaction && driven) recordChemistryShadow(reaction, driven.withheld);
   if (reaction && learnChemistryNow) {
     learnChemistry(ctx, reaction.hazards, chemistryLearnStart.features, chemistryLearnStart.labels, dt, subStepIndex);
   }
@@ -1263,7 +1373,7 @@ globalThis.TRECH_HOOKS = {
     state.history.push({
       tick: state.tick, time_s: state.timeS,
       glass_units: summary.glass_units, kinds: Object.assign({}, summary.kinds),
-      mean_temperature_k: summary.mean_temperature_k
+      mean_temperature_k: summary.mean_temperature_k, released_co2: summary.released_co2
     });
 
     // Studio/viz replay: the created material is visible as a colour change,
@@ -1318,6 +1428,13 @@ globalThis.TRECH_HOOKS = {
           first_glass_tick: state.firstGlassTick,
           first_glass_height_mm: state.firstGlassHeightMm,
           final_kinds: summary.kinds
+        },
+        // Per output tick: what a paired run (same seed, other laws) is compared on over the
+        // whole horizon, so a compounding drift shows, not only the end state.
+        trajectory: {
+          glass_units: state.history.map((h) => h.glass_units),
+          released_co2: state.history.map((h) => h.released_co2),
+          mean_temperature_k: state.history.map((h) => Math.round(h.mean_temperature_k * 1e3) / 1e3)
         },
         materials: {
           classes_seen: materialKinds,

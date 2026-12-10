@@ -62,6 +62,17 @@ They feed two cases in `cases.py`:
   ≤ 1.5 K, every element-step must be predicted, and the scenario's own checks must pass. The
   mean and maximum temperature gaps are reported but not gated. It passes 10/10 with the two-pass
   learner (2026-11-20; mean +2.3 K, minimum fusion +1.86 K).
+- `glass_chemistry_learner_deploy_held_out_1820k` (2026-12-10): the frozen chemistry-odds learner
+  ([`chemistry.json`](../../../data/glass_furnace_domain_learner/chemistry.json), built by
+  `tools/torch/build_furnace_chemistry_learner.py`) drives the `ctx.react` draws of
+  `out_glass_from_sand_hot_chemistry_deploy` through `odds`, trust-gated; thermal and conduction
+  stay declared. Paired with `out_glass_from_sand_hot` (same seed): every operator tolerance, the
+  glass units and released CO2 within 5 % of the declared finals at every one of the 150 ticks
+  (a compounding drift fails), ≥ 90 % of claimed cell-steps driven, and per-channel odds RMSE
+  against the same call's operator odds at most half the pooled law's (soda 0.009, lime 0.007,
+  fusion 0.0018). Gates were fixed before the first held-out run. 16/16 on 2026-12-10 (driven 99.8 %, per-tick
+  glass gap ≤ 0.31 %, end state identical). The trained chemistry operators are clamped affine
+  maps that ridge domains reproduce exactly, so this checks the deploy pathway, not learner skill.
 - `efflux_domain_learner_deploy_closed_loop`: the frozen efflux learner drives the particle
   transport (`out_efflux_learned_deploy`), paired with `out_efflux`. Every particle-step must be
   predicted, the shadow RMSE must beat the pooled law's held-out RMSE and must not grow from the

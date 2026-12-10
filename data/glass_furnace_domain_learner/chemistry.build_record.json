@@ -1,0 +1,47 @@
+{
+  "schema": "trech_domain_learner_build_v1",
+  "state": "data/glass_furnace_domain_learner/chemistry.json",
+  "state_sha256": "94a503d77bb67fb4f2965b6805a8eea27c5ccdba1e855bcb33aac353285382ad",
+  "scenario": "furnace",
+  "learner": "furnace_chemistry",
+  "targets": [
+    "p_glass_fusion",
+    "p_lime_calcination",
+    "p_soda_calcination"
+  ],
+  "features": [
+    "calcination_onset_k",
+    "fusion_onset_k",
+    "glass_silica_fraction",
+    "melt_fraction",
+    "temperature_k"
+  ],
+  "operating_point": "furnace_temperature_k",
+  "train": [
+    1500.0,
+    1600.0,
+    1700.0,
+    1750.0,
+    1880.0
+  ],
+  "test": [
+    1820
+  ],
+  "passes": 1,
+  "params": {
+    "learn_domains": "learn",
+    "grouping": "declared"
+  },
+  "domains": 16,
+  "calls": 3000,
+  "lineage_entries": 37,
+  "runs": [
+    "build/chem_deploy/campaign/train_1500",
+    "build/chem_deploy/campaign/train_1600",
+    "build/chem_deploy/campaign/train_1700",
+    "build/chem_deploy/campaign/train_1750",
+    "build/chem_deploy/campaign/train_1880"
+  ],
+  "command": "PYTHONPATH=tools/torch build/render-venv/bin/python tools/torch/build_furnace_chemistry_learner.py --campaign <dir> --train 1500 1600 1700 1750 1880",
+  "note": "Learned online by ctx.learnDomains from the furnace chemistry operator's own step odds (ctx.react report_hazards); measured:false. The teacher is a trained operator family distilled from an illustrative map. Held-out grading: the validation suite's glass_chemistry_learner_deploy_held_out_1820k."
+}

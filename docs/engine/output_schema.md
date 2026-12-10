@@ -1227,7 +1227,17 @@ shadow operator per component and particle-step) and `rmse_by_third`, and
 `efflux_summary.inference.transport_driver` is `"learned_domains"`. The furnace emits one per tick (last thermal sub-step); in `learn` it also emits
 `domain_learning_chemistry` per tick (learner `furnace_chemistry`, targets `p_<channel>`, the
 chemistry operator's step odds from `ctx.react` `report_hazards`), and its
-`glass_furnace_summary.domain_learning.chemistry` holds the same totals as `.online`. The lamp one
+`glass_furnace_summary.domain_learning.chemistry` holds the same totals as `.online`. In `deploy`
+with a `chemistry_learner_model` (2026-12-10) the frozen chemistry learner drives the draws, and
+`domain_learning.drives` names each law's driver (`thermal`, `chemistry`: `"learned_domains"`,
+`"learned_domains (trust-gated)"` or `"declared_operator"`); `domain_learning.chemistry_shadow`
+holds `calls`, `claimed_cell_steps`, `driven_cell_steps`, `withheld_cell_steps`,
+`driven_fraction`, `clamped`, `renormalized`, per-channel `rmse`, `mean_signed` and `max_abs`
+(drawn odds minus the operator's odds of the same call), `rmse_by_third`,
+`mean_signed_by_third` and `expected_firings` (`learned`, `operator_expected`: each law's odds
+summed). `domain_learning.shadow` (thermal) is `null` unless a thermal law is deployed. Every
+furnace summary also carries `trajectory` {`glass_units`, `released_co2`,
+`mean_temperature_k`}: one value per output tick, for paired-run comparison. The lamp one
 per frame and efflux every 50 ticks. Each payload holds `learner`, `call`, `time`, `frozen`,
 `features`, `targets`, `scored`, `extrapolated`, `seconds`, `metrics` (`routed_rmse`,
 `pooled_rmse` and `interval_coverage`, the share of graded rows within ±1.96 `predictionStd`,
