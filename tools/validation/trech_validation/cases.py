@@ -33,6 +33,10 @@ RUN_VIZ_REFRACTION_REPLAY = "out_viz_refraction_replay"
 RUN_NITROGEN_CYCLE = "out_nitrogen_cycle"
 RUN_H2O_FLUID = "out_h2o_fluid"
 RUN_PASCAL = "out_pascal"
+RUN_GAS_COMPRESSION = "out_gas_compression_heat"                     # carbon dioxide (default)
+RUN_GAS_COMPRESSION_N2 = "out_gas_compression_heat_nitrogen"
+RUN_GAS_COMPRESSION_AR = "out_gas_compression_heat_argon"
+RUN_GAS_COMPRESSION_H2 = "out_gas_compression_heat_hydrogen_77k"
 RUN_OSMOTIC = "out_osmotic"
 RUN_OSMOTIC_REFERENCE = "out_osmotic_reference"
 RUN_OSMOTIC_MEMBRANE_OPERATOR = "out_osmotic_membrane_operator"
@@ -2051,6 +2055,98 @@ class PascalPrincipleHolds(ValidationCase):
                       "deformable_wall_displacement": deform,
                       "deformable_elastic_wall_displacement": elastic,
                       "deformable_plastic_wall_displacement": plastic})
+
+
+class GasCompressionQuantumHeat(ValidationCase):
+    name = "gas_compression_quantum_heat"
+    description = (
+        "A piston compresses carbon dioxide 5x in 0.5 s and holds it for 120 s. Representative "
+        "molecules carry rotational and vibrational quantum numbers that ctx.react relaxes with "
+        "engine-enforced detailed balance (log_balance, uniform attempt odds from one learned "
+        "output), so the compression work disperses into quantized levels and then into the steel "
+        "walls. Gates the scenario's own verdict: Boltzmann populations and heat capacity at the "
+        "start, the end-of-stroke core temperature within 1 % of the exact quantum isentrope with "
+        "classical equipartition rejected, an exact first-law ledger and heat leaving the gas."
+    )
+    category = "fluid"
+
+    def required_runs(self) -> List[str]:
+        return [RUN_GAS_COMPRESSION]
+
+    def evaluate(self, ctx: "RunContext") -> CaseResult:
+        run = _need_run(ctx, RUN_GAS_COMPRESSION)
+        if run is None:
+            return _skip(self.name, self.description, self.category, RUN_GAS_COMPRESSION)
+        v = _last_emit_payload(run, "gas_compression_summary")
+        if not v or "validation" not in v:
+            return CaseResult(
+                name=self.name, description=self.description, category=self.category,
+                status="fail", summary="no gas_compression_summary emit (run incomplete?)")
+        val = v["validation"]
+        refs = val.get("references") or {}
+        ok, declared = _declared_family_verdict(self.name, "gas_compression_heat", run)
+        rel = val.get("end_of_stroke_relative_error")
+        return CaseResult(
+            name=self.name, description=self.description, category=self.category,
+            status="pass" if ok else "fail",
+            notes=[declared],
+            summary=(f"end of stroke {v['end_of_stroke'].get('core_temperature_k', float('nan')):.1f} K vs "
+                     f"exact {refs.get('exact_isentrope_temperature_k', float('nan')):.1f} K "
+                     f"({(rel or 0.0) * 100:+.2f} %), classical "
+                     f"{refs.get('classical_equipartition_temperature_k', float('nan')):.1f} K; "
+                     f"Cp {val.get('emerged_cp_j_mol_k', float('nan')):.2f} J/mol/K vs NIST "
+                     f"{refs.get('nist_cp_j_mol_k') or float('nan'):.2f}"),
+            measured={"end_of_stroke_relative_error": rel,
+                      "classical_equipartition_relative_error": val.get("classical_equipartition_relative_error"),
+                      "cp_relative_error_vs_nist": val.get("cp_relative_error_vs_nist"),
+                      "heat_to_walls_j": (v.get("energy_ledger") or {}).get("heat_to_walls_j")},
+            references=["Exact partition-function isentrope of the declared rigid-rotor/harmonic "
+                        "levels; NIST Chemistry WebBook Shomate Cp (reported, not gated)"])
+
+
+class GasCompressionQuantumHeatAcrossGases(ValidationCase):
+    name = "gas_compression_quantum_heat_across_gases"
+    description = (
+        "The gas-compression stroke for argon, nitrogen, carbon dioxide and normal hydrogen at "
+        "77 K: each run passes its own verdict, every molecular gas rejects classical "
+        "equipartition and every end-of-stroke temperature lies within 1 % of the exact quantum "
+        "isentrope (argon's is the exact 5/3 adiabat)."
+    )
+    category = "fluid"
+    RUNS = {"carbon_dioxide": RUN_GAS_COMPRESSION, "nitrogen": RUN_GAS_COMPRESSION_N2,
+            "argon": RUN_GAS_COMPRESSION_AR, "hydrogen_77k": RUN_GAS_COMPRESSION_H2}
+
+    def required_runs(self) -> List[str]:
+        return list(self.RUNS.values())
+
+    def evaluate(self, ctx: "RunContext") -> CaseResult:
+        if all(ctx.get(name) is None for name in self.RUNS.values()):
+            return _skip(self.name, self.description, self.category, RUN_GAS_COMPRESSION)
+        rows, measured = [], []
+        for gas, name in self.RUNS.items():
+            run = ctx.get(name)
+            v = _last_emit_payload(run, "gas_compression_summary") if run is not None else None
+            if not v or "validation" not in v:
+                rows.append(f"{gas}: no gas_compression_summary emit")
+                continue
+            val = v["validation"]
+            refs = val.get("references") or {}
+            rel = val.get("end_of_stroke_relative_error")
+            rows.append(f"{gas}: end of stroke {(rel or 0.0) * 100:+.3f} % vs exact "
+                        f"{refs.get('exact_isentrope_temperature_k', float('nan')):.1f} K, classical "
+                        f"{(val.get('classical_equipartition_relative_error') or 0.0) * 100:+.1f} %, "
+                        f"validated={val.get('quantum_heat_dispersion_validated')}")
+            measured.append({"gas": gas, "end_of_stroke_relative_error": rel,
+                             "classical_equipartition_relative_error":
+                                 val.get("classical_equipartition_relative_error"),
+                             "validated": val.get("quantum_heat_dispersion_validated")})
+        ok, declared = _declared_sweep_verdict(self.name, "gas_compression_heat", ctx, self.RUNS)
+        rows.insert(0, declared)
+        return CaseResult(
+            name=self.name, description=self.description, category=self.category,
+            status="pass" if ok else "fail",
+            summary=f"{sum(1 for m in measured if m['validated'])}/{len(self.RUNS)} gases validated",
+            measured=measured, notes=rows)
 
 
 class TraceReferenceMatchesFile(ValidationCase):
@@ -6386,6 +6482,8 @@ ALL_CASES: List[ValidationCase] = [
     PhotonuclearModelComparison(),
     H2oFluidBrineRunCloses(),
     PascalPrincipleHolds(),
+    GasCompressionQuantumHeat(),
+    GasCompressionQuantumHeatAcrossGases(),
     OsmoticShiftObserved(),
     OperatorReferencePairCase(OSMOTIC_OPERATOR_PAIR),
     OsmoticMembraneOperatorTracksTeacher(),

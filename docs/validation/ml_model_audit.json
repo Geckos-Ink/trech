@@ -465,6 +465,72 @@
     {
       "accuracy_warnings": [],
       "gates": {
+        "carried_accuracy": "pass",
+        "finite_on_domain": "pass",
+        "portable_metadata": "pass",
+        "structure": "pass",
+        "trust_profile": "pass"
+      },
+      "holdout_n": 10000,
+      "holdout_r2_min": 0.9996,
+      "inputs": 4,
+      "kind": "generic_surrogate_v2",
+      "measured": false,
+      "outputs": 1,
+      "parameter_count": 1249,
+      "path": "data/gas_compression/gas_conductivity_operator.json",
+      "problems": [],
+      "profile": {
+        "holdout_r2": true,
+        "joint_reference": true,
+        "measured_flag": false,
+        "measured_hull": true,
+        "occupancy": true,
+        "per_output_rmse": true,
+        "prediction_interval": false,
+        "scale_bands": true
+      },
+      "sha256": "bdb0fe0b391ff014555788b86ba4b05d078a10c3e02b2e8a4b519758bd9c79b4",
+      "status": "pass",
+      "structure": "mlp(32x2,silu)",
+      "trust": "complete"
+    },
+    {
+      "accuracy_warnings": [],
+      "gates": {
+        "carried_accuracy": "pass",
+        "finite_on_domain": "pass",
+        "portable_metadata": "pass",
+        "structure": "pass",
+        "trust_profile": "pass"
+      },
+      "holdout_n": 10000,
+      "holdout_r2_min": 1.0,
+      "inputs": 1,
+      "kind": "generic_surrogate_v1",
+      "measured": false,
+      "outputs": 1,
+      "parameter_count": 1153,
+      "path": "data/gas_compression/gas_level_relaxation_operator.json",
+      "problems": [],
+      "profile": {
+        "holdout_r2": true,
+        "joint_reference": true,
+        "measured_flag": false,
+        "measured_hull": true,
+        "occupancy": true,
+        "per_output_rmse": true,
+        "prediction_interval": false,
+        "scale_bands": true
+      },
+      "sha256": "11c441bbaacb883a424e009b170aa576ed269ab5f636e711dd836cdc90e5ceed",
+      "status": "pass",
+      "structure": "mlp(32x2,silu)",
+      "trust": "complete"
+    },
+    {
+      "accuracy_warnings": [],
+      "gates": {
         "carried_accuracy": "skip",
         "finite_on_domain": "pass",
         "portable_metadata": "pass",
@@ -1893,20 +1959,20 @@
   "schema": "trech_ml_model_audit_v1",
   "totals": {
     "carried_r2_negative": 2,
-    "distilled_measured_false": 27,
+    "distilled_measured_false": 29,
     "failing": 0,
-    "finite_on_domain": 57,
-    "models": 57,
-    "structure_ok": 57,
-    "trust_complete": 21,
+    "finite_on_domain": 59,
+    "models": 59,
+    "structure_ok": 59,
+    "trust_complete": 23,
     "trust_none": 28,
     "trust_partial": 8,
-    "with_holdout_r2": 29,
-    "with_joint_reference": 21,
-    "with_measured_hull": 29,
-    "with_occupancy": 29,
-    "with_per_output_rmse": 29,
+    "with_holdout_r2": 31,
+    "with_joint_reference": 23,
+    "with_measured_hull": 31,
+    "with_occupancy": 31,
+    "with_per_output_rmse": 31,
     "with_prediction_interval": 6,
-    "with_scale_bands": 29
+    "with_scale_bands": 31
   }
 }

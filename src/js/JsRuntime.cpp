@@ -3842,6 +3842,28 @@ static JSValue jsHookReact(JSContext* ctx, JSValueConst /*this_val*/, int argc,
       }
     }
     JS_FreeValue(ctx, deltaObj);
+    // Optional `log_balance`: the name of a spec.aux array holding, per element, the log ratio
+    // ln(pi(target)/pi(current)) of this channel's move. The engine scales the channel's odds by
+    // min(1, e^L) (detailed balance with respect to pi; DiscreteTransition.hpp).
+    JSValue balanceVal = JS_GetPropertyStr(ctx, entry, "log_balance");
+    if (!JS_IsUndefined(balanceVal)) {
+      const char* raw = JS_IsString(balanceVal) ? JS_ToCString(ctx, balanceVal) : nullptr;
+      const std::string auxName = raw ? raw : "";
+      if (raw) JS_FreeCString(ctx, raw);
+      JS_FreeValue(ctx, balanceVal);
+      const auto found = std::find(request.auxNames.begin(), request.auxNames.end(), auxName);
+      if (auxName.empty() || found == request.auxNames.end()) {
+        JS_FreeValue(ctx, entry);
+        JS_FreeValue(ctx, channelsVal);
+        releaseState();
+        return JS_ThrowTypeError(
+            ctx, "ctx.react channel %s log_balance must name a spec.aux array",
+            channel.name.c_str());
+      }
+      channel.balanceAux = static_cast<std::size_t>(found - request.auxNames.begin());
+    } else {
+      JS_FreeValue(ctx, balanceVal);
+    }
     JS_FreeValue(ctx, entry);
     request.channels.push_back(std::move(channel));
   }
@@ -4156,6 +4178,19 @@ static JSValue jsHookReact(JSContext* ctx, JSValueConst /*this_val*/, int argc,
                       JS_NewInt64(ctx, channel.accepted));
     JS_SetPropertyStr(ctx, item, "rejectedAvailability",
                       JS_NewInt64(ctx, channel.rejectedAvailability));
+    if (channel.balanced) {
+      JSValue balance = JS_NewObject(ctx);
+      JS_SetPropertyStr(ctx, balance, "aux",
+                        JS_NewString(ctx, request.auxNames[request.channels[c].balanceAux].c_str()));
+      JS_SetPropertyStr(ctx, balance, "elements", JS_NewInt64(ctx, channel.balanceEvaluated));
+      JS_SetPropertyStr(ctx, balance, "meanAcceptance",
+                        channel.balanceEvaluated > 0
+                            ? JS_NewFloat64(ctx, channel.balanceAcceptanceSum /
+                                                     static_cast<double>(channel.balanceEvaluated))
+                            : JS_NULL);
+      JS_SetPropertyStr(ctx, balance, "nonFinite", JS_NewInt64(ctx, channel.balanceNonFinite));
+      JS_SetPropertyStr(ctx, item, "detailedBalance", balance);
+    }
     JS_SetPropertyUint32(ctx, channelTrace, static_cast<uint32_t>(c), item);
   }
   JS_SetPropertyStr(ctx, result, "channels", channelTrace);

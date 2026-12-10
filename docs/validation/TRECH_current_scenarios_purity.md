@@ -45,9 +45,9 @@ Performance source: [`docs/validation/validation_report.json`](validation_report
 
 ## Summary
 
-71 scenario bundles. Grade distribution: **A** 4, **B** 12, **C** 4, **D** 2, **E** 12, **M** 3, **G** 27, **V** 5, **R** 2.
+72 scenario bundles. Grade distribution: **A** 4, **B** 12, **C** 5, **D** 2, **E** 12, **M** 3, **G** 27, **V** 5, **R** 2.
 
-8 bundles carry review flags (see their sections).
+9 bundles carry review flags (see their sections).
 
 | Scenario | Grade | Status | Inference share | Inference / law sites | Coeff. /100 lines | Models (normal path) | Scales | Validation |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -79,6 +79,7 @@ Performance source: [`docs/validation/validation_report.json`](validation_report
 | [config_stratify](#config_stratify) | **G** | `configuration_or_transport` | — | 0 / 0 | 0.0 | — | — | none recorded |
 | [config_stratify_ml](#config_stratify_ml) | **G** | `configuration_or_transport` | — | 0 / 0 | 0.0 | — | — | none recorded |
 | [elephants_toothpaste](#elephants_toothpaste) | **D** ⚠ | `reference_only` | 25% | 1 / 3 | 3.7 | 2×hand | nano→macro | 1 pass |
+| [gas_compression_heat](#gas_compression_heat) | **C** ⚠ | `operator_partial` | 12% | 2 / 14 | 1.1 | 2×dist | atomic→nano | none recorded |
 | [geometry_procedural_assembly](#geometry_procedural_assembly) | **G** | `no_active_material_law` | — | 0 / 0 | 0.0 | — | — | 1 pass |
 | [geometry_refusal_guard](#geometry_refusal_guard) | **G** | `configuration_or_transport` | — | 0 / 0 | 0.0 | — | — | 1 pass |
 | [glass_from_sand](#glass_from_sand) | **B** ⚠ | `operator_backed` | 100% | 7 / 0 | 0.7 | 9×dist 8×hand | nano→micro→meso→macro | 4 pass |
@@ -721,6 +722,40 @@ Performance source: [`docs/validation/validation_report.json`](validation_report
 **Review flags**
 
 - ⚠ 2 normal-path model(s) are hand-authored response surfaces, not trained
+
+### gas_compression_heat
+
+**Grade C — Partially operator-backed** · entry [`examples/scenarios/gas_compression_heat/gas_compression_heat.js`](../../examples/scenarios/gas_compression_heat/gas_compression_heat.js)
+
+> A piston compresses a declared gas (argon, nitrogen, carbon dioxide or normal hydrogen) 5x in 0.5 s, then holds for 120 s. Representative molecules carry rotational/vibrational quantum numbers; ctx.react relaxes them with engine-enforced detailed balance, booking every jump's energy against the translational energy. Graded: the emerged level populations and heat capacity against exact quantum statistics and NIST, the end-of-stroke temperature against the exact quantum isentrope (and away from classical equipartition), the first-law ledger, and heat dispersing into the steel head and piston.
+
+**Purity**
+
+- Status: ledger `operator_partial`, companion `experimental`.
+- Authored residual still forcing behaviour: Translational piston work and energy-conserving pressure equalisation (ideal-gas adiabat dE = -p dV), the hard-sphere collision rate that sets ln(relaxing collisions), and the finite-volume face heat flux q = lambda dT/dx.
+- Ledger note: Level relaxation is a learned ctx.react attempt operator with engine-enforced detailed balance (log_balance); face conductivity is a learned ctx.evolve assignment. The exact partition-function thermodynamics (TRECH_MOLECULAR_LEVELS.reference) runs only inside the validation companion (role validation).
+- Inference sites: 2 (`evolve` 1, `react` 1) · law-shaped math: 14 · inference share: 12%
+- Embedded coefficients: 7 in 662 code lines (1.1/100) · top-level literals: 25 · geometry math: 4
+- Geant4 fact reads: 2 · seeded RNG draws: 0 · hooks: yes
+- Comparison-only (excluded): 1 law-shaped sites in comparison code; functions `classicalCv`, `classicalIsentropeTemperature`
+- Inherited from modules: `js/trech_molecular_levels.js` — 0 inference / 9 law-shaped / 3 coefficients
+- Utility/data includes (not counted): `js/trech_helpers.js`, `js/trech_math.js`, `js/trech_random.js`, `js/trech_material_facts.js`
+- Scale bands reached by declared models: atomic → nano
+
+**Models**
+
+| Normal-path model | Origin | Scale | Held-out R² (min) | n |
+| --- | --- | --- | --- | --- |
+| [`data/gas_compression/gas_conductivity_operator.json`](../../data/gas_compression/gas_conductivity_operator.json) | distilled from authored teacher | nano | 0.9996 | 10000 |
+| [`data/gas_compression/gas_level_relaxation_operator.json`](../../data/gas_compression/gas_level_relaxation_operator.json) | distilled from authored teacher | atomic | 1.0000 | 10000 |
+
+**Performance**
+
+- No case in the committed validation report runs this bundle.
+
+**Review flags**
+
+- ⚠ ledger says `operator_partial`, validation companion says `experimental`
 
 ### geometry_procedural_assembly
 

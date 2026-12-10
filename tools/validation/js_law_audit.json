@@ -230,6 +230,13 @@
       "residual": "",
       "note": "The default physics_source=operator runs a distilled micro ctx.evolve particle velocity response, a ctx.react channel-passage operator that infers which molecules cross from their size/polarity and the channel's declared width/polarity, and (since 2026-12-05) a micro ctx.evolve membrane response with a basis head, graded against a shadow teacher membrane. The retired Langevin refresh, passage rule and referenceIntegrateMembrane are reference* and reachable only with physics_source=reference or membrane_source=reference. Free flight, bath walls, membrane reflection, mesh geometry and the radius bounds are numerical machinery."
     },
+    "examples/scenarios/gas_compression_heat/gas_compression_heat.js": {
+      "status": "operator_partial",
+      "operators": ["ctx.react", "ctx.evolve"],
+      "residual": "Translational piston work and energy-conserving pressure equalisation (ideal-gas adiabat dE = -p dV), the hard-sphere collision rate that sets ln(relaxing collisions), and the finite-volume face heat flux q = lambda dT/dx.",
+      "authored_laws": ["gas_compression_heat.translational_piston_work", "gas_compression_heat.hard_sphere_collision_rate", "gas_compression_heat.face_heat_flux"],
+      "note": "Level relaxation is a learned ctx.react attempt operator with engine-enforced detailed balance (log_balance); face conductivity is a learned ctx.evolve assignment. The exact partition-function thermodynamics (TRECH_MOLECULAR_LEVELS.reference) runs only inside the validation companion (role validation)."
+    },
     "examples/scenarios/testscenario_pascal/testscenario_pascal.js": {
       "status": "reference_only",
       "operators": [],

@@ -184,7 +184,7 @@ ignored. The result is `ok` when every listed law ran at least once and nothing 
 reported. Otherwise it is `mismatch` and names the `missing` and `unlisted` laws. A missing law
 did not run or lost its report; an unlisted law means the ledger is stale or a new authored law
 reached the normal path. The other results are `untraced`, `no_ledger_entry` and
-`unknown_scenario`. CTest `trech_authored_ledger` runs all 21 ledgered scenarios for 3 events
+`unknown_scenario`. CTest `trech_authored_ledger` runs all 22 ledgered scenarios for 3 events
 this way. It skips the three that need PubChem data unless `TRECH_PUBCHEM_CACHE_DIR` holds it.
 
 ## Log from any JavaScript: `TRECH_TRACE` and `console`

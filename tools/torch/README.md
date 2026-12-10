@@ -299,6 +299,30 @@ scenario execution loads the generated JSON models under
 `data/discrete_operators/`; each model and manifest says `measured:false` and
 names its teacher.
 
+## Gas-compression operator distillation
+
+`distill_gas_compression_operators.py` trains the two operators that
+[`gas_compression_heat`](../../docs/scenarios/gas_compression_heat.md) loads from
+`data/gas_compression/`. Both teachers are validation-only formulas, so each model and manifest
+says `measured:false` and names its teacher:
+
+- `gas_level_relaxation_operator` (`ctx.react`, atomic band): the odds that a molecule *attempts*
+  a jump between internal levels in one call, `1 − exp(−n)`, from `ln n`, the logarithm of the
+  number of relaxing collisions in the call. It learns no energy dependence: the engine applies
+  the exact up/down ratio through `log_balance`, which is why a 5×10⁻⁴ fit error cannot shift the
+  equilibrium.
+- `gas_conductivity_operator` (`ctx.evolve` assignment, nano band): the thermal conductivity at a
+  slab face from the face temperature, the molecular mass, the collision diameter and the internal
+  heat capacity the engine's level populations show. Teacher: hard-sphere Chapman–Enskog viscosity
+  with the Eucken correction, `λ = (η/m) k (15/4 + c_int)`. A quarter of the rows are monatomic
+  (`c_int = 0`), so argon sits inside the measured domain.
+
+```bash
+PYTHONPATH=tools/torch build/render-venv/bin/python tools/torch/distill_gas_compression_operators.py
+```
+
+`--only <name>` retrains one; the work tree is `build/dev/gas_compression_teachers`.
+
 ## Geant4 experiment planner
 
 `trech-plan-geant4-experiments` is the active-learning half of the loop: it

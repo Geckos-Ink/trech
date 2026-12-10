@@ -32,6 +32,18 @@ roadmap. Its registered prediction methods
 (lattice Boltzmann, a learned operator and any method added later) and their statistical
 selection are owned by the [lattice handbook](../../engine/lattice/AGENTS.md).
 
+### Gas compression and quantized internal energy
+
+`gas_compression_heat` (`gas`: carbon_dioxide, nitrogen, argon, hydrogen) is the scenario that
+grades quantized internal energy. Its levels come from `TRECH_MOLECULAR_LEVELS.ladder` (declared
+structure plus Geant4 isotope masses from `materialProbe`). Relaxation is one `ctx.react` call
+per mode and jump size (powers of 3 up to the populated ladder width) with balanced up/down
+channels. Every accepted jump's energy is booked against its slab's translational temperature,
+so the first-law ledger closes to 1e-14. Two traps, both fixed 2026-12-10. Pressure
+equalisation must conserve energy: moving slabs along their own adiabats between unequal
+pressures books energy out as work. The end-of-stroke reference must start from the core's
+energy at release, not from T0. Exact thermodynamics lives only in the validation companion.
+
 ### Fluids / H₂O — Shipped
 
 Rigid-SPC/E MD reproduces measured structure (O-O g(r) first peak 2.798 Å) and dynamics

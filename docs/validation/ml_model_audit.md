@@ -10,20 +10,20 @@ Static validation of every committed `generic_surrogate` model under `data/`, `p
 
 | Measure | Count |
 | --- | ---: |
-| Models scanned | 57 |
-| Load under engine rules (`structure`) | 57 |
-| Finite on their trained domain | 57 |
+| Models scanned | 59 |
+| Load under engine rules (`structure`) | 59 |
+| Finite on their trained domain | 59 |
 | Failing a static gate | 0 |
-| Trust profile complete / partial / none | 21 / 8 / 28 |
-| Measured hull | 29 |
-| Occupancy histogram | 29 |
-| Joint reference | 21 |
-| Held-out R² | 29 |
-| Per-output measured σ (RMSE) | 29 |
-| Trained scale bands | 29 |
+| Trust profile complete / partial / none | 23 / 8 / 28 |
+| Measured hull | 31 |
+| Occupancy histogram | 31 |
+| Joint reference | 23 |
+| Held-out R² | 31 |
+| Per-output measured σ (RMSE) | 31 |
+| Trained scale bands | 31 |
 | Calibrated prediction interval | 6 |
 | Own holdout R²min below 0 (worse than the mean on some output) | 2 |
-| Labelled `measured:false` (distilled) | 27 |
+| Labelled `measured:false` (distilled) | 29 |
 
 ## Models
 
@@ -43,6 +43,8 @@ Static validation of every committed `generic_surrogate` model under `data/`, `p
 | `data/discrete_operators/osmotic_thermostat_operator.json` | mlp(64x2,silu) 10→3 | 5059 | yes | yes | yes | 0.9998 (6000) | yes | yes | false | complete | pass |
 | `data/elephants_toothpaste_cascade/macro_eruption_response.json` | linear 4→9 | 45 | — | — | — | — | — | — | — | none | warn |
 | `data/elephants_toothpaste_cascade/nano_reagent_descriptors.json` | linear 10→4 | 44 | — | — | — | — | — | — | — | none | warn |
+| `data/gas_compression/gas_conductivity_operator.json` | mlp(32x2,silu) 4→1 | 1249 | yes | yes | yes | 0.9996 (10000) | yes | yes | false | complete | pass |
+| `data/gas_compression/gas_level_relaxation_operator.json` | mlp(32x2,silu) 1→1 | 1153 | yes | yes | yes | 1.0000 (10000) | yes | yes | false | complete | pass |
 | `data/glass_cascade/macro_fluid_params.json` | linear 2→3 | 9 | — | — | — | — | — | — | — | none | warn |
 | `data/glass_cascade/micro_bulk.json` | linear 2→2 | 6 | — | — | — | — | — | — | — | none | warn |
 | `data/glass_cascade/nano_coarse_grain.json` | linear 2→2 | 6 | — | — | — | — | — | — | — | none | warn |

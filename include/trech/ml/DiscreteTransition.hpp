@@ -20,6 +20,16 @@ class GenericSurrogate;
 struct TransitionChannel {
   std::string name;
   std::vector<std::int64_t> delta;
+  // Optional detailed balance: the index (into DiscreteTransitionRequest::auxNames) of a
+  // per-element aux holding L = ln(pi(target) / pi(current)), the log ratio of the stationary
+  // weights of the state this channel leads to and the element's current state. The engine then
+  // multiplies the channel's learned odds by the Metropolis acceptance min(1, e^L) before the
+  // draw. When a channel and its reverse are attempted with equal odds from the two states, the
+  // step satisfies detailed balance EXACTLY with respect to pi, whatever the attempt model's fit
+  // error: pi(x) P(x -> y) = pi(y) P(y -> x) (planned optional Lean pair:
+  // Trech.Methods.DetailedBalance; checked by test_discrete_transition today). kNoBalance = no acceptance (the existing behaviour).
+  static constexpr std::size_t kNoBalance = static_cast<std::size_t>(-1);
+  std::size_t balanceAux = kNoBalance;
 };
 
 // A caller-declared conserved quantity (atoms, charge, packet identity, ...).
@@ -86,6 +96,13 @@ struct TransitionChannelTrace {
   std::size_t attempted = 0;
   std::size_t accepted = 0;
   std::size_t rejectedAvailability = 0;
+  // Detailed balance (balanceAux set): elements whose odds the acceptance scaled, the sum of
+  // the acceptances applied (mean = sum / evaluated), and non-finite log ratios (NaN accepts
+  // nothing; +inf accepts fully, -inf rejects).
+  bool balanced = false;
+  std::size_t balanceEvaluated = 0;
+  double balanceAcceptanceSum = 0.0;
+  std::size_t balanceNonFinite = 0;
 };
 
 // State and aux are element-major dense blocks, matching StateEvolution:
@@ -121,7 +138,7 @@ struct DiscreteTransitionResult {
   bool ran = false;
   bool transitionSchemaValid = true;
   bool hazardSchemaValid = true;
-  std::string hazardMode;  // "direct" | "weighted" | ""
+  std::string hazardMode;  // "direct" | "weighted" | "uniform" | ""
   std::vector<std::int64_t> state;
   std::size_t elementsEvaluated = 0;
   int stagesRun = 0;
@@ -166,14 +183,23 @@ struct DiscreteTransitionResult {
 long selectTransitionChannel(double draw, double eventHazard, const double* scores,
                              double scoreSum, std::size_t channelCount);
 
+// The Metropolis acceptance of a move whose stationary-weight log ratio is `logRatio`:
+// min(1, e^logRatio); +inf gives 1, -inf and NaN give 0. Pure.
+double detailedBalanceAcceptance(double logRatio);
+
 // Physics-agnostic learned discrete transition operator.
 //
-// Models may expose exactly one of two output conventions:
+// Models may expose exactly one of three output conventions:
 //   hazard_<channel>               direct competing per-channel hazards
 //   hazard + weight_<channel>      one event hazard + relative channel weights
+//   hazard alone                   one event hazard routed uniformly; allowed over several
+//                                  channels only when every channel carries detailed balance
+//                                  (hazardMode "uniform": a Metropolis step's symmetric proposal)
 //
 // Hazards and weights are clamped to [0,1]. Direct hazards whose sum exceeds 1
-// are renormalized deterministically. One transition may occur per element per
+// are renormalized deterministically. A channel that declares a balance aux then
+// has its probability scaled by min(1, e^L) (detailed balance, see
+// TransitionChannel::balanceAux). One transition may occur per element per
 // call. The model never edits counts directly: the engine owns seeded draws,
 // non-negative availability, atomic application, and declared conservation.
 class DiscreteTransition {

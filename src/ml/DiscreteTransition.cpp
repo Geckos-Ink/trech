@@ -135,6 +135,12 @@ long selectTransitionChannel(double draw, double eventHazard, const double* scor
   return static_cast<long>(selected);
 }
 
+double detailedBalanceAcceptance(double logRatio) {
+  if (std::isnan(logRatio)) return 0.0;
+  if (logRatio >= 0.0) return 1.0;
+  return std::exp(logRatio);  // exp(-inf) == 0
+}
+
 void DiscreteTransition::addStage(std::string name, DimensionScale scale,
                                   const GenericSurrogate* model,
                                   std::size_t elementKindIndex) {
@@ -189,6 +195,13 @@ DiscreteTransitionResult DiscreteTransition::react(
     if (!trace.nonZero) {
       trace.valid = false;
       result.transitionSchemaValid = false;
+    }
+    if (channel.balanceAux != TransitionChannel::kNoBalance) {
+      trace.balanced = true;
+      if (channel.balanceAux >= auxCount) {  // names no aux the request carries
+        trace.valid = false;
+        result.transitionSchemaValid = false;
+      }
     }
   }
   // Trech.Methods.Transition.applyChannel_conserves assumes each declared
@@ -362,6 +375,15 @@ DiscreteTransitionResult DiscreteTransition::react(
   } else if (hasGlobalHazard &&
              (request.channels.size() == 1 || hasWeights)) {
     result.hazardMode = "weighted";
+  } else if (hasGlobalHazard &&
+             std::all_of(request.channels.begin(), request.channels.end(),
+                         [](const TransitionChannel& channel) {
+                           return channel.balanceAux != TransitionChannel::kNoBalance;
+                         })) {
+    // One event hazard and no routing weights over channels that all carry detailed balance:
+    // the attempt is routed uniformly (the symmetric proposal of a Metropolis step), so a
+    // channel and its reverse are attempted with exactly the same odds from the one output.
+    result.hazardMode = "uniform";
   } else {
     result.hazardSchemaValid = false;
   }
@@ -479,7 +501,7 @@ DiscreteTransitionResult DiscreteTransition::react(
       *eventHazard = boundedUnit(w[globalHazardSlot], hazardClamps);
       for (std::size_t c = 0; c < channelCount; ++c) {
         const std::size_t slot = weightSlotOf[c];
-        if (slot == kNoSlot && channelCount == 1) {
+        if (slot == kNoSlot && (channelCount == 1 || result.hazardMode == "uniform")) {
           out[c] = 1.0;
         } else {
           out[c] = slot == kNoSlot || !prod[slot] ? 0.0
@@ -745,6 +767,39 @@ DiscreteTransitionResult DiscreteTransition::react(
         }
       }
       result.rivals = std::move(pending);
+    }
+  }
+
+  // Detailed balance: scale each balanced channel's probability by its Metropolis acceptance.
+  // Applied to the final per-channel odds (after clamping, renormalisation and arbitration), so
+  // the probability a channel fires is exactly attempt * min(1, e^L); the draw is unchanged.
+  bool anyBalanced = false;
+  for (const TransitionChannel& channel : request.channels)
+    anyBalanced = anyBalanced || channel.balanceAux != TransitionChannel::kNoBalance;
+  if (anyBalanced && result.hazardSchemaValid) {
+    std::vector<double> odds(channelCount, 0.0);
+    for (std::size_t e = 0; e < elementCount; ++e) {
+      if (!drawable[e] || !(scoreSumOf[e] > 0.0)) continue;
+      double* scores = &scoresOf[e * channelCount];
+      double sum = 0.0;
+      for (std::size_t c = 0; c < channelCount; ++c) {
+        odds[c] = eventHazardOf[e] * scores[c] / scoreSumOf[e];
+        const std::size_t a = request.channels[c].balanceAux;
+        if (a != TransitionChannel::kNoBalance) {
+          const double logRatio = request.aux[e * auxCount + a];
+          const double acceptance = detailedBalanceAcceptance(logRatio);
+          TransitionChannelTrace& trace = result.channelTrace[c];
+          ++trace.balanceEvaluated;
+          trace.balanceAcceptanceSum += acceptance;
+          if (!std::isfinite(logRatio)) ++trace.balanceNonFinite;
+          odds[c] *= acceptance;
+        }
+        sum += odds[c];
+      }
+      for (std::size_t c = 0; c < channelCount; ++c) scores[c] = odds[c];
+      scoreSumOf[e] = sum;
+      eventHazardOf[e] = std::min(1.0, sum);
+      drawable[e] = sum > 0.0 ? 1 : 0;
     }
   }
 

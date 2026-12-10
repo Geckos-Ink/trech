@@ -746,6 +746,8 @@ load. Changing either after startup requires a restart.
   - direct competing hazards: `hazard_electrolysis`, `hazard_combustion`, …;
   - one event hazard plus routing weights: `hazard`, `weight_cross_out`,
     `weight_cross_in`, ….
+  - one event hazard alone, routed uniformly, when every channel declares `log_balance`
+    (see *Detailed balance* below).
 
   Every learned hazard/weight is bounded to [0,1]. Direct hazards summing above one are
   deterministically renormalized. The engine draws at most one channel per element/call, checks
@@ -754,6 +756,37 @@ load. Changing either after startup requires a restart.
   duplicate/malformed/non-conserving topology returns `transitionSchemaValid:false` without
   inference, RNG, or mutation. Mixing the two hazard interfaces returns
   `hazardSchemaValid:false`; model inferences remain counted, but no draw/mutation occurs.
+
+  **Detailed balance (2026-12-10).** A channel may name `log_balance`: a `spec.aux` array holding,
+  per element, `L = ln π(after) / π(before)`, the log ratio of the stationary weights of the state
+  the channel leads to and the current state (for a molecule climbing a level ladder,
+  `ln(g'/g) − ΔE/kT`). The engine multiplies that channel's odds by the Metropolis acceptance
+  `min(1, e^L)` after clamping, renormalisation and rival arbitration, so the probability it fires
+  is exactly `attempt × min(1, e^L)`. A NaN or non-finite `L` gives acceptance 0 and is counted.
+  Why it matters: a learned per-transition rate always carries some fit error, and along a long
+  ladder (40 rotational levels of CO₂) those errors compound into a wrong equilibrium. With the
+  balance in the engine, forward and backward odds share one learned attempt and differ only by
+  the exact ratio, so the populations settle on the declared distribution however imperfect the
+  fit. The model then learns only how often a transition is attempted, which it can learn well.
+  A third output interface goes with it: **one `hazard` alone, routed uniformly** over the channels
+  (`hazardMode: "uniform"`, each channel's attempt is `hazard / K`). It is accepted only when every
+  channel is balanced; a lone hazard over unbalanced channels returns `hazardSchemaValid:false`.
+
+  ```js
+  ctx.react({
+    dt, species: ["quanta"], state: { quanta },
+    aux: { ln_relaxing_collisions, log_balance_up, log_balance_down },
+    channels: [
+      { name: "up",   delta: { quanta:  1 }, log_balance: "log_balance_up" },
+      { name: "down", delta: { quanta: -1 }, log_balance: "log_balance_down" }
+    ],
+    conservation: [], operator_role: "internal_level_relaxation"
+  });
+  ```
+
+  Each balanced channel's trace carries `detailedBalance: {aux, elements, meanAcceptance,
+  nonFinite}`. A `log_balance` that names no aux array is a `TypeError`. Used by
+  [`gas_compression_heat`](../scenarios/gas_compression_heat.md).
 
   The report separates `inferenceCount` (N×K learned evaluations), `drawCount`,
   `transitionAttempts`, `transitionsAccepted`, and `rejectedAvailability`, and carries per-channel

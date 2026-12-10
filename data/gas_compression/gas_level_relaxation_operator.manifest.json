@@ -1,0 +1,168 @@
+{
+  "schema": "trech_generic_surrogate_manifest_v1",
+  "model": "generic_surrogate_v1",
+  "model_json": "data/gas_compression/gas_level_relaxation_operator.json",
+  "model_torchscript": null,
+  "model_torchscript_io": null,
+  "inputs": [
+    "ln_relaxing_collisions"
+  ],
+  "outputs": [
+    "hazard"
+  ],
+  "source": "hook_emits",
+  "tag": "gas_level_relaxation_teacher",
+  "expand": "samples",
+  "n_rows": 40000,
+  "model_size": {
+    "parameter_count": 1153,
+    "model_file_bytes": 40979,
+    "kind": "mlp(hidden=32)"
+  },
+  "structure": {
+    "family": "mlp",
+    "widths": [
+      32,
+      32
+    ],
+    "activations": [
+      "silu",
+      "silu"
+    ]
+  },
+  "training": {
+    "seed": 2026121001,
+    "split": "independent_runs",
+    "holdout": null,
+    "training_runs": [
+      "build/dev/gas_compression_teachers/gas_level_relaxation_operator/train"
+    ],
+    "validation_runs": [
+      "build/dev/gas_compression_teachers/gas_level_relaxation_operator/holdout"
+    ],
+    "epochs": 20000,
+    "lr": 0.004,
+    "l2": 0.0,
+    "lr_final_factor": 0.02
+  },
+  "metrics_holdout": {
+    "hazard": {
+      "mae": 0.0004966017126566938,
+      "rmse": 0.0006449644361415263,
+      "r2": 0.9999980999599002
+    }
+  },
+  "prediction_interval": null,
+  "input_domain": {
+    "standardized_radius": [
+      1.7435303141409881
+    ],
+    "input_min": [
+      -15.999905329209478
+    ],
+    "input_max": [
+      23.999525651961946
+    ],
+    "n_train_rows": 40000,
+    "occupancy": {
+      "bins": 8,
+      "counts": [
+        [
+          4896,
+          4937,
+          5057,
+          4912,
+          5007,
+          5120,
+          5001,
+          5070
+        ]
+      ]
+    },
+    "joint": {
+      "metric": "euclidean_standardized",
+      "centers": [
+        [
+          2.777848421546314e-05
+        ],
+        [
+          -1.7435303141409881
+        ],
+        [
+          1.7232981262489575
+        ],
+        [
+          -0.8717515815069523
+        ],
+        [
+          0.8616423831252749
+        ],
+        [
+          -1.307668226346915
+        ],
+        [
+          -0.4360048342354354
+        ],
+        [
+          1.2924488052455827
+        ],
+        [
+          0.4307625937960314
+        ],
+        [
+          -0.21795925472217334
+        ],
+        [
+          -1.5255979694805395
+        ],
+        [
+          -1.0897418066429372
+        ],
+        [
+          -0.653890252028972
+        ],
+        [
+          0.6462395429430361
+        ],
+        [
+          0.21537459533336337
+        ],
+        [
+          1.0771143026864733
+        ],
+        [
+          1.507762041509556
+        ],
+        [
+          -0.980727679328317
+        ],
+        [
+          -0.3269334798214564
+        ],
+        [
+          -0.10893042801774418
+        ],
+        [
+          -1.4166207262846007
+        ],
+        [
+          -1.634608009826413
+        ],
+        [
+          -1.1986635582360234
+        ],
+        [
+          -0.762800392639673
+        ]
+      ],
+      "radius": 0.10602641670534078,
+      "quantile": 0.99,
+      "max_train_distance": 0.10890641866496498
+    }
+  },
+  "note": {
+    "description": "Atomic-band odds that a molecule attempts one jump on a quantized internal ladder in one relaxation step, from the log number of relaxing collisions in the step. The engine routes the attempt uniformly between the up/down channels and accepts each with the exact Metropolis ratio of the declared levels (ctx.react log_balance), so detailed balance never depends on this fit; it sets only the relaxation speed. Targets are a kinetic-theory teacher, not measurements.",
+    "teacher": "validation-only Poisson relaxing-collision attempt 1 - exp(-n)",
+    "measured": false
+  }
+}

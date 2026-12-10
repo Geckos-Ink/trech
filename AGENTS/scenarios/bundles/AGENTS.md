@@ -6,7 +6,7 @@ Related owners: [JavaScript host and live lab](../../engine/runtime/AGENTS.md) Â
 
 Read the root principles and the parent handbook first; then open only the subcategory relevant to the task. Source paths and shell commands in code spans/blocks are repository-relative unless stated otherwise; Markdown links resolve from this file.
 
-**Scenario bundles:** all 71 scenario entry points live in `examples/scenarios/<name>/` with
+**Scenario bundles:** all 72 scenario entry points live in `examples/scenarios/<name>/` with
 `<name>.js` (physics), `.view.js` (presentation), `.validation.js` (expectations and
 validation-only declarations), and `.ui.js` (typed controls/Studio descriptions, data
 categorization and rendering indications). A companion may record classic law-check verdicts in the run's `law_checks` with `TRECH_FORMAL_LAWS.record`, under the `validation` role (`analytic_compton_transfer` does; [formal laws](../../engine/formal/AGENTS.md)). Shared TRECH JS lives in `js/`; failure fixtures live in
@@ -77,6 +77,7 @@ is cascade-inferred). Families (see
 | Chemistry cycles | `testscenario_h2o_electrolysis_combustion`, `config_nitrogen_carbon_cycle`, `briggs_rauscher_oscillator`, `polyurethane_foam`, `elephants_toothpaste`, `glass_from_sand` | `h2o_electrolysis_combustion_cycle` + `h2o_cycle_operator_matches_reference`, nuclear cycle checks, `briggs_rauscher_oscillation`, `polyurethane_foam_expansion`, `elephants_toothpaste_eruption`, `glass_from_sand_material_creation` + `glass_operator_matches_reference` + `glass_set_conduction_matches_pair` + `glass_conservative_set_conduction_matches_pair` |
 | Molecular series | `molecular_01_ethane` through `molecular_06_acetamide` (incl. butane/dimethyl ether; shared `molecular_series.js`) | `test_molecular_series.py`, `test_particle_molecule.py`, `scripts/run_molecular_series.py` (12 runs), `scripts/validate_particle_molecule.py` (15 runs incl. 90,000 MC photons) |
 | Biology / membranes | `testscenario_efflux`, `testscenario_osmotic`, `testscenario_pascal` | `efflux_first_order_kinetics` + `efflux_operators_match_reference`, `osmotic_shift_observed`, `pascal_principle_holds` |
+| Quantum thermodynamics (experimental) | `gas_compression_heat` (`gas`: carbon_dioxide, nitrogen, argon, hydrogen) | `gas_compression_quantum_heat` + `gas_compression_quantum_heat_across_gases` (`fluid`); quantized rotational/vibrational levels relaxed through `ctx.react` detailed balance, graded against the exact quantum isentrope ([guide](../../../docs/scenarios/gas_compression_heat.md)) |
 | CNT electronics | `cnt_band_structure`, `cnt_logic_gates` (+ `config_cnt_*_stub`) | `cnt_band_structure`, `cnt_logic_gates` (`cnt`) |
 | Magnetic resonance | `testscenario_magnetic_resonance`(`_tissues`/`_imaging`/`_brain`) | `magnetic_resonance_*` (`resonance`) |
 | Analytic cross-checks | `analytic_beer_lambert`, `analytic_csda_range`, `analytic_photo_fraction` (`energy_mev` param), `analytic_compton_transfer`, `analytic_pair_production` (`energy_mev` param) | `analytic_*_cross_check`, `analytic_photo_fraction_energy_sweep`, `analytic_pair_fraction_energy_sweep`, `analytic_photonuclear_fraction_giant_dipole`, `analytic_photonuclear_final_state` (`analytic`) |

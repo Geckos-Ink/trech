@@ -89,6 +89,12 @@ full corpus and tracks learned and authored behaviour. The
 | [Osmotic dehydration](../../examples/scenarios/testscenario_osmotic/testscenario_osmotic.js) | Follows water loss and membrane deformation in a hook-layer comparison paced by Geant4. [Osmosis design](testscenario_osmotic-todo.md) | <a href="../../studio/previews/testscenario_osmotic.gif"><img src="../../studio/previews/testscenario_osmotic.png" width="160" alt="Osmotic dehydration"></a> |
 | [Pascal's principle](../../examples/scenarios/testscenario_pascal/testscenario_pascal.js) | Compares piston-driven pressure in rigid and deformable vessels. [Pascal design](testscenario_pascal-todo.md) | <a href="../../studio/previews/testscenario_pascal.gif"><img src="../../studio/previews/testscenario_pascal.png" width="160" alt="Pascal&#x27;s principle"></a> |
 
+## Quantized internal energy
+
+| Scenario | What it shows | Preview |
+| --- | --- | --- |
+| [Gas compression and heat dispersion](../../examples/scenarios/gas_compression_heat/gas_compression_heat.js) | Where does a piston's work go when a gas is compressed? Into translation and into each molecule's quantized rotational and vibrational levels, then out through the steel walls. Graded against the exact quantum isentrope for CO₂, N₂, argon and hydrogen at 77 K (0.001–0.3 %) and against classical equipartition (16–33 % off). [Guide](gas_compression_heat.md) | Run summary |
+
 ## Magnetic resonance
 
 | Case | What produces the observable | Preview |

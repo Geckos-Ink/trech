@@ -358,6 +358,14 @@
    "physics_status": "reference_only",
    "validation": "pass"
   },
+  "gas_compression_heat": {
+   "cases": [],
+   "entry": "examples/scenarios/gas_compression_heat/gas_compression_heat.js",
+   "families": [],
+   "grade": "C",
+   "physics_status": "operator_partial",
+   "validation": "unvalidated"
+  },
   "geometry_procedural_assembly": {
    "cases": [
     {

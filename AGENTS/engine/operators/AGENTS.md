@@ -19,6 +19,13 @@ Read the root principles and the parent handbook first; then open only the subca
   uses only hazards produced for that element (shared hazard keys cannot replace a blocked model),
   performs deterministic draws, enforces non-negative availability, and applies deltas atomically.
   A malformed/non-conserving topology or ambiguous hazard interface never draws or mutates.
+- **Detailed balance belongs to the engine, not to the fit (2026-12-10).** A `ctx.react` channel
+  may name `log_balance` (a `spec.aux` array of `ln π(after)/π(before)`); `DiscreteTransition`
+  multiplies that channel's odds by `min(1, e^L)` after arbitration. With `hazardMode: "uniform"`
+  (one learned `hazard`, split evenly, accepted only when every channel is balanced), a channel and
+  its reverse share one attempt, so the stationary distribution is exactly π whatever the model's
+  error. Do not learn energy-dependent up/down rates for long ladders: their errors compound into
+  the equilibrium (28–135 % in the first gas-compression attempt).
 
 - **One call may span several materials, each with its own operator.** `ctx.evolve`, `ctx.react`
   and `ctx.interact` all accept a per-element ARRAY for `element_kind`. `ctx.evolve`/`ctx.react`

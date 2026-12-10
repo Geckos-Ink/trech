@@ -2,7 +2,7 @@
 
 [Documentation index](../README.md) · [Scenario index](README.md) · [Scenario catalog](catalog.md) · [Purity report](../validation/TRECH_current_scenarios_purity.md)
 
-This page groups the 71 scenario bundles in [`examples/scenarios/`](../../examples/scenarios)
+This page groups the 72 scenario bundles in [`examples/scenarios/`](../../examples/scenarios)
 by what they exercise. Within each group it ranks them by how much they help TRECH
 development and validation. Use it to decide which bundles can be removed to make room for
 new validation scenarios. It is a recommendation for a human decision, not a removal plan:
@@ -53,7 +53,7 @@ The purity report defines the grades in full. In short:
 | **V** | Analytic cross-check fed from Geant4's own data. |
 | **R** | Independent comparison reference, kept off the learned path. |
 
-Grades C, D and E name authored laws that remain. Since 2026-12-01 each of those 20 bundles (21 until the osmotic membrane was promoted on 2026-12-05)
+Grades C, D and E name authored laws that remain. Since 2026-12-01 each of those bundles (21 today: 21 until the osmotic membrane was promoted on 2026-12-05, 20 after it, and 21 again with `gas_compression_heat` on 2026-12-10)
 reports its laws at runtime (`ctx.authored` / `TRECH_TRACE.authored`). A traced run's summary
 therefore lists the laws that actually ran, and CTest `trech_authored_ledger` checks them against
 the `authored_laws` of [`js_law_audit.json`](../../tools/validation/js_law_audit.json). See
@@ -75,7 +75,7 @@ the `authored_laws` of [`js_law_audit.json`](../../tools/validation/js_law_audit
 | [Geant4 base and analytic cross-checks](#1-geant4-base-and-analytic-cross-checks) | 6 | 5 | 1 | 0 | 0 |
 | [Optical transport](#2-optical-transport) | 8 | 3 | 2 | 1 | 2 |
 | [Learning and cascade mechanics](#3-learning-and-cascade-mechanics) | 4 | 2 | 2 | 0 | 0 |
-| [Molecular and atomic response](#4-molecular-and-atomic-response) | 10 | 2 | 1 | 7 | 0 |
+| [Molecular and atomic response](#4-molecular-and-atomic-response) | 11 | 3 | 1 | 7 | 0 |
 | [Reactions and material processes](#5-reactions-and-material-processes) | 3 | 2 | 1 | 0 | 0 |
 | [Authored-law chemistry demos](#6-authored-law-chemistry-demos) | 5 | 1 | 3 | 0 | 1 |
 | [Water and fluids](#7-water-and-fluids) | 9 | 4 | 3 | 1 | 1 |
@@ -84,7 +84,7 @@ the `authored_laws` of [`js_law_audit.json`](../../tools/validation/js_law_audit
 | [Carbon nanotube electronics](#10-carbon-nanotube-electronics) | 5 | 2 | 0 | 2 | 1 |
 | [Independent process references](#11-independent-process-references) | 2 | 1 | 1 | 0 | 0 |
 | [Runtime contracts and authoring fixtures](#12-runtime-contracts-and-authoring-fixtures) | 12 | 4 | 3 | 2 | 3 |
-| **Total** | **71** | **30** | **19** | **13** | **9** |
+| **Total** | **72** | **31** | **19** | **13** | **9** |
 
 Folding and removing together would free 22 bundle slots: 9 removals and 13 folds, of which
 the folds keep their behaviour as parameters. See the [shortlist](#removal-shortlist).
@@ -136,7 +136,7 @@ independent Monte Carlo error gates.
 
 ## 4. Molecular and atomic response
 
-Seven of these ten bundles are three-line wrappers that set a preset and include a shared root.
+Seven of these eleven bundles are three-line wrappers that set a preset and include a shared root.
 They cost almost nothing to maintain, but each counts as a bundle, a Studio tree entry and a
 purity section.
 
@@ -145,8 +145,9 @@ purity section.
 | 1 | [`molecular_series`](../../examples/scenarios/molecular_series/molecular_series.js) | B | [`run_molecular_series.py`](../../scripts/run_molecular_series.py) (12 runs), [`validate_particle_molecule.py`](../../scripts/validate_particle_molecule.py) (15 runs) | Shared root: quantum torsion and polarization fits next to Geant4-trained photon response. | Core |
 | 2 | [`chemistry_mode`](../../examples/scenarios/chemistry_mode/chemistry_mode.js) | A | [`validate_chemistry_mode.py`](../../scripts/validate_chemistry_mode.py); C++ chemistry tests | Studio Chemistry workspace: isotope-resolved Geant4 response, scenes and reactions (bucket slot 4). | Core |
 | 3 | [`chemistry_probability_reference`](../../examples/scenarios/chemistry_probability_reference/chemistry_probability_reference.js) | A | [`validate_chemistry_probability.py`](../../scripts/validate_chemistry_probability.py) | Joint electronic and Geant4 nuclear initial-state ensembles for water and deuterium. | Keep |
-| 4 | [`chemistry_atomic_levels_reference`](../../examples/scenarios/chemistry_atomic_levels_reference/chemistry_atomic_levels_reference.js) | A | No case, no test | A neon scene file for `chemistry_mode`. | Fold into `chemistry_mode` (`scene_file` parameter) |
-| 5–10 | `molecular_01_ethane` … `molecular_06_acetamide` | B | Covered through `molecular_series` | One preset each. | Fold into `molecular_series` (`preset` parameter) |
+| 4 | [`gas_compression_heat`](../../examples/scenarios/gas_compression_heat/gas_compression_heat.js) (added 2026-12-10) | C | 2 suite cases (`gas_compression_quantum_heat`, `gas_compression_quantum_heat_across_gases`: four gases); C++ `test_discrete_transition` | The only grade of quantized internal energy: compression work dispersing into rotational and vibrational levels, graded against the exact quantum isentrope (0.001–0.3 %) and away from classical equipartition (16–33 %). Only user of `ctx.react` detailed balance (`log_balance`). Authored: piston work, collision rate, face flux. | Core |
+| 5 | [`chemistry_atomic_levels_reference`](../../examples/scenarios/chemistry_atomic_levels_reference/chemistry_atomic_levels_reference.js) | A | No case, no test | A neon scene file for `chemistry_mode`. | Fold into `chemistry_mode` (`scene_file` parameter) |
+| 6–11 | `molecular_01_ethane` … `molecular_06_acetamide` | B | Covered through `molecular_series` | One preset each. | Fold into `molecular_series` (`preset` parameter) |
 
 Folding the six molecular presets touches the [molecular series guide](molecular_series.md),
 the six previews and the media script; the validators already loop over presets.
@@ -318,7 +319,7 @@ Removing or folding a bundle is a code change, not only a deletion. In the same 
 6. If a migration-ledger row or bucket slot names it, edit that row in the
    [migration roadmap](../../AGENTS/scenarios/migrations/ROADMAP.md) and run
    `python3 scripts/draw_roadmap_bucket.py --check`.
-7. Update the bundle count (71 today) in the
+7. Update the bundle count (72 today) in the
    [bundles handbook](../../AGENTS/scenarios/bundles/AGENTS.md) and on this page.
 
 ## Where new validation scenarios would help most

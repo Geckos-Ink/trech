@@ -527,6 +527,80 @@ int main() {
     fs::remove(trustPath, ec);
   }
 
+  // Detailed balance: a channel naming a log-ratio aux has its odds scaled by min(1, e^L).
+  // With equal attempt odds from both states, pi(x) P(x->y) == pi(y) P(y->x) exactly.
+  {
+    failures += expect(trech::ml::detailedBalanceAcceptance(0.25) == 1.0 &&
+                           trech::ml::detailedBalanceAcceptance(-1.0) == std::exp(-1.0) &&
+                           trech::ml::detailedBalanceAcceptance(INFINITY) == 1.0 &&
+                           trech::ml::detailedBalanceAcceptance(-INFINITY) == 0.0 &&
+                           trech::ml::detailedBalanceAcceptance(NAN) == 0.0,
+                       "Metropolis acceptance is min(1, e^L) with NaN rejected");
+    const auto attemptPath = writeModel("attempt", "[\"drive\"]", "[\"hazard_up\",\"hazard_down\"]",
+                                        "[[0.0],[0.0]]", "[0.5,0.5]");
+    trech::ml::GenericSurrogate attempt;
+    failures += expect(attempt.load(attemptPath.string()), "attempt model should load");
+    trech::ml::DiscreteTransition ladder;
+    ladder.addStage("attempt", trech::ml::DimensionScale::kAtomic, &attempt);
+    trech::ml::DiscreteTransitionRequest req;
+    req.speciesNames = {"quanta"};
+    req.auxNames = {"ln_down", "ln_up"};
+    req.elementCount = 3;
+    req.state = {0, 1, 4};
+    // ln pi: level 0 -> 0, level 1 -> -1.3; element 2 is at level 4 with a NaN up ratio.
+    const double gap = 1.3;
+    req.aux = {0.0, -gap,          // element 0 at the bottom: down unavailable, up uphill
+               gap, 0.4,           // element 1: down to level 0 is downhill
+               -0.2, std::nan("")};
+    req.channels = {{"up", {1}}, {"down", {-1}}};
+    req.channels[0].balanceAux = 1;
+    req.channels[1].balanceAux = 0;
+    req.shared["drive"] = 1.0;
+    req.seed = 99;
+    const auto res = ladder.react(req);
+    const double p01 = res.channelProbabilities[0 * 2 + 0];
+    const double p10 = res.channelProbabilities[1 * 2 + 1];
+    failures += expect(res.transitionSchemaValid && res.hazardSchemaValid &&
+                           p01 == 0.5 * std::exp(-gap) && p10 == 0.5,
+                       "balanced odds are attempt * min(1, e^L)");
+    failures += expect(std::abs(1.0 * p01 - std::exp(-gap) * p10) < 1e-15,
+                       "pi(0) P(0->1) equals pi(1) P(1->0)");
+    failures += expect(res.channelProbabilities[2 * 2 + 0] == 0.0 &&
+                           res.channelProbabilities[2 * 2 + 1] == 0.5 * std::exp(-0.2) &&
+                           res.channelTrace[0].balanceNonFinite == 1 &&
+                           res.channelTrace[0].balanced && res.channelTrace[0].balanceEvaluated == 3 &&
+                           res.channelTrace[0].balanceAcceptanceSum ==
+                               std::exp(-gap) + 1.0 + 0.0,
+                       "a NaN log ratio accepts nothing and is counted");
+    // One event hazard and no routing weights: allowed only when every channel is balanced,
+    // and then routed uniformly, so a channel and its reverse share the one learned output.
+    const auto eventPath = writeModel("event", "[\"drive\"]", "[\"hazard\"]", "[[0.0]]", "[0.6]");
+    trech::ml::GenericSurrogate event;
+    failures += expect(event.load(eventPath.string()), "event hazard model should load");
+    trech::ml::DiscreteTransition uniform;
+    uniform.addStage("event", trech::ml::DimensionScale::kAtomic, &event);
+    const auto uni = uniform.react(req);
+    failures += expect(uni.hazardSchemaValid && uni.hazardMode == "uniform" &&
+                           std::abs(uni.channelProbabilities[0] - 0.3 * std::exp(-gap)) < 1e-15 &&
+                           std::abs(uni.channelProbabilities[3] - 0.3) < 1e-15,
+                       "a lone event hazard over balanced channels routes half to each");
+    auto unbalanced = req;
+    unbalanced.channels[1].balanceAux = trech::ml::TransitionChannel::kNoBalance;
+    const auto refused = uniform.react(unbalanced);
+    failures += expect(!refused.hazardSchemaValid && refused.drawCount == 0 &&
+                           refused.state == unbalanced.state,
+                       "a lone event hazard over an unbalanced channel remains an invalid schema");
+    fs::remove(eventPath, ec);
+
+    auto bad = req;
+    bad.channels[0].balanceAux = 7;
+    const auto badRes = ladder.react(bad);
+    failures += expect(!badRes.transitionSchemaValid && badRes.drawCount == 0 &&
+                           badRes.state == bad.state,
+                       "a balance index naming no aux is an invalid topology");
+    fs::remove(attemptPath, ec);
+  }
+
   fs::remove(solidPath, ec);
   fs::remove(meltPath, ec);
   fs::remove(directPath, ec);
