@@ -228,8 +228,9 @@ def test_renderer_prefetches_in_the_scrub_direction():
     calls = []
 
     class _Frames(list):
-        def prefetch(self, i, step=1):
+        def prefetch(self, i, step=1, derive=None):
             calls.append((i, step))
+            assert callable(derive), "the renderer hands its frame derivation to the worker"
             return []
 
     class _Playback:

@@ -258,6 +258,26 @@ per-output error; `stage_summaries` is the flat form tests assert on),
   Measured (60 × 20,000 points, 57 MB, 24 fps timer loop): median wait per frame 25.4 → 0.1 ms,
   mean 28.8 → 0.9 ms, 59/60 frames served by prefetch. The worker shares the GIL, so a busy UI
   thread gains less than the idle-between-ticks case measured.
+- **Prefetched frames carry their renderer data (2026-12-10).** The CPU half of showing a
+  particle frame lives in [`render/frame_derivation.py`](../../../studio/trech_studio/render/frame_derivation.py):
+  bond + guide line vertices, vector arrows, the Gaussian fused surface (merge scale and the
+  memory-bounded grid spacing applied by `render_surface`), surface/contour/phase density
+  isosurfaces, orbital overlays and material-grid/group boundaries. Every function takes the
+  frame and a frozen `DerivationSettings` (detail, memory MiB, merge scale, density display),
+  never GPU or live renderer state. `_set_particle_frame` captures those settings after the
+  frame's own display applies and passes `derive=lambda f: derive_frame(f, settings)` to
+  `FrameSequence.prefetch`; the worker runs it after building the frame and before storing it,
+  so a request waits rather than deriving twice, and a raising derivation is counted
+  (`derive_failures`) while the frame is still served. Results sit in
+  `ParticleFrame.derived` (not compared, not repr'd), keyed by everything they depend on
+  (`("bonds",)`, `surface_key(surface)`, `density_key(display, threshold)`, …); the renderer
+  pops each with `take_derived` (so a cached frame holds no copy of uploaded data) and builds
+  with the same function on a miss, so on-thread and worker results are identical. Counters:
+  `SceneRenderer._derived_stats` (`prefetched`/`built`). GPU volume/slice/level density modes
+  extract nothing on the CPU. In-memory (list) playbacks never prefetch, so they never store
+  derived data. Tests: `studio/tests/test_frame_derivation.py` (equality with a synchronous
+  build, settings keys, failure path, and a real offscreen scrub whose image equals the
+  in-memory playback's).
 - **Event deposit distribution in Run summary (2026-11-09).** When a run's scores carry
   `system_event_edep_zero_fraction`, [`run_summary.py`](../../../studio/trech_studio/run_summary.py) adds a
   section that reads mean ± engine stderr, stddev, min/max, zero-deposit fraction and (only when

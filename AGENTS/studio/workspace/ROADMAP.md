@@ -21,7 +21,7 @@ dated record below, and queue its residuals in the same change.
 - **P2** · R6 · Detected-domains view, by current scenario: show each routed `ctx.evolve`/`ctx.react` call's rival sets (members, elements covered/uncovered/overlapping, measured vs default domain) and its unnamed groups (id, path, size) over time, link a group's path to the model browser, and colour the viewport's elements by group id. Needs the engine to record routing summaries in run outputs ([inference queue](../../engine/inference/ROADMAP.md#priority-queue)). ([detail](#model-browser-2026-11-18))
 - **P2** · R6 · Models dock: per-candidate search report (the model browser shows `trech arch` searches since 2026-12-02). ([detail](#models-dock-2026-11-10))
 - **P3** · R6 · Code editor ignored-key residuals: the line is matched by key name, so a key built at run time (computed name, spread, `Object.assign`) is listed without a line, and two equally near same-named keys under one parent take the first; an engine-reported source position would make it exact. ([detail](#ignored-config-keys-in-the-code-editor-2026-12-02))
-- **P3** · R4 · Measured VRAM (GPU pass timestamps landed 2026-11-30); out-of-core playback frames for runs below the 64 MB streaming threshold and for nuclear-ensemble and trajectory playbacks (streamed fluid and material frames landed 2026-11-30, electronic probability frames 2026-12-04; background prefetch of the next frames 2026-12-08), worker-thread surface extraction, and prefetch of the renderer's derived per-frame GPU data (bonds, vectors, surfaces), which still builds on the UI thread; convergence control beyond the event-deposit precision target (other tallies and model-error targets, which need engine error estimates for them). ([detail](#adaptive-precision-and-resources))
+- **P3** · R4 · Measured VRAM (GPU pass timestamps landed 2026-11-30); out-of-core playback frames for runs below the 64 MB streaming threshold and for nuclear-ensemble and trajectory playbacks (streamed fluid and material frames landed 2026-11-30, electronic probability frames 2026-12-04; background prefetch of the next frames 2026-12-08, and of their line segments, surface, density and material meshes 2026-12-10); surface extraction off the UI thread for in-memory playbacks and distant jumps (only a streamed playback's prefetched frames are derived on the worker), and enough workers to keep up when one surface takes longer to extract than a frame interval (one worker today, so 4,000-point surfaces at 24 fps only halve the UI wait); GPU upload and alpha-sort setup stay on the UI thread; convergence control beyond the event-deposit precision target (other tallies and model-error targets, which need engine error estimates for them). ([detail](#adaptive-precision-and-resources))
 - **gated** · R6 · Native screenshots of the Models and Spectra docks (media gates). ([detail](#models-dock-2026-11-10))
 
 <a name="run-summary-row-filter-2026-12-04"></a>
@@ -109,13 +109,25 @@ dated record below, and queue its residuals in the same change.
   synchronous build. On a 57 MB run (60 × 20,000 points) played at 24 fps, the median wait per
   frame fell from 25.4 ms to 0.1 ms (mean 28.8 → 0.9 ms; 59 of 60 frames served by prefetch).
   Tests: five new cases in `test_streamed_playback.py`.
+- [x] (2026-12-10) Prefetched frames carry their renderer data: the CPU half of showing a frame
+  (bond/guide segments, arrows, the fused Gaussian surface, density isosurfaces, orbital
+  overlays, material boundaries) moved into `render/frame_derivation.py`, pure functions of the
+  frame and a frozen `DerivationSettings`. The renderer passes `derive_frame` with the settings
+  in force to `FrameSequence.prefetch`; the worker stores the results in
+  `ParticleFrame.derived` before the frame is served, and the renderer takes each once or
+  builds it with the same function. On 48 frames × 4,000 points with a fused surface (≈0.2 s to
+  extract) on an M1 Pro, the UI-thread median per new frame fell from 236 ms to 26 ms at 4 fps
+  (135 of 144 pieces prefetched), and from 216 ms to ≈110 ms at 24 fps, where one worker cannot
+  keep up; 1,000-point surfaces (≈0.1 s each) at 24 fps went from 129 ms to 38 ms. Tests: `test_frame_derivation.py` (12 checks, including a real offscreen scrub whose
+  image and precision info equal the in-memory playback's). Studio pytest 476/476, also with
+  streaming forced on every file.
 - [ ] Residual: nuclear-ensemble and trajectory playbacks still build in memory, as do runs
-  below the streaming threshold; a distant jump still rebuilds on the UI thread, and the
-  renderer's derived data (bond segments, vectors, surfaces) for a prefetched frame is still
-  built on the UI thread; worker-thread surface extraction is still missing and surface neck
-  construction can still require quadratic temporary memory. Prefetch shares the GIL with the
-  UI thread, so it helps most when playback idles between ticks. Trajectory budget changes
-  apply on reopening output.
+  below the streaming threshold; a distant jump still rebuilds the frame and its surfaces on
+  the UI thread, as do in-memory playbacks (they never prefetch); one worker cannot keep up
+  when a surface takes longer to extract than a frame interval; GPU upload and alpha-sort setup
+  stay on the UI thread; surface neck construction can still require quadratic temporary
+  memory. Prefetch shares the GIL with the UI thread, so it helps most when playback idles
+  between ticks. Trajectory budget changes apply on reopening output.
 - [x] (2026-11-28) Automatic convergence control on the engine's own sampling error: the dock's
   **Statistical precision** control (percent, starting from the scenario's `run.precisionTarget`,
   disabled for multi-threaded scenarios) passes `--precision-target`, and the run summary's

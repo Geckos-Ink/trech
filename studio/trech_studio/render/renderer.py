@@ -26,12 +26,12 @@ import wgpu
 from ..scene.model import SceneModel, VolumeNode
 from . import mesh as meshgen
 from .camera import Camera
-from .metaballs import gaussian_surface_mesh, density_surface_mesh, DensityGrid
 from .density import DensityDisplay, mass_level
-from .playback import Playback, bond_segments, frame_metas, particle_instances, vector_segments
+from .playback import Playback, frame_metas, particle_instances, take_derived
+from . import frame_derivation as derivation
 from .adaptive import RenderBudget
 from .gpu_timing import GpuFrameTimer, device_features
-from .materials import material_meshes, colored_material_mesh, sorted_triangles
+from .materials import sorted_triangles
 
 _SHADER_DIR = Path(__file__).resolve().parent / "shaders"
 _DEPTH_FORMAT = wgpu.TextureFormat.depth24plus
@@ -681,9 +681,6 @@ class SceneRenderer:
         self._material_descriptions = []
         self._density_objects = []
         frame = pb.frames[idx]
-        prefetch = getattr(pb.frames, "prefetch", None)
-        if prefetch is not None:  # streamed frames: build the next ones while this one uploads
-            prefetch(idx, -1 if 0 <= idx < previous_idx else 1)
         self._interface_object = None
         if frame.interface is not None:
             key = ('interface',idx)
@@ -698,15 +695,20 @@ class SceneRenderer:
             self._interface_object = obj
         if frame.display is not None:
             self._density_display = frame.display
+        settings = self._derivation_settings()
+        prefetch = getattr(pb.frames, "prefetch", None)
+        if prefetch is not None:
+            # Streamed frames: build the next ones, and their segments and meshes for the
+            # settings in force now, while this one uploads.
+            prefetch(idx, -1 if 0 <= idx < previous_idx else 1,
+                     derive=lambda f: derivation.derive_frame(f, settings))
         if self._render_budget is not None:
             estimate = frame.positions.nbytes * 8 + (len(frame.bonds) * 24 if frame.bonds is not None else 0)
             self._cache_frames = self._render_budget.cache_frames(estimate)
         self._particle_has_radii = frame.radii is not None
         bonds = self._bond_frame_cache.pop(idx, None)
         if bonds is None:
-            segments = bond_segments(frame)
-            if frame.guides is not None:
-                segments = np.concatenate((segments, frame.guides))
+            segments = self._take(frame, ("bonds",), lambda: derivation.bond_vertices(frame))
             bonds = ((self._upload(segments, wgpu.BufferUsage.VERTEX), len(segments))
                      if len(segments) else (None, 0))
         self._bond_frame_cache[idx] = bonds
@@ -715,7 +717,7 @@ class SceneRenderer:
         self._bond_vbo, self._bond_count = bonds
         vectors = self._vector_frame_cache.pop(idx, None)
         if vectors is None:
-            segments = vector_segments(frame)
+            segments = self._take(frame, ("vectors",), lambda: derivation.vector_segments(frame))
             vectors = ((self._upload(segments, wgpu.BufferUsage.VERTEX), len(segments))
                        if len(segments) else (None, 0))
         self._vector_frame_cache[idx] = vectors
@@ -725,64 +727,34 @@ class SceneRenderer:
         if frame.density is not None:
             density = frame.density
             display = self._density_display
-            if display.mode in ('volume', 'slice', 'levels'):
+            if display.mode in derivation.GPU_DENSITY_MODES:
                 if self._density_volume is None:
                     from .density_gpu import DensityVolume
                     self._density_volume = DensityVolume(self)
                 self._density_volume.prepare(density, display)
             else:
-                level = mass_level(density, display.mass_percent)
-                threshold = level['threshold'] if level else density.isovalue
+                threshold = derivation.density_threshold(density, display)
                 cache_key = ('density',idx,display.mode,threshold,display.opacity)
                 objects = self._particle_surface_cache.pop(cache_key,None)
                 if objects is None:
-                    layers = []
-                    if display.mode == 'contours':
-                        for percent, alpha in ((90,.12),(50,.24),(10,.55)):
-                            contour = mass_level(density,percent)
-                            if contour:
-                                if density.quantity == 'density_difference':
-                                    layers.extend([(density.values,contour['threshold'],(1.,.43,.16,alpha)),
-                                                   (-density.values,contour['threshold'],(.18,.66,1.,alpha))])
-                                else:
-                                    layers.append((density.values,contour['threshold'],(.18,.68,1.,alpha)))
-                    elif display.mode == 'phase' and density.amplitude is not None:
-                        layers = [(density.amplitude,np.sqrt(threshold),(1.,.43,.16,display.opacity)),
-                                  (-density.amplitude,np.sqrt(threshold),(.18,.66,1.,display.opacity))]
-                    elif density.quantity == 'density_difference':
-                        layers = [(density.values,threshold,(1.,.43,.16,.55)),(-density.values,threshold,(.18,.66,1.,.55))]
-                    else:
-                        layers = [(density.values,threshold,density.rgba)]
-                    objects = []
-                    for values, iso, color in layers:
-                        if iso <= 0 and density.quantity != 'scalar': continue
-                        if density.quantity == 'scalar':
-                            color = (*density.rgba[:3], display.opacity)
-                        mesh = density_surface_mesh(DensityGrid(values,density.origin,density.spacing),iso,
-                            density.active_mask if density.quantity == 'scalar' else None)
-                        if mesh.index_count:
-                            uniform, group = self._make_object_uniform(np.eye(4,dtype=np.float32),color,(0,0,0,1))
-                            objects.append(_GpuVolume(self._upload(mesh.vertices,wgpu.BufferUsage.VERTEX),
-                                self._upload(mesh.indices,wgpu.BufferUsage.INDEX),mesh.index_count,uniform,group))
+                    meshes = self._take(frame, derivation.density_key(display, threshold),
+                                        lambda: derivation.density_layer_meshes(density, display, threshold))
+                    objects = [self._mesh_object(mesh, color) for mesh, color in meshes]
                 self._particle_surface_cache[cache_key] = objects
                 while len(self._particle_surface_cache)>self._cache_frames:
                     self._particle_surface_cache.popitem(last=False)
                 self._density_objects = objects
         if frame.density is not None:
-            overlay = (frame.density.overlays or {}).get(self._density_display.overlay_id)
+            overlay_id = self._density_display.overlay_id
+            overlay = (frame.density.overlays or {}).get(overlay_id)
             if overlay:
-                level_list = (overlay['statistics'] or {}).get('mass_levels', [])
-                threshold = level_list[self._density_display.mass_percent-1]['threshold'] if level_list else .02
-                cache_key = ('overlay',idx,self._density_display.overlay_id,threshold)
+                threshold = derivation.overlay_threshold(overlay, self._density_display)
+                cache_key = ('overlay',idx,overlay_id,threshold)
                 objects = self._particle_surface_cache.pop(cache_key,None)
                 if objects is None:
-                    objects=[]
-                    for sign,color in ((1,(1.,.43,.16,.5)),(-1,(.18,.66,1.,.5))):
-                        mesh=density_surface_mesh(DensityGrid(sign*overlay['amplitude'],overlay['origin'],overlay['spacing']),np.sqrt(threshold))
-                        if mesh.index_count:
-                            uniform, group=self._make_object_uniform(np.eye(4,dtype=np.float32),color,(0,0,0,1))
-                            objects.append(_GpuVolume(self._upload(mesh.vertices,wgpu.BufferUsage.VERTEX),
-                                self._upload(mesh.indices,wgpu.BufferUsage.INDEX),mesh.index_count,uniform,group))
+                    meshes = self._take(frame, derivation.overlay_key(overlay_id, threshold),
+                                        lambda: derivation.overlay_meshes(overlay, threshold))
+                    objects = [self._mesh_object(mesh, color) for mesh, color in meshes]
                 self._particle_surface_cache[cache_key]=objects
                 while len(self._particle_surface_cache)>self._cache_frames: self._particle_surface_cache.popitem(last=False)
                 self._density_objects = self._density_objects + objects
@@ -791,11 +763,9 @@ class SceneRenderer:
             key = ('materials', idx)
             cached_material = self._particle_surface_cache.pop(key, None)
             if cached_material is None:
-                max_cells = (max(8, self._render_budget.memory_mib * 2**20 // 512)
-                             if self._render_budget is not None else 500000)
-                merge_scale = self._render_budget.merge_radius_scale if self._render_budget else 1.0
-                layers, descriptions, keep = material_meshes(frame, self._detail, max_cells, merge_scale)
-                vertices, indices = colored_material_mesh(layers)
+                vertices, indices, descriptions, keep = self._take(
+                    frame, derivation.material_key(settings),
+                    lambda: derivation.material_data(frame, settings))
                 obj = None
                 if len(indices):
                     uniform, group = self._make_object_uniform(np.eye(4, dtype=np.float32),
@@ -816,27 +786,13 @@ class SceneRenderer:
             if not np.any(keep):
                 self._particle_vbo, self._particle_count = None, 0
                 return
-        if frame.surface is not None and frame.surface.positions_unmodified:
-            surface = frame.surface
-            merge_scale = self._render_budget.merge_radius_scale if self._render_budget else 1.0
-            surface = replace(surface, sigma_mm=surface.sigma_mm * merge_scale,
-                              neck_mode=surface.neck_mode if merge_scale == 1 else 'none')
-            if self._render_budget is not None:
-                # Bound the grid estimate (including extraction temporaries),
-                # while preserving every centre, kernel width and iso level.
-                span = np.ptp(frame.positions, axis=0) + 6.5 * surface.sigma_mm if len(frame.positions) else np.ones(3)
-                spacing = max(0.05, surface.grid_spacing_mm / self._detail)
-                max_cells = max(8, self._render_budget.memory_mib * 2**20 // 512)
-                for _ in range(16):
-                    cells = float(np.prod(np.ceil(span / spacing) + 3))
-                    if cells <= max_cells:
-                        break
-                    spacing *= max(1.05, (cells / max_cells) ** (1 / 3))
-                surface = replace(surface, grid_spacing_mm=spacing)
+        surface = derivation.render_surface(frame, settings)
+        if surface is not None:
             self._surface_spacing = surface.grid_spacing_mm
             surface_gpu = self._particle_surface_cache.pop(idx, None)
             if surface_gpu is None:
-                mesh = gaussian_surface_mesh(frame.positions, surface)
+                mesh = self._take(frame, derivation.surface_key(surface),
+                                  lambda: derivation.surface_mesh(frame, surface))
                 if self._render_budget is not None:
                     self._cache_frames = min(self._cache_frames, self._render_budget.cache_frames(mesh.vertices.nbytes + mesh.indices.nbytes))
                 if mesh.index_count > 0:
@@ -884,6 +840,28 @@ class SceneRenderer:
         while len(self._particle_frame_cache) > self._cache_frames:
             self._particle_frame_cache.popitem(last=False)
         self._particle_vbo, self._particle_count = cached
+
+    def _derivation_settings(self) -> "derivation.DerivationSettings":
+        """Plain copies of the settings a frame's CPU data depends on (safe on a worker)."""
+        budget = getattr(self, "_render_budget", None)
+        return derivation.DerivationSettings(
+            detail=float(getattr(self, "_detail", 1.0)),
+            memory_mib=budget.memory_mib if budget is not None else None,
+            merge_scale=budget.merge_radius_scale if budget is not None else 1.0,
+            density_display=getattr(self, "_density_display", DensityDisplay()))
+
+    def _take(self, frame, key, build):
+        """A prefetched piece of ``frame``'s CPU data, else built here; counts which."""
+        value, prefetched = take_derived(frame, key, build)
+        stats = self.__dict__.setdefault("_derived_stats", {"prefetched": 0, "built": 0})
+        stats["prefetched" if prefetched else "built"] += 1
+        return value
+
+    def _mesh_object(self, mesh, color) -> "_GpuVolume":
+        uniform, group = self._make_object_uniform(np.eye(4, dtype=np.float32), color, (0, 0, 0, 1))
+        return _GpuVolume(self._upload(mesh.vertices, wgpu.BufferUsage.VERTEX),
+                          self._upload(mesh.indices, wgpu.BufferUsage.INDEX), mesh.index_count,
+                          uniform, group)
 
     @staticmethod
     def _enable_alpha_sort(obj, vertices, indices, alpha):

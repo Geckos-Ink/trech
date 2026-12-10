@@ -201,6 +201,9 @@ class ParticleFrame:
     interface: Any = None  # recorded triangle interface, no generated morphology
     material_grid: Any = None  # explicit solver class grid, never inferred from colours
     material_groups: tuple = ()  # disjoint declared parcel groups
+    # Renderer-side CPU data (segments, surface meshes) a background prefetch built for this
+    # frame, keyed by what it depends on; the renderer takes each entry once. Never physics.
+    derived: Dict[Any, Any] = field(default_factory=dict, compare=False, repr=False)
 
 
 @dataclass
@@ -329,6 +332,33 @@ def bond_segments(frame: ParticleFrame) -> np.ndarray:
     if frame.bonds is None or not frame.bonds.size:
         return np.empty((0, 3), dtype=np.float32)
     return np.ascontiguousarray(frame.positions[frame.bonds].reshape(-1, 3), dtype=np.float32)
+
+
+def bond_vertices(frame: ParticleFrame) -> np.ndarray:
+    """The frame's line-list vertices: declared bonds, then its representation guides."""
+    segments = bond_segments(frame)
+    if frame.guides is not None:
+        segments = np.concatenate((segments, frame.guides))
+    return segments
+
+
+_MISSING = object()
+
+
+def store_derived(frame: ParticleFrame, key: Any, build) -> None:
+    """Build ``key``'s renderer data for ``frame`` unless it is already stored (prefetch side)."""
+    if key not in frame.derived:
+        frame.derived[key] = build()
+
+
+def take_derived(frame: ParticleFrame, key: Any, build):
+    """Return the data a prefetch derived for ``key`` and drop it from the frame, else
+    ``build()`` it here. Taking it once keeps a cached frame from holding a copy of what the
+    renderer has already uploaded. Returns ``(value, prefetched)``."""
+    value = frame.derived.pop(key, _MISSING)
+    if value is _MISSING:
+        return build(), False
+    return value, True
 
 
 def vector_segments(frame: ParticleFrame) -> np.ndarray:
@@ -552,7 +582,9 @@ class FrameSequence(Sequence):
 
     :meth:`prefetch` builds the next frames of a scrub on a shared background thread, so a
     sequential playback finds them cached. Indexing never prefetches by itself; a request for a
-    frame that is being prefetched waits for that build instead of building it twice.
+    frame that is being prefetched waits for that build instead of building it twice. A
+    prefetch may also run the renderer's ``derive(frame)`` before the frame is stored, so its
+    segments and surface meshes are ready too (:attr:`ParticleFrame.derived`).
     """
 
     def __init__(self, metas: Sequence[FrameMeta], loader, cache_size: int = 8,
@@ -571,6 +603,7 @@ class FrameSequence(Sequence):
         self.prefetched = 0  # of ``loads``, the frames built in the background
         self.prefetch_hits = 0  # requests served by a frame a prefetch built before it was asked for
         self.prefetch_waits = 0  # requests that waited for a prefetch still in flight
+        self.derive_failures = 0  # background derivations that raised (the renderer rebuilds)
 
     def __len__(self) -> int:
         return len(self.meta)
@@ -623,11 +656,18 @@ class FrameSequence(Sequence):
             self._store(i, frame)
         return frame
 
-    def _background_load(self, i: int) -> None:
+    def _background_load(self, i: int, derive=None) -> None:
         try:
             frame = self._loader(i)
         except Exception:  # the synchronous request rebuilds it and reports the error
             frame = None
+        if frame is not None and derive is not None:
+            # Before the frame is stored: a request for it waits here instead of deriving twice.
+            try:
+                derive(frame)
+            except Exception:  # whatever was not derived is built on request, as without prefetch
+                with self._lock:
+                    self.derive_failures += 1
         with self._lock:
             self._pending.pop(i, None)
             if frame is not None and i not in self._cache:
@@ -636,11 +676,12 @@ class FrameSequence(Sequence):
                 self._store(i, frame)
                 self._unclaimed.add(i)
 
-    def prefetch(self, i: int, step: int = 1) -> List[int]:
+    def prefetch(self, i: int, step: int = 1, derive=None) -> List[int]:
         """Build the ``prefetch_ahead`` frames after ``i`` (before it when ``step`` is negative)
         in the background and return the indices scheduled. Frames already cached or in flight
         are skipped. At most ``cache_size - 1`` frames are prefetched, so the frame shown stays
-        cached."""
+        cached. ``derive(frame)``, when given, runs on the worker after each build; it must read
+        only the frame and values it captured, never live renderer or GPU state."""
         ahead = min(self.prefetch_ahead, self.cache_size - 1)
         if ahead <= 0:
             return []
@@ -656,7 +697,7 @@ class FrameSequence(Sequence):
                     break
                 if j in self._cache or j in self._pending:
                     continue
-                self._pending[j] = _prefetch_executor().submit(self._background_load, j)
+                self._pending[j] = _prefetch_executor().submit(self._background_load, j, derive)
                 scheduled.append(j)
         return scheduled
 

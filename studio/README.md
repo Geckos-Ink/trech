@@ -721,6 +721,21 @@ cursor back), so timer-driven playback finds them ready. On a 57 MB run of 60 fr
 still rebuilds it on the spot. Set `TRECH_STUDIO_PREFETCH_FRAMES` to change how many frames are
 prefetched (0 turns prefetch off); it never exceeds the cache, so the shown frame stays cached.
 
+**Prefetched frames arrive with their surfaces.** Before a prefetched frame is drawn, Studio
+still has to turn it into drawable geometry: bond and arrow line segments, the fused Gaussian
+surface of a fluid, density isosurfaces and material boundaries. The background thread now
+builds that geometry too, for the render detail, memory allowance and density display in force
+when it was asked, so the viewport only uploads it. The result is the same geometry the
+viewport would have built itself, and the same image. If you change the detail or the display
+between frames, the next frame is built on the spot for the new settings. Surfaces are the
+costly part: on 48 frames of 4,000 points with a fused surface (about 0.2 s to extract each),
+a new frame took a median 236 ms on the viewport's thread and now takes 26 ms when playback
+leaves the worker time to keep up (one frame every quarter second). At 24 frames per second the
+single worker falls behind and the wait only halves (216 → about 110 ms), because one surface
+takes longer to extract than a frame interval; with 1,000-point surfaces (about 0.1 s each) it
+fell from 129 ms to 38 ms at 24 frames per second. Playbacks small enough to load whole, and jumps
+to a distant frame, still build their surfaces on the viewport's thread.
+
 
 Chemistry's **States & particles** tab lists computed orbital energies/occupations and particle
 counts; select an occupied or virtual state to inspect its recorded spatial probability. Nuclear

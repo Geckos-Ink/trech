@@ -1,0 +1,206 @@
+"""Renderer CPU data built by the prefetch worker equals what the UI thread would build."""
+
+import threading
+from types import SimpleNamespace
+
+import numpy as np
+import pytest
+
+from trech_studio.render import frame_derivation as derivation
+from trech_studio.render.density import DensityDisplay
+from trech_studio.render.playback import (FrameMeta, FrameSequence, bond_vertices,
+                                          build_material_frame_playback, take_derived,
+                                          vector_segments)
+from trech_studio.render.probability import ScalarDensity
+
+
+def _payload(k, n=30):
+    rng = np.random.default_rng(k)
+    payload = {"positions_mm": rng.normal(scale=2.0, size=(n, 3)).round(3).tolist(),
+               "colors_rgba": rng.random((n, 4)).round(3).tolist(),
+               "radii": [0.3] * n, "bonds": [[0, 1], [1, 2], [2, 3]],
+               "time_s": float(k),
+               "render_surface": {"mode": "metaball", "grid_spacing_mm": 0.6, "sigma_mm": 0.8,
+                                  "iso_level": 0.52}}
+    if k % 4 == 0:  # camera framing reads every frame with vectors
+        payload["vectors"] = rng.normal(size=(n, 3)).round(3).tolist()
+    return payload
+
+
+def _emits(count=12):
+    return [SimpleNamespace(tag="material_frame", payload=_payload(k)) for k in range(count)]
+
+
+def _load(emits):
+    return lambda i: build_material_frame_playback([emits[i]]).frames[0]
+
+
+def _sequence(emits, **kwargs):
+    frames = build_material_frame_playback(emits).frames
+    return FrameSequence([FrameMeta.of(f) for f in frames], _load(emits), **kwargs)
+
+
+SETTINGS = derivation.DerivationSettings(detail=1.5, memory_mib=16, merge_scale=1.0)
+
+
+def _same_mesh(a, b):
+    assert a.index_count == b.index_count
+    np.testing.assert_array_equal(a.vertices, b.vertices)
+    np.testing.assert_array_equal(a.indices, b.indices)
+
+
+def test_derived_frame_data_equals_a_synchronous_build():
+    frame = _load(_emits())(4)
+    fresh = _load(_emits())(4)
+    derivation.derive_frame(frame, SETTINGS)
+    surface = derivation.render_surface(fresh, SETTINGS)
+    assert surface is not None and surface.grid_spacing_mm >= 0.4, "detail 1.5, then the memory bound"
+    assert set(frame.derived) == {("bonds",), ("vectors",), derivation.surface_key(surface)}
+    np.testing.assert_array_equal(frame.derived[("bonds",)], bond_vertices(fresh))
+    np.testing.assert_array_equal(frame.derived[("vectors",)], vector_segments(fresh))
+    assert len(frame.derived[("vectors",)]) == 6 * 30, "one shaft and two head strokes per arrow"
+    mesh = frame.derived[derivation.surface_key(surface)]
+    assert mesh.index_count > 0
+    _same_mesh(mesh, derivation.surface_mesh(fresh, surface))
+    np.testing.assert_array_equal(frame.positions, fresh.positions)  # read, never changed
+
+
+def test_other_settings_name_other_surface_data():
+    frame = _load(_emits())(0)
+    derivation.derive_frame(frame, SETTINGS)
+    coarse = derivation.DerivationSettings(detail=0.5, memory_mib=16, merge_scale=1.25)
+    surface = derivation.render_surface(frame, coarse)
+    assert surface.neck_mode == "none" and surface.sigma_mm == pytest.approx(1.0)
+    assert derivation.surface_key(surface) not in frame.derived, "a renderer on other settings rebuilds"
+
+
+def _density(quantity="number_density"):
+    x, y, z = np.meshgrid(*(np.linspace(-1, 1, 9),) * 3, indexing="ij")
+    values = np.exp(-(x * x + y * y + z * z) * 3).astype(np.float32)
+    density = ScalarDensity(values, np.zeros(3, np.float32), 0.25, 0.3, "e/A^3", "recorded")
+    density.quantity = quantity
+    density.statistics = {"mass_levels": [{"threshold": 0.2}] * 100}
+    density.amplitude = np.sqrt(values)
+    density.overlays = {"mo1": {"amplitude": values - 0.4, "origin": np.zeros(3, np.float32),
+                                "spacing": 0.25, "statistics": None}}
+    return density
+
+
+@pytest.mark.parametrize("mode", ["surface", "contours", "phase"])
+def test_density_isosurfaces_derive_for_the_display_in_force(mode):
+    frame = _load(_emits())(1)
+    frame.density = _density()
+    display = DensityDisplay(mode=mode, mass_percent=50, overlay_id="mo1")
+    derivation.derive_frame(frame, derivation.DerivationSettings(density_display=display))
+    threshold = derivation.density_threshold(frame.density, display)
+    assert threshold == 0.2
+    stored = frame.derived[derivation.density_key(display, threshold)]
+    direct = derivation.density_layer_meshes(frame.density, display, threshold)
+    assert len(stored) == len(direct) > 0
+    for (a, color_a), (b, color_b) in zip(stored, direct):
+        assert color_a == color_b
+        _same_mesh(a, b)
+    overlay = frame.derived[derivation.overlay_key("mo1", 0.02)]
+    assert [c for _, c in overlay] == [c for _, c in derivation.overlay_meshes(frame.density.overlays["mo1"], 0.02)]
+
+
+def test_gpu_drawn_density_displays_extract_nothing_on_the_cpu():
+    frame = _load(_emits())(1)
+    frame.density = _density()
+    for mode in derivation.GPU_DENSITY_MODES:
+        display = DensityDisplay(mode=mode)
+        derivation.derive_frame(frame, derivation.DerivationSettings(density_display=display))
+        assert not any(key[0] == "density" for key in frame.derived)
+
+
+def test_a_frame_s_recorded_display_wins_over_the_renderer_s():
+    frame = _load(_emits())(1)
+    frame.density = _density()
+    frame.display = DensityDisplay(mode="surface", mass_percent=10)
+    derivation.derive_frame(frame, derivation.DerivationSettings(
+        density_display=DensityDisplay(mode="volume")))
+    assert derivation.density_key(frame.display, 0.2) in frame.derived
+
+
+def test_take_derived_hands_over_once_then_builds():
+    frame = _load(_emits())(0)
+    derivation.derive_frame(frame, SETTINGS)
+    stored = frame.derived[("bonds",)]
+    value, prefetched = take_derived(frame, ("bonds",), lambda: pytest.fail("must not rebuild"))
+    assert prefetched and value is stored and ("bonds",) not in frame.derived
+    value, prefetched = take_derived(frame, ("bonds",), lambda: bond_vertices(frame))
+    assert not prefetched
+    np.testing.assert_array_equal(value, stored)
+
+
+def test_prefetch_derives_on_the_worker_before_the_frame_is_served():
+    frames = _sequence(_emits(), prefetch_ahead=2)
+    threads = []
+
+    def derive(frame):
+        threads.append(threading.current_thread().name)
+        derivation.derive_frame(frame, SETTINGS)
+
+    frames[0]
+    assert frames.prefetch(0, derive=derive) == [1, 2]
+    frames.wait_prefetch(timeout=30)
+    assert len(threads) == 2 and all(name.startswith("trech-frame-prefetch") for name in threads)
+    surface = derivation.render_surface(frames[1], SETTINGS)
+    assert derivation.surface_key(surface) in frames[1].derived
+    assert ("bonds",) in frames[2].derived and frames.prefetch_hits == 2
+    assert not frames[0].derived, "the frame built on request is left to the renderer"
+
+
+def test_a_failed_derivation_still_serves_the_frame():
+    frames = _sequence(_emits(), prefetch_ahead=1)
+
+    def derive(frame):
+        frame.derived[("bonds",)] = bond_vertices(frame)
+        raise MemoryError("surface grid too large")
+
+    frames[0]
+    frames.prefetch(0, derive=derive)
+    frames.wait_prefetch(timeout=30)
+    assert frames.derive_failures == 1 and frames.prefetched == 1
+    assert list(frames[1].derived) == [("bonds",)], "what was derived stays usable"
+
+
+def test_the_renderer_takes_prefetched_meshes_and_draws_the_same_frame():
+    from trech_studio.capture import _frame_rgb, _offscreen_renderer
+    from trech_studio.render.adaptive import RenderBudget
+    from trech_studio.scene.model import SceneModel
+
+    canvas, renderer, reason = _offscreen_renderer(160, 120, "dark")
+    if renderer is None:
+        pytest.skip(reason)
+    emits = _emits()
+    eager = build_material_frame_playback(emits)
+    streamed = build_material_frame_playback(emits)
+    streamed.frames = _sequence(emits, prefetch_ahead=2)
+    renderer.set_scene(SceneModel())
+    budget = RenderBudget(adaptive=False, detail=1.5, memory_mib=16)
+
+    def show(playback, t):
+        renderer.set_playback(playback)
+        renderer.set_render_budget(budget)
+        renderer.set_playback_time(t)
+        return _frame_rgb(canvas, 160, 120), renderer.precision_info()
+
+    expected = show(eager, 2.0)
+    stats = renderer.__dict__.setdefault("_derived_stats", {"prefetched": 0, "built": 0})
+    renderer.set_playback(streamed)
+    renderer.set_render_budget(budget)
+    renderer.set_playback_time(0.0)
+    renderer.set_playback_time(1.0)  # a forward scrub: frames 2 and 3 are prefetched
+    streamed.frames.wait_prefetch(timeout=30)
+    assert streamed.frames.derive_failures == 0
+    assert 2 in streamed.frames._cache and streamed.frames._cache[2].derived
+    before = dict(stats)
+    renderer.set_playback_time(2.0)
+    assert stats["prefetched"] - before["prefetched"] == 3, "bonds, vectors and the surface"
+    assert stats["built"] == before["built"], "nothing rebuilt on the UI thread"
+    assert not streamed.frames[2].derived, "taken once, so the cached frame holds no copy"
+    image, info = _frame_rgb(canvas, 160, 120), renderer.precision_info()
+    assert info == expected[1]
+    assert image is not None and expected[0] is not None
+    np.testing.assert_array_equal(image, expected[0])
