@@ -26,6 +26,12 @@ dated record below, and queue its residuals in the same change.
 - **P3** · R5 · Nuclear cycles: event-level transmutation/decay tallies with Geant4 process attribution. ([detail](#shared-implementation-priorities))
 - **gated** · Research sponsorship: scope a pilot observable/domain with named owners, validate credit allocations and staffing/compute estimates, establish partner interest (owner decisions, not agent work). ([detail](#research-sponsorship-and-pilot-scoping))
 
+## Collaborator introduction (2026-12-11)
+
+- [x] Established the [collaborator presentation](../../docs/TRECH-collaboration-presentation.pptx)
+  as the maintained introduction and linked it from the project and documentation entry points.
+  The [project handbook](AGENTS.md#docs--docs) owns the refresh workflow.
+
 ## Reader walkthrough and reference navigation (2026-11-20)
 
 - [x] Shortened the root introduction and moved example discovery, build and CLI usage,

@@ -96,6 +96,13 @@ the pinned Geant4 provides as base truth, what TRECH must implement above it, an
 physical/mathematical rather than Geant4's; re-check its version and migration sections when the
 submodule moves.
 
+[`TRECH-collaboration-presentation.pptx`](../../docs/TRECH-collaboration-presentation.pptx) is
+the maintained introduction for new collaborators. Update it in the same change when a
+capability, evidence claim, limitation or contribution path it presents changes. Keep the
+cover date and source links in speaker notes current, and verify the slides before handing
+them off. The [project docs](../../docs/project/README.md#introduce-trech-to-a-new-collaborator)
+describe when to use the deck and where to verify its status claims.
+
 [`investors-presentation.md`](../../docs/project/investors-presentation.md) is the 15-slide research
 funding discussion draft. It separates existing capabilities from roadmap work, treats the
 €50,000 AI-credit envelope as an unvalidated planning assumption, and budgets specialist time
@@ -145,8 +152,9 @@ labels:
 - `MultiscaleBridge` (`multiscale.enable`) is stubbed and does not alter physics.
 - Hook-layer MD/Bloch/PBF/parcel/reaction solvers are labelled "physics for comparison," not
   Geant4-computed.
-- Studio's Inspector edits bounded transport drafts, exported separately before rerunning.
-  Live lab editing, gizmos, callback/companion reconstruction and dependency packaging remain open.
+- Studio's Inspector edits bounded transport drafts and patches a live lab session. Studio
+  restarts the session automatically for edits that require a new Geant4 kernel. Gizmos,
+  callback/companion reconstruction and dependency packaging remain open.
 
 ### Known gaps
 

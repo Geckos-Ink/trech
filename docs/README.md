@@ -2,6 +2,9 @@
 
 [Project home](../README.md) · [Build instructions](build.md) · [Scenario catalog](scenarios/catalog.md) · [Preview gallery](previews.md)
 
+New to the project? The [collaborator presentation](TRECH-collaboration-presentation.pptx)
+introduces TRECH’s approach, shows what runs today and explains how to contribute.
+
 ## Follow a first experiment
 
 1. [Run and inspect electrons in water](first_run.md). Trace one JavaScript input into a scored result.
@@ -55,4 +58,4 @@ through held-out Geant4 runs.
 | [Science and research](research/README.md) | Mathematical foundations, atomic and spectral studies and CNT background. |
 | [Media](media/README.md) | Capture collections and reproducibility metadata. |
 | [External references](reference/README.md) | Vendored Geant4 manuals. |
-| [Project context](project/README.md) | Original concept and historical notes. The [active roadmap](../ROADMAP.md) tracks remaining work. |
+| [Project context](project/README.md) | Collaborator onboarding, the original concept and historical notes. The [active roadmap](../ROADMAP.md) tracks remaining work. |

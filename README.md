@@ -8,7 +8,7 @@ the recorded result in [TRECH Studio](studio/README.md).
 > Currently, TRECH is in alpha stage in order to achieve best code architecture possible.
 > For testing, have a little help of your AI agent friend.
 
-[Quick start](#quick-start) · [Featured experiments](#featured-experiments) · [Studio previews](#trech-studio) · [Documentation](docs/README.md)
+[Quick start](#quick-start) · [Featured experiments](#featured-experiments) · [Studio previews](#trech-studio) · [Collaborator introduction](docs/TRECH-collaboration-presentation.pptx) · [Documentation](docs/README.md)
 
 ![Recorded Geant4 optical photon tracks showing white light refracting through glass and water](tools/viz/demos/glass_of_water_beam.gif)
 

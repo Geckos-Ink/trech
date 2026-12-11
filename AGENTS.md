@@ -61,6 +61,9 @@ never drawn.
   owning topic, and keep the topic index and related links current. Explain what changed,
   why it matters, and what readers need to do or understand. Define unfamiliar terms and
   use a concrete example when it helps readers apply or verify the change.
+- Use the [collaborator presentation](docs/TRECH-collaboration-presentation.pptx) to introduce
+  TRECH to new collaborators. Follow the [project handbook](AGENTS/project/AGENTS.md#docs--docs)
+  to keep it current as project status changes.
 - Update durable facts in the owning `AGENTS/…/AGENTS.md` and unfinished work in its paired `ROADMAP.md` in the same change. Parent/root files hold shared principles and navigation; update them when those change. Keep README/schema/dataflow docs aligned when their facts change.
 - **Keep the [scenario categories](docs/scenarios/categories.md) current.** When a scenario bundle is created, removed, or changed in content (physics, purity grade, validation cases, tests or the planned work that names it), update its category, rank, evidence and verdict, plus the summary counts, in the same change.
 - The [project workflow](AGENTS/project/AGENTS.md) owns detailed maintenance and handoff rules; references there to the shared handbook/roadmap mean this categorized collection. Do not grow the root files with component status or delivery history.
