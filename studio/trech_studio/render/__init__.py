@@ -8,9 +8,17 @@ choice, per the Studio contracts in root AGENTS.md.
 
 ``WGPU_AVAILABLE`` reflects whether the wgpu import succeeded so the UI can fall back to a
 message widget instead of failing to launch on a machine without a working GPU stack.
+The exports load lazily, so a module that needs no GPU (``frame_derivation`` in a derivation
+worker process) imports neither wgpu nor Qt.
 """
 
-from .camera import Camera
-from .viewport import WGPU_AVAILABLE, create_viewport
+import importlib
 
 __all__ = ["Camera", "WGPU_AVAILABLE", "create_viewport"]
+_EXPORTS = {"Camera": ".camera", "WGPU_AVAILABLE": ".viewport", "create_viewport": ".viewport"}
+
+
+def __getattr__(name):
+    if name in _EXPORTS:
+        return getattr(importlib.import_module(_EXPORTS[name], __name__), name)
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

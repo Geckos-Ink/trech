@@ -717,7 +717,7 @@ For a fluid playback, a 285 MB run of 300 frames with 20,000 particles each peak
 90 MB instead of 2.7 GB; each newly shown frame takes about 21 ms to rebuild.
 
 **Playback prefetches the next frames.** While a streamed frame is shown, a background thread
-rebuilds the next two frames in the direction you are scrubbing (backwards when you drag the
+rebuilds the next frames (at least two) in the direction you are scrubbing (backwards when you drag the
 cursor back), so timer-driven playback finds them ready. On a 57 MB run of 60 frames with
 20,000 points each, played at 24 frames per second, the median wait for a new frame fell from
 25.4 ms to 0.1 ms; only the first frame still waits for a rebuild. A jump to a distant frame
@@ -736,8 +736,22 @@ a new frame took a median 236 ms on the viewport's thread and now takes 26 ms wh
 leaves the worker time to keep up (one frame every quarter second). At 24 frames per second the
 single worker falls behind and the wait only halves (216 → about 110 ms), because one surface
 takes longer to extract than a frame interval; with 1,000-point surfaces (about 0.1 s each) it
-fell from 129 ms to 38 ms at 24 frames per second. Playbacks small enough to load whole, and jumps
-to a distant frame, still build their surfaces on the viewport's thread.
+fell from 129 ms to 38 ms at 24 frames per second.
+
+**Surfaces are built in worker processes, also for playbacks loaded whole (2026-12-14).**
+Surface extraction is Python and NumPy work that holds Python's global interpreter lock, so a
+second thread cannot run it at the same time, and it slows the viewport while it runs. Studio
+now builds this geometry in separate worker processes. Each one works on a different upcoming
+frame, and none of them competes with the viewport. Playbacks small enough to load whole get the
+same background build as streamed ones. By default Studio starts half as many processes as the
+machine has CPUs, between 1 and 4, and looks that many frames plus one ahead. Set
+`TRECH_STUDIO_DERIVE_PROCESSES` to choose the count; `0` goes back to the single background
+thread. On an M1 Pro with 4 processes, a 48-frame playback of 4,000-point fused surfaces at 24
+frames per second now waits a median 30 ms per new frame when loaded whole (216 ms before) and
+20 ms when streamed (234 ms with one thread). 1,000-point surfaces wait 12 ms. The image is the
+same as a frame built on the viewport's thread. A jump to a distant frame still builds that frame
+on the spot, and the processes cost memory: each holds its own copy of the frames it is working
+on, and a 4,000-point surface is about 15 MB.
 
 
 Chemistry's **States & particles** tab lists computed orbital energies/occupations and particle

@@ -245,8 +245,8 @@ per-output error; `stage_summaries` is the flat form tests assert on),
   Availability scanning and frame rebuilds bypass the emit payload cache. Tests:
   `studio/tests/test_streamed_playback.py`.
 - **Background frame prefetch (2026-12-08).** `FrameSequence.prefetch(i, step)` schedules the
-  next `prefetch_ahead` frames (default `PREFETCH_FRAMES` = 2, env
-  `TRECH_STUDIO_PREFETCH_FRAMES`, clamped to `cache_size - 1` so the shown frame is never
+  next `prefetch_ahead` frames (default `PREFETCH_FRAMES` = 2, raised to processes + 1 since
+  2026-12-14, env `TRECH_STUDIO_PREFETCH_FRAMES`, clamped to `cache_size - 1` so the shown frame is never
   evicted) on one module-wide single-worker `ThreadPoolExecutor` (`EmitStore` reads are
   thread-safe). The cache, LRU order and pending futures sit behind one lock; a request for a
   frame in flight waits for that build (`prefetch_waits`) instead of building it twice, and a
@@ -274,10 +274,34 @@ per-output error; `stage_summaries` is the flat form tests assert on),
   pops each with `take_derived` (so a cached frame holds no copy of uploaded data) and builds
   with the same function on a miss, so on-thread and worker results are identical. Counters:
   `SceneRenderer._derived_stats` (`prefetched`/`built`). GPU volume/slice/level density modes
-  extract nothing on the CPU. In-memory (list) playbacks never prefetch, so they never store
-  derived data. Tests: `studio/tests/test_frame_derivation.py` (equality with a synchronous
-  build, settings keys, failure path, and a real offscreen scrub whose image equals the
-  in-memory playback's).
+  extract nothing on the CPU. Tests: `studio/tests/test_frame_derivation.py` (equality with a
+  synchronous build, settings keys, failure path, and a real offscreen scrub whose image equals
+  the in-memory playback's).
+- **Derivation in worker processes, in-memory derive-ahead (2026-12-14).** Derivation holds the
+  GIL (two to four threads derived 0.5–1.0× as fast as one), so
+  [`render/derivation_pool.py`](../../../studio/trech_studio/render/derivation_pool.py) runs it in a
+  shared `spawn` `ProcessPoolExecutor`: `TRECH_STUDIO_DERIVE_PROCESSES` (default half the CPUs,
+  1–4; `0` keeps the prefetch thread). `Deriver(settings)` is what the renderer passes as
+  `derive`: called, it derives in-thread; `submit(frame)` pickles a shallow copy with an empty
+  `derived` and returns a future of the entries (`None` without a pool; a broken pool is
+  replaced on the next request). Streamed: `FrameSequence` keeps a manual chain `Future` per
+  pending frame; the loader thread loads, submits, and moves on, and the done-callback merges the
+  entries and stores the frame, so several frames derive at once and a request still waits for
+  the whole chain. In memory: `SceneRenderer.set_playback` makes a `DeriveAhead` for a list of
+  particle frames; `_set_particle_frame` calls `claim(idx)` before using the frame (cancel if
+  not started, else wait and merge; clear the previously shown frame's leftovers) and
+  `schedule(idx, step, deriver)` after (cancel queued work outside the window).
+  `prefetch_frames_default()` is now `max(PREFETCH_FRAMES, processes + 1)` unless
+  `TRECH_STUDIO_PREFETCH_FRAMES` is set. `FrameSequence._store` evicts requested frames before
+  unclaimed prefetched ones: plain LRU dropped a prefetched frame stored before the frames shown
+  since, which rebuilt every frame once the window neared the cache size. `render/__init__.py`
+  exports lazily, so a worker imports neither wgpu nor Qt. Measured (M1 Pro, 4 processes,
+  48 × 4,000-point fused surfaces, UI-thread median per frame): 24 fps in memory 216 → 30 ms,
+  streamed 234 → 20 ms (one thread: ≈200 ms); 1,000 points at 24 fps 112 → 12 ms; 4 fps in
+  memory 216 → 15 ms. Tests: `test_frame_derivation.py` (worker path with the in-process
+  derivation disabled, worker failure, processes off, depth default, `DeriveAhead` in both
+  modes, a renderer scrub of an in-memory playback whose image equals the eager one) and the
+  eviction regression in `test_streamed_playback.py`.
 - **Event deposit distribution in Run summary (2026-11-09).** When a run's scores carry
   `system_event_edep_zero_fraction`, [`run_summary.py`](../../../studio/trech_studio/run_summary.py) adds a
   section that reads mean ± engine stderr, stddev, min/max, zero-deposit fraction and (only when

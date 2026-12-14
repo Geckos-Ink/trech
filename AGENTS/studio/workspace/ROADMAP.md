@@ -21,7 +21,7 @@ dated record below, and queue its residuals in the same change.
 - **P2** · R6 · Detected-domains view, by current scenario: show each routed `ctx.evolve`/`ctx.react` call's rival sets (members, elements covered/uncovered/overlapping, measured vs default domain) and its unnamed groups (id, path, size) over time, link a group's path to the model browser, and colour the viewport's elements by group id. Needs the engine to record routing summaries in run outputs ([inference queue](../../engine/inference/ROADMAP.md#priority-queue)). ([detail](#model-browser-2026-11-18))
 - **P2** · R6 · Models dock: per-candidate search report (the model browser shows `trech arch` searches since 2026-12-02). ([detail](#models-dock-2026-11-10))
 - **P3** · R6 · Code editor ignored-key residuals: the line is matched by key name, so a key built at run time (computed name, spread, `Object.assign`) is listed without a line, and two equally near same-named keys under one parent take the first; an engine-reported source position would make it exact. ([detail](#ignored-config-keys-in-the-code-editor-2026-12-02))
-- **P3** · R4 · Measured VRAM (GPU pass timestamps landed 2026-11-30); out-of-core playback frames for runs below the 64 MB streaming threshold and for nuclear-ensemble and trajectory playbacks (streamed fluid and material frames landed 2026-11-30, electronic probability frames 2026-12-04; background prefetch of the next frames 2026-12-08, and of their line segments, surface, density and material meshes 2026-12-10); surface extraction off the UI thread for in-memory playbacks and distant jumps (only a streamed playback's prefetched frames are derived on the worker), and enough workers to keep up when one surface takes longer to extract than a frame interval (one worker today, so 4,000-point surfaces at 24 fps only halve the UI wait); GPU upload and alpha-sort setup stay on the UI thread; convergence control beyond the event-deposit precision target (other tallies and model-error targets, which need engine error estimates for them). ([detail](#adaptive-precision-and-resources))
+- **P3** · R4 · Measured VRAM (GPU pass timestamps landed 2026-11-30); out-of-core playback frames for runs below the 64 MB streaming threshold and for nuclear-ensemble and trajectory playbacks (streamed fluid and material frames landed 2026-11-30, electronic probability frames 2026-12-04; background prefetch of the next frames 2026-12-08, and of their line segments, surface, density and material meshes 2026-12-10); surface extraction off the UI thread for distant jumps (in-memory playbacks derive ahead and every derivation runs in worker processes since 2026-12-14: 4,000-point surfaces at 24 fps wait 20–30 ms instead of 216–234 ms); the derivation workers hold copies of in-flight frames and their meshes (about 15 MB per 4,000-point surface) with no memory budget of their own, and their gain is measured on one M1 Pro only; GPU upload and alpha-sort setup stay on the UI thread; convergence control beyond the event-deposit precision target (other tallies and model-error targets, which need engine error estimates for them). ([detail](#adaptive-precision-and-resources))
 - **gated** · R6 · Native screenshots of the Models and Spectra docks (media gates). ([detail](#models-dock-2026-11-10))
 
 <a name="run-summary-row-filter-2026-12-04"></a>
@@ -123,11 +123,25 @@ dated record below, and queue its residuals in the same change.
   streaming forced on every file.
 - [ ] Residual: nuclear-ensemble and trajectory playbacks still build in memory, as do runs
   below the streaming threshold; a distant jump still rebuilds the frame and its surfaces on
-  the UI thread, as do in-memory playbacks (they never prefetch); one worker cannot keep up
-  when a surface takes longer to extract than a frame interval; GPU upload and alpha-sort setup
+  the UI thread, as did in-memory playbacks and slow surfaces at 24 fps until 2026-12-14
+  (record below); GPU upload and alpha-sort setup
   stay on the UI thread; surface neck construction can still require quadratic temporary
   memory. Prefetch shares the GIL with the UI thread, so it helps most when playback idles
   between ticks. Trajectory budget changes apply on reopening output.
+- [x] (2026-12-14) Derivation in worker processes; in-memory playbacks derive ahead. Threads
+  cannot help (two to four derived 0.5–1.0× as fast as one: the work holds the GIL), so
+  `render/derivation_pool.py` runs `derive_frame` in a `spawn` process pool
+  (`TRECH_STUDIO_DERIVE_PROCESSES`, default half the CPUs, 1–4; 0 keeps the thread). Streamed
+  frames load on the prefetch thread and derive in the processes, several at once; in-memory
+  particle playbacks get `DeriveAhead` (claim before showing, schedule after). The default
+  prefetch depth is processes + 1. Fixed on the way: `FrameSequence` eviction dropped prefetched
+  frames nobody had asked for before already-shown ones, so a deeper window rebuilt every frame.
+  M1 Pro, 4 processes, 48 × 4,000-point fused surfaces, UI-thread median per new frame: 24 fps
+  in memory 216 → 30 ms, streamed 234 → 20 ms; 1,000 points at 24 fps 112 → 12 ms; 4 fps in memory
+  216 → 15 ms. Images equal the on-thread build. Studio pytest 487/487, also with streaming
+  forced and with processes off. Residual (queued): distant jumps; the workers' memory has no
+  budget (in-flight frame copies and ≈15 MB meshes per 4,000-point surface); measured on one
+  machine.
 - [x] (2026-11-28) Automatic convergence control on the engine's own sampling error: the dock's
   **Statistical precision** control (percent, starting from the scenario's `run.precisionTarget`,
   disabled for multi-threaded scenarios) passes `--precision-target`, and the run summary's

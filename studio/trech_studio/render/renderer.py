@@ -29,6 +29,7 @@ from .camera import Camera
 from .density import DensityDisplay, mass_level
 from .playback import Playback, frame_metas, particle_instances, take_derived
 from . import frame_derivation as derivation
+from .derivation_pool import DeriveAhead, Deriver
 from .adaptive import RenderBudget
 from .gpu_timing import GpuFrameTimer, device_features
 from .materials import sorted_triangles
@@ -569,6 +570,14 @@ class SceneRenderer:
         cancel = getattr(getattr(previous, "frames", None), "cancel_prefetch", None)
         if cancel is not None and previous is not playback:
             cancel()  # the replaced run's queued prefetches must not delay the new one's
+        ahead = getattr(self, "_derive_ahead", None)
+        if ahead is not None and previous is not playback:
+            ahead.cancel()
+        # In-memory particle frames derive their next frames' geometry in the background too
+        # (streamed frames do it through their own prefetch).
+        self._derive_ahead = (DeriveAhead(playback.frames)
+                              if playback is not None and playback.kind == "particles" and playback.frames
+                              and getattr(playback.frames, "prefetch", None) is None else None)
         self._playback = playback
         self.camera.projection = 'perspective'
         self._traj_vbo = None
@@ -681,6 +690,9 @@ class SceneRenderer:
         self._material_descriptions = []
         self._density_objects = []
         frame = pb.frames[idx]
+        ahead = getattr(self, "_derive_ahead", None)
+        if ahead is not None and ahead.frames is pb.frames:
+            ahead.claim(idx)  # merge what a worker derived for this frame, or let it build here
         self._interface_object = None
         if frame.interface is not None:
             key = ('interface',idx)
@@ -696,12 +708,16 @@ class SceneRenderer:
         if frame.display is not None:
             self._density_display = frame.display
         settings = self._derivation_settings()
+        deriver = Deriver(settings)
+        step = -1 if 0 <= idx < previous_idx else 1
         prefetch = getattr(pb.frames, "prefetch", None)
         if prefetch is not None:
             # Streamed frames: build the next ones, and their segments and meshes for the
-            # settings in force now, while this one uploads.
-            prefetch(idx, -1 if 0 <= idx < previous_idx else 1,
-                     derive=lambda f: derivation.derive_frame(f, settings))
+            # settings in force now (in worker processes when there are any), while this one
+            # uploads.
+            prefetch(idx, step, derive=deriver)
+        elif ahead is not None and ahead.frames is pb.frames:
+            ahead.schedule(idx, step, deriver)
         if self._render_budget is not None:
             estimate = frame.positions.nbytes * 8 + (len(frame.bonds) * 24 if frame.bonds is not None else 0)
             self._cache_frames = self._render_budget.cache_frames(estimate)

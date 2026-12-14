@@ -6,6 +6,7 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
+from trech_studio.render import derivation_pool
 from trech_studio.render import frame_derivation as derivation
 from trech_studio.render.density import DensityDisplay
 from trech_studio.render.playback import (FrameMeta, FrameSequence, bond_vertices,
@@ -163,6 +164,147 @@ def test_a_failed_derivation_still_serves_the_frame():
     frames.wait_prefetch(timeout=30)
     assert frames.derive_failures == 1 and frames.prefetched == 1
     assert list(frames[1].derived) == [("bonds",)], "what was derived stays usable"
+
+
+def _same_entries(frame, settings=SETTINGS):
+    """``frame.derived`` holds exactly what a synchronous build of a fresh copy gives."""
+    fresh = _load(_emits())(int(frame.time))
+    derivation.derive_frame(fresh, settings)
+    assert set(frame.derived) == set(fresh.derived)
+    for key, value in fresh.derived.items():
+        if hasattr(value, "index_count"):
+            _same_mesh(frame.derived[key], value)
+        elif isinstance(value, np.ndarray):
+            np.testing.assert_array_equal(frame.derived[key], value)
+
+
+@pytest.fixture
+def two_processes(monkeypatch):
+    monkeypatch.setenv("TRECH_STUDIO_DERIVE_PROCESSES", "2")
+    yield
+    derivation_pool.shutdown_pool()
+
+
+def test_streamed_prefetch_derives_in_worker_processes(two_processes, monkeypatch):
+    def not_here(frame, settings):
+        raise AssertionError("derived in the UI process")
+
+    monkeypatch.setattr(derivation_pool, "derive_frame", not_here)  # the workers import their own
+    frames = _sequence(_emits(), prefetch_ahead=3)
+    frames[0]
+    assert frames.prefetch(0, derive=derivation_pool.Deriver(SETTINGS)) == [1, 2, 3]
+    frames.wait_prefetch(timeout=60)
+    assert frames.derive_failures == 0 and frames.prefetched == 3
+    for i in (1, 2, 3):
+        _same_entries(frames[i])
+    assert frames.prefetch_hits == 3 and frames.loads == 4
+
+
+def test_a_failed_worker_derivation_still_serves_the_frame(two_processes):
+    frames = _sequence(_emits(), prefetch_ahead=1)
+    frames[0]
+    frames.prefetch(0, derive=derivation_pool.Deriver(None))  # settings the worker cannot use
+    frames.wait_prefetch(timeout=60)
+    assert frames.derive_failures == 1 and frames.prefetched == 1
+    assert not frames[1].derived, "the renderer builds it, as without prefetch"
+
+
+def test_no_processes_derives_on_the_prefetch_thread(monkeypatch):
+    monkeypatch.setenv("TRECH_STUDIO_DERIVE_PROCESSES", "0")
+    assert derivation_pool.Deriver(SETTINGS).submit(_load(_emits())(1)) is None
+    frames = _sequence(_emits(), prefetch_ahead=1)
+    frames[0]
+    frames.prefetch(0, derive=derivation_pool.Deriver(SETTINGS))
+    frames.wait_prefetch(timeout=30)
+    _same_entries(frames[1])
+
+
+def test_prefetch_depth_defaults_to_one_more_than_the_processes(monkeypatch):
+    from trech_studio.render import playback
+    monkeypatch.delenv("TRECH_STUDIO_PREFETCH_FRAMES", raising=False)
+    monkeypatch.setenv("TRECH_STUDIO_DERIVE_PROCESSES", "4")
+    assert playback.prefetch_frames_default() == 5 == derivation_pool.derive_ahead_default()
+    monkeypatch.setenv("TRECH_STUDIO_DERIVE_PROCESSES", "0")
+    assert playback.prefetch_frames_default() == playback.PREFETCH_FRAMES
+    monkeypatch.setenv("TRECH_STUDIO_PREFETCH_FRAMES", "1")
+    assert derivation_pool.derive_ahead_default() == 1
+    monkeypatch.delenv("TRECH_STUDIO_DERIVE_PROCESSES")
+    assert 1 <= playback.derive_processes_default() <= 4
+
+
+@pytest.mark.parametrize("processes", ["2", "0"])
+def test_in_memory_frames_derive_ahead_and_release_what_they_held(processes, monkeypatch):
+    monkeypatch.setenv("TRECH_STUDIO_DERIVE_PROCESSES", processes)
+    frames = build_material_frame_playback(_emits()).frames
+    ahead = derivation_pool.DeriveAhead(frames, ahead=3)
+    deriver = derivation_pool.Deriver(SETTINGS)
+    try:
+        assert ahead.claim(0) is False, "nothing was scheduled for the first frame"
+        assert ahead.schedule(0, 1, deriver) == [1, 2, 3]
+        assert ahead.schedule(0, 1, deriver) == [], "in flight already"
+        ahead.wait(timeout=60)
+        assert not frames[1].derived, "nothing touches a frame before it is claimed"
+        assert ahead.claim(1) is True and ahead.merged == 1
+        _same_entries(frames[1])
+        frames[1].derived[("left", "over")] = object()  # what the renderer did not take
+        assert ahead.schedule(1, 1, deriver) == [4]
+        assert ahead.claim(2) is True
+        assert not frames[1].derived, "the frame no longer shown holds nothing"
+        _same_entries(frames[2])
+        # A backward scrub drops the forward window and derives behind the cursor.
+        assert ahead.schedule(2, -1, deriver) == [1, 0]
+        ahead.wait(timeout=60)
+        assert set(ahead._pending) == {1, 0}
+        assert ahead.claim(1) is True and ahead.failures == 0
+        ahead.cancel()
+        assert not ahead._pending
+    finally:
+        derivation_pool.shutdown_pool()
+
+
+def test_the_renderer_derives_in_memory_frames_ahead_and_draws_the_same_frame(two_processes, monkeypatch):
+    from trech_studio.capture import _frame_rgb, _offscreen_renderer
+    from trech_studio.render.adaptive import RenderBudget
+    from trech_studio.scene.model import SceneModel
+
+    canvas, renderer, reason = _offscreen_renderer(160, 120, "dark")
+    if renderer is None:
+        pytest.skip(reason)
+    renderer.set_scene(SceneModel())
+    budget = RenderBudget(adaptive=False, detail=1.5, memory_mib=16)
+
+    def show(playback, *times):
+        renderer.set_playback(playback)
+        renderer.set_render_budget(budget)
+        for t in times:
+            renderer.set_playback_time(t)
+        return _frame_rgb(canvas, 160, 120), renderer.precision_info()
+
+    monkeypatch.setenv("TRECH_STUDIO_PREFETCH_FRAMES", "0")
+    eager = build_material_frame_playback(_emits())
+    expected = show(eager, 2.0)
+    assert renderer._derive_ahead.ahead == 0
+    monkeypatch.setenv("TRECH_STUDIO_PREFETCH_FRAMES", "2")
+    playback = build_material_frame_playback(_emits())
+    renderer.set_playback(playback)
+    renderer.set_render_budget(budget)
+    renderer.set_playback_time(0.0)
+    renderer.set_playback_time(1.0)  # a forward scrub: frames 2 and 3 derive in the workers
+    ahead = renderer._derive_ahead
+    ahead.wait(timeout=60)
+    stats = renderer.__dict__.setdefault("_derived_stats", {"prefetched": 0, "built": 0})
+    before = dict(stats)
+    renderer.set_playback_time(2.0)
+    assert ahead.merged >= 1 and ahead.failures == 0  # the cursor opened at the end, then 0
+    assert stats["prefetched"] - before["prefetched"] == 3, "bonds, vectors and the surface"
+    assert stats["built"] == before["built"], "nothing rebuilt on the UI thread"
+    assert not playback.frames[1].derived, "the frame shown before holds nothing"
+    image, info = _frame_rgb(canvas, 160, 120), renderer.precision_info()
+    assert info == expected[1]
+    assert image is not None and expected[0] is not None
+    np.testing.assert_array_equal(image, expected[0])
+    renderer.set_playback(None)
+    assert not ahead._pending, "a replaced playback's queue is dropped"
 
 
 def test_the_renderer_takes_prefetched_meshes_and_draws_the_same_frame():

@@ -545,8 +545,9 @@ class FrameMeta:
                          int(frame.positions.shape[0]), frame.vectors is not None, frame.tag)
 
 
-# Frames a scrub prefetches ahead of the one shown (environment TRECH_STUDIO_PREFETCH_FRAMES
-# overrides; 0 turns prefetch off). Bounded by the cache so a prefetch never evicts the frame shown.
+# Frames a scrub prefetches ahead of the one shown, at least (environment
+# TRECH_STUDIO_PREFETCH_FRAMES overrides; 0 turns prefetch off). Bounded by the cache so a
+# prefetch never evicts the frame shown.
 PREFETCH_FRAMES = 2
 
 _PREFETCH_EXECUTOR: Optional[ThreadPoolExecutor] = None
@@ -554,11 +555,28 @@ _PREFETCH_EXECUTOR_LOCK = threading.Lock()
 
 
 def prefetch_frames_default() -> int:
+    """``TRECH_STUDIO_PREFETCH_FRAMES``, else ``PREFETCH_FRAMES`` raised to one more than the
+    derivation processes, so each process has a frame to derive while one is shown."""
     value = os.environ.get("TRECH_STUDIO_PREFETCH_FRAMES")
-    try:
-        return max(0, int(value)) if value is not None else PREFETCH_FRAMES
-    except ValueError:
-        return PREFETCH_FRAMES
+    if value is not None:
+        try:
+            return max(0, int(value))
+        except ValueError:
+            pass
+    return max(PREFETCH_FRAMES, derive_processes_default() + 1)
+
+
+def derive_processes_default() -> int:
+    """Worker processes that derive frames' renderer data (``derivation_pool``):
+    ``TRECH_STUDIO_DERIVE_PROCESSES``, else half the CPUs, at least 1 and at most 4; 0 derives
+    on the prefetch thread instead."""
+    value = os.environ.get("TRECH_STUDIO_DERIVE_PROCESSES")
+    if value is not None:
+        try:
+            return max(0, int(value))
+        except ValueError:
+            pass
+    return min(4, max(1, (os.cpu_count() or 2) // 2))
 
 
 def _prefetch_executor() -> ThreadPoolExecutor:
@@ -584,7 +602,10 @@ class FrameSequence(Sequence):
     sequential playback finds them cached. Indexing never prefetches by itself; a request for a
     frame that is being prefetched waits for that build instead of building it twice. A
     prefetch may also run the renderer's ``derive(frame)`` before the frame is stored, so its
-    segments and surface meshes are ready too (:attr:`ParticleFrame.derived`).
+    segments and surface meshes are ready too (:attr:`ParticleFrame.derived`). When ``derive``
+    can ``submit`` the frame to worker processes (``derivation_pool.Deriver``), the prefetch
+    thread only loads: it hands each frame to a process and moves on to the next, and the frame
+    is stored once its entries come back, so several frames derive at once.
     """
 
     def __init__(self, metas: Sequence[FrameMeta], loader, cache_size: int = 8,
@@ -609,11 +630,15 @@ class FrameSequence(Sequence):
         return len(self.meta)
 
     def _store(self, i: int, frame: ParticleFrame) -> None:
-        """Insert ``frame`` as the most recent entry and evict the oldest. Holds ``_lock``."""
+        """Insert ``frame`` as the most recent entry and evict the oldest. Holds ``_lock``.
+
+        Frames already requested go first: a prefetched frame nobody has asked for yet is the
+        one about to be shown, even when it was stored before the frames shown since."""
         self._cache[i] = frame
         self._order.append(i)
         while len(self._order) > self.cache_size:
-            evicted = self._order.pop(0)
+            evicted = next((j for j in self._order if j not in self._unclaimed and j != i), self._order[0])
+            self._order.remove(evicted)
             self._cache.pop(evicted, None)
             self._unclaimed.discard(evicted)
 
@@ -656,18 +681,42 @@ class FrameSequence(Sequence):
             self._store(i, frame)
         return frame
 
-    def _background_load(self, i: int, derive=None) -> None:
+    def _background_load(self, i: int, derive, chain: Future) -> None:
+        # ``chain`` is the pending entry a request waits on; it completes only when the frame is
+        # stored, after a remote derivation too. A request that cancelled it first builds the
+        # frame itself.
+        if not chain.set_running_or_notify_cancel():
+            return
         try:
             frame = self._loader(i)
         except Exception:  # the synchronous request rebuilds it and reports the error
             frame = None
         if frame is not None and derive is not None:
+            submit = getattr(derive, "submit", None)
+            remote = submit(frame) if submit is not None else None
+            if remote is not None:
+                remote.add_done_callback(lambda done: self._finish_remote(i, frame, done, chain))
+                return
             # Before the frame is stored: a request for it waits here instead of deriving twice.
             try:
                 derive(frame)
             except Exception:  # whatever was not derived is built on request, as without prefetch
                 with self._lock:
                     self.derive_failures += 1
+        self._finish(i, frame, chain)
+
+    def _finish_remote(self, i: int, frame: ParticleFrame, done: Future, chain: Future) -> None:
+        try:
+            entries = done.result()
+        except BaseException:  # noqa: BLE001 - cancelled or failed: the renderer builds it
+            entries = None
+            with self._lock:
+                self.derive_failures += 1
+        for key, value in (entries or {}).items():
+            frame.derived.setdefault(key, value)
+        self._finish(i, frame, chain)
+
+    def _finish(self, i: int, frame: Optional[ParticleFrame], chain: Future) -> None:
         with self._lock:
             self._pending.pop(i, None)
             if frame is not None and i not in self._cache:
@@ -675,6 +724,7 @@ class FrameSequence(Sequence):
                 self.prefetched += 1
                 self._store(i, frame)
                 self._unclaimed.add(i)
+        chain.set_result(None)
 
     def prefetch(self, i: int, step: int = 1, derive=None) -> List[int]:
         """Build the ``prefetch_ahead`` frames after ``i`` (before it when ``step`` is negative)
@@ -697,7 +747,9 @@ class FrameSequence(Sequence):
                     break
                 if j in self._cache or j in self._pending:
                     continue
-                self._pending[j] = _prefetch_executor().submit(self._background_load, j, derive)
+                chain: Future = Future()
+                self._pending[j] = chain
+                _prefetch_executor().submit(self._background_load, j, derive, chain)
                 scheduled.append(j)
         return scheduled
 

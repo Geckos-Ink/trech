@@ -249,3 +249,21 @@ def test_renderer_prefetches_in_the_scrub_direction():
     with pytest.raises(AttributeError):
         renderer._set_particle_frame(1)
     assert calls == [(3, 1), (1, -1)]
+
+
+def test_eviction_keeps_prefetched_frames_nobody_has_asked_for_yet():
+    # A prefetched frame is stored before the frames shown after it; plain LRU evicted it
+    # first, so a window as deep as the cache rebuilt every frame (2026-12-14).
+    built = []
+
+    def load(i):
+        built.append(i)
+        return _particle(i)
+
+    frames = FrameSequence([_meta(i) for i in range(12)], load, cache_size=4, prefetch_ahead=3)
+    for k in range(10):
+        frames[k]
+        frames.prefetch(k)
+        frames.wait_prefetch(timeout=10)
+    assert sorted(built) == list(range(12)), "every frame built exactly once"
+    assert frames.prefetch_hits == 9 and len(frames._cache) == 4
