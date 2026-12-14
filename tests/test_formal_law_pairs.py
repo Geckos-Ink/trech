@@ -42,7 +42,7 @@ def main() -> int:
             namespace, _, name = declaration.rpartition(".")
             if f"namespace {namespace}" not in lean_text:
                 errors.append(f"{law_id}: {lean['file']} has no namespace {namespace}")
-            if not re.search(rf"^(theorem|lemma|def|noncomputable def)\s+{re.escape(name)}\b", lean_text, re.M):
+            if not re.search(rf"^(theorem|lemma|def|noncomputable def|structure)\s+{re.escape(name)}\b", lean_text, re.M):
                 errors.append(f"{law_id}: {lean['file']} does not declare {name}")
             if "sorry" in lean_text:
                 errors.append(f"{law_id}: {lean['file']} contains sorry")

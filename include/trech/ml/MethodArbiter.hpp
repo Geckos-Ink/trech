@@ -132,6 +132,11 @@ class MethodArbiter {
   nlohmann::json exportState(bool includeRows = false) const;
   // Restore an exported arbiter. A frozen one selects from what it learned and grades graded
   // calls in its summary (the held-out test of the choice), but learns nothing.
+  // Trech.Methods.Frozen (formal/Trech/Methods/Frozen.lean): its exported state never changes,
+  // so the gate, the leader and the error laws stay as restored, and each call's selection is
+  // the restored state's selection for that call alone: it does not depend on the call's
+  // reference, on earlier calls or on their order. Only the call's batch changes it (context
+  // features, which methods predict, the output scale, the time).
   static MethodArbiter fromState(const nlohmann::json& state, bool frozen);
   bool frozen() const;
 

@@ -258,12 +258,20 @@ The result holds:
   steps, Mach, failure; learned `law_share` and `abstained_share`). An excluded method carries
   `available: false` and `reason`;
 - `arbitrated_rmse` and `oracle_rmse`;
-- `arbitration`: the policy, the leader, the policy scores and each method's populated error
-  domains (`predicted_error_at_mean` and `context_envelope`);
+- `arbitration`: the policy, the leader, the policy scores, the call's policy sums
+  (`policy_rmse`; since 2026-12-14 also the raw summed squared errors `policy_sq` and the floor
+  term `policy_floor` that the log-ratio score adds to both, so the score's step can be
+  recomputed exactly) and each method's populated error domains (`predicted_error_at_mean` and
+  `context_envelope`);
 - `self_consistency`.
 
 With `report: "summary"` it also holds the run `summary`. A restored field's summary carries
-`restored: "frozen"` or `"continued"`, and a frozen arbiter's summary also carries `frozen: true`. Nothing is written back into the
+`restored: "frozen"` or `"continued"`, and a frozen arbiter's summary also carries `frozen: true`.
+A frozen arbiter's choice on a call depends only on its restored state and that call's inputs
+(context features, which methods predict, the output scale, the time), never on the call's
+reference or on earlier calls, so grading a frozen deployment cannot leak into its choices
+(`Trech.Methods.Frozen`, [formal laws](formal_laws.md)). The methods themselves still step the
+field, so the candidates' predictions can depend on earlier calls. Nothing is written back into the
 scenario: a scenario that uses `field` takes that decision itself, and must document it.
 
 ## Portable model output links

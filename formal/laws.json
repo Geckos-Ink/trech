@@ -270,7 +270,37 @@
         {"path": "src/ml/MethodArbiter.cpp", "cites": "Trech.Methods.PolicyGate"},
         {"path": "include/trech/ml/MethodArbiter.hpp", "cites": "Trech.Methods.PolicyGate"}
       ],
-      "conformance": {"test": "tests/test_formal_laws.cpp", "checks": ["policy_gate.rule", "policy_gate.engine_gate", "policy_gate.totals_step", "policy_gate.score_step", "policy_gate.excess_le_last_call", "policy_gate.score_ge_last_call"]}
+      "conformance": {"test": "tests/test_formal_laws.cpp", "checks": ["policy_gate.rule", "policy_gate.engine_gate", "policy_gate.floor", "policy_gate.totals_step", "policy_gate.score_step", "policy_gate.excess_le_last_call", "policy_gate.score_ge_last_call"]}
+    },
+    {
+      "id": "arbiter.frozen",
+      "role": "method_property",
+      "statement": "A restored arbiter deployed frozen (fromState with frozen true) chooses each call before it learns and, frozen, learns nothing: a run leaves its state unchanged, so the policy gate, the leader ranking and the error laws keep their restored values on every call, and only a learning step (new evidence) changes them. Each call's choice is the restored state's choice for that call's batch alone (context features, which methods predict, the output scale, the time): it does not depend on the call's own reference, on the references of other calls, on earlier calls or on their order (permuting the calls permutes the choices). In either mode a call's choice is made from the state earlier calls left and its own batch. The frozen hypothesis is needed: a learning arbiter whose score adds each reference chooses differently on a later call when only an earlier reference differs.",
+      "lean": {
+        "file": "formal/Trech/Methods/Frozen.lean",
+        "declarations": [
+          "Trech.Methods.Frozen.Arbiter",
+          "Trech.Methods.Frozen.advance",
+          "Trech.Methods.Frozen.run",
+          "Trech.Methods.Frozen.selections",
+          "Trech.Methods.Frozen.selections_append",
+          "Trech.Methods.Frozen.select_before_reference",
+          "Trech.Methods.Frozen.run_frozen",
+          "Trech.Methods.Frozen.frozen_invariant",
+          "Trech.Methods.Frozen.frozen_gate",
+          "Trech.Methods.Frozen.selections_frozen",
+          "Trech.Methods.Frozen.selections_frozen_reference_free",
+          "Trech.Methods.Frozen.selections_frozen_perm",
+          "Trech.Methods.Frozen.selections_frozen_history_free",
+          "Trech.Methods.Frozen.scoreArbiter",
+          "Trech.Methods.Frozen.learning_reference_dependent"
+        ]
+      },
+      "classic": [
+        {"path": "src/ml/MethodArbiter.cpp", "cites": "Trech.Methods.Frozen"},
+        {"path": "include/trech/ml/MethodArbiter.hpp", "cites": "Trech.Methods.Frozen"}
+      ],
+      "conformance": {"test": "tests/test_formal_laws.cpp", "checks": ["frozen.state_const", "frozen.gate_const", "frozen.leader_const", "frozen.call_alone", "frozen.reference_free", "frozen.reversed_order", "frozen.learning_first_call", "frozen.learning_negative_control"]}
     },
     {
       "id": "domains.routing_partition",

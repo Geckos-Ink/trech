@@ -6,13 +6,13 @@ Related owners: [Builds and dependencies](../../tooling/dependencies/AGENTS.md) 
 
 Read the root principles and the parent handbook first; then open only the subcategory relevant to the task. Source paths and shell commands in code spans/blocks are repository-relative unless stated otherwise; Markdown links resolve from this file.
 
-**Maturity (2026-12-08): forty-three law pairs, 281 proofs verified. Lean stays optional.** The pairs
+**Maturity (2026-12-14): forty-five law pairs, 305 proofs verified. Lean stays optional.** The pairs
 ([`formal/laws.json`](../../../formal/laws.json)) are Compton kinematics, the Compton relation
 from four-momentum conservation, the energy balance of a recorded step, Beer–Lambert attenuation, lattice mass conservation, the flow lattice's Guo body force, its moving walls, the convective coupling's mean-reference buoyancy and its step order, the lattice's stop on a nonphysical cell, the moment tables of its four velocity sets, its relaxation rates, the field methods' timestep choice and overlap projection, the neighbour-set operator's pair conservation, scalar-lattice conservation, the scalar lattice's Dirichlet walls, its relaxation source and its advection flux, `ctx.react` step
 probabilities and declared count conservation, antisymmetric `ctx.interact` exchange, the bounded explicit step of `ctx.evolve` and `ctx.interact`, the order independence of set networks, the coverage of `ctx.lift`'s absent slots, learned models' `exp`/`sigmoid` output transforms, `ctx.lift` group assembly, its recursion to any depth and its lineage flags, the domain learner's split score, the
-method arbiter's proper squared score and its decayed prequential scores, stage order inside a `ctx.evolve` band, `ctx.learnDomains` routing and its `withhold_extrapolated` gate, the registration order of `ctx.cascade`, the pruned joint-coverage scan of learned models, their per-feature domain verdict and occupancy bin, and the reaction-enthalpy accounting of process bindings (`Trech.Methods.ReactionEnergy`, classic side in `js/trech_process_operators.js`). Their classic C++/JS code is
+method arbiter's proper squared score, its decayed prequential scores, its policy gate and its frozen deployment (`Trech.Methods.Frozen`), stage order inside a `ctx.evolve` band, `ctx.learnDomains` routing and its `withhold_extrapolated` gate, the registration order of `ctx.cascade`, the pruned joint-coverage scan of learned models, their per-feature domain verdict and occupancy bin, and the reaction-enthalpy accounting of process bindings (`Trech.Methods.ReactionEnergy`, classic side in `js/trech_process_operators.js`). Their classic C++/JS code is
 checked against each Lean statement by `trech_formal_laws`, and the pair links by
-`trech_formal_law_pairs` (both in the normal suite, no Lean needed). The 281 Lean theorems
+`trech_formal_law_pairs` (both in the normal suite, no Lean needed). The 305 Lean theorems
 compile with Lean `v4.37.0-rc2` and Mathlib `f32678fb` and depend only on the standard
 axioms (`propext`, `Classical.choice`, `Quot.sound`), checked by the opt-in
 `trech_formal_lean_build`. The count proof uses mathematical integers. The exchange proof uses
@@ -219,8 +219,19 @@ conservation, exponential attenuation from a constant interaction rate, energy c
   larger than the leader's (`Trech.Methods.PolicyGate`, 2026-12-09). Behind that gate a call
   can push the learned total above the leader's by at most its own excess
   (`excess_le_last_call`); the two counterexamples show either score alone admits a policy the
-  other rejects. The engine's floor term `tiny` is below 1e-9 of the sums in `policyGatePairs`,
-  so the Lean `logRatio` with the same `tiny` matches within 1e-8.
+  other rejects. Since 2026-12-14 each graded call's `report` carries its raw policy sums
+  (`policy_sq`) and the floor term (`policy_floor`, `logRatio`'s `tiny`), so `policyGatePairs`
+  recomputes the score and total steps exactly (0 error in Debug and Release); before, it
+  rebuilt the sums from the rounded RMSE and dropped `tiny`, within 1e-8.
+- **A frozen arbiter chooses from its restored state and the call alone.** With `frozen` set,
+  `stepUntraced` updates no score, total, ranking, evidence flag or learner, and
+  `DomainLearner::predict` is `const`, so the exported state never changes and each call's
+  selection equals a fresh restore's selection on that call (`Trech.Methods.Frozen`,
+  2026-12-14): no dependence on the call's reference, earlier calls or their order. Any new
+  per-call state that influences selection (a cache, a counter, a time-dependent policy) breaks
+  `frozen.call_alone`; keep it out of the frozen path or update the pair. The law covers the
+  arbiter only: under `ctx.evolveField` the frozen methods still step the field, so their
+  predictions depend on earlier calls.
 - **A nudge keeps the flux.** `Lattice::addScalar` adds `w_q δ` (the resting equilibrium of
   `δ`), so a cell's scalar rises by exactly `δ` and its flux is unchanged
   (`Trech.Methods.AddScalar`). At a velocity `u` the kept flux lags the shifted equilibrium flux

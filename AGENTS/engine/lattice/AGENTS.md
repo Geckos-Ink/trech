@@ -360,7 +360,11 @@ and `neighbour_set_operator` (its least-squares statistics and fitted ranges,
 pending restore is applied when the system is built on the first step. A mismatch in cells,
 candidates or context features throws and resets the build, and the JS host then drops the
 just-created field. Frozen: the arbiter and the learned operator select, predict and grade, but
-learn nothing (`observe` returns early); lattices still synchronise to references.
+learn nothing (`observe` returns early); lattices still synchronise to references. A frozen
+arbiter's per-cell choice is therefore a function of its restored state and the call's batch
+alone (`Trech.Methods.Frozen`, 2026-12-14): the graded reference never feeds the choice, so the
+held-out numbers below are honest tests of the carried evidence. The candidates' predictions
+still depend on earlier calls through the methods' own field state.
 
 Restored arbiters treat unseen contexts as unseen. Where every candidate's error law is remote
 (remoteness > 1 from the support learned in the earlier run), the element takes the median

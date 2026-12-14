@@ -336,8 +336,13 @@ MethodArbiterResult MethodArbiter::stepUntraced(const MethodArbiterBatch& b) {
     s.common += callCommon;
     s.arbitratedSq += arbitratedSq; s.oracleSq += oracleSq; s.graded += g;
   }
+  // The log-ratio score's floor term (Trech.Methods.PolicyGate.logRatio's `tiny`): the error
+  // floor's rows. Reported with the call's raw policy sums so the score step can be checked exactly.
+  const double tiny = g * s.floor * s.floor;
+  // Trech.Methods.Frozen: a frozen arbiter updates no score, total, ranking, evidence or learner
+  // (run_frozen), so its choice on a call is the restored state's choice for that call alone
+  // (selections_frozen), whatever the references and the calls before it.
   if (!s.frozen && b.ranks) {
-    const double tiny = g * s.floor * s.floor;
     s.policyScore = decayedUpdate(s.o.policyForgetting, s.policyScore, std::log((policySq[0] + tiny) / (policySq[1] + tiny)));
     for (std::size_t p = 0; p < 2; ++p) s.policyTotal[p] = decayedUpdate(s.o.policyForgetting, s.policyTotal[p], policySq[p]);
     // A call distinguishes the methods when their mean squared errors on it differ above the
@@ -387,6 +392,7 @@ MethodArbiterResult MethodArbiter::stepUntraced(const MethodArbiterBatch& b) {
   s.lastDomains = domains;
   r.report = {{"policy", r.policy}, {"leader", r.leader}, {"policy_score", s.policyScore},
               {"policy_rmse", {{"recent_leader", std::sqrt(policySq[0] / g)}, {"learned_domains", std::sqrt(policySq[1] / g)}}},
+              {"policy_sq", {{"recent_leader", policySq[0]}, {"learned_domains", policySq[1]}}}, {"policy_floor", tiny},
               {"rows", r.gradedElements}, {"domains", domains}};
   return r;
 }

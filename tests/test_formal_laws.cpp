@@ -3646,6 +3646,7 @@ void policyGatePairs() {
   };
   const std::size_t n = 128;
   std::vector<double> gateGot, gateWant, totalGot, totalWant, scoreGot, scoreWant, excess, excessBound, scoreSlack;
+  std::vector<double> floorGot, floorWant, tinyShift;
   std::size_t openCalls = 0, closedAfterOpen = 0;
   bool wasOpen = false;
   for (int call = 0; call < 80; ++call) {
@@ -3675,10 +3676,16 @@ void policyGatePairs() {
     if (open) ++openCalls;
     if (wasOpen && !open && informative) ++closedAfterOpen;
     wasOpen = open;
-    if (!r.graded || !r.report.contains("policy_rmse")) continue;
+    if (!r.graded || !r.report.contains("policy_sq")) continue;
+    // The call's raw policy sums and the floor term `tiny` (rows x (1e-6 x output scale)^2), as
+    // the arbiter computed them (reported since 2026-12-14; before, the check rebuilt the sums
+    // from the rounded RMSE and dropped `tiny`, within 1e-9).
+    const double leaderSq = r.report["policy_sq"]["recent_leader"].get<double>();
+    const double learnedSq = r.report["policy_sq"]["learned_domains"].get<double>();
+    const double tiny = r.report["policy_floor"].get<double>();
     const double rows = static_cast<double>(r.gradedElements);
-    const double leaderSq = std::pow(r.report["policy_rmse"]["recent_leader"].get<double>(), 2) * rows;
-    const double learnedSq = std::pow(r.report["policy_rmse"]["learned_domains"].get<double>(), 2) * rows;
+    floorWant.push_back(rows * 1e-6 * 1e-6);
+    floorGot.push_back(tiny);
     const auto after = arbiter.exportState();
     const double L2 = num(after.at("policy_total")[0]), R2 = num(after.at("policy_total")[1]), S2 = num(after.at("policy_score"));
     totalGot.insert(totalGot.end(), {L2, R2});
@@ -3687,26 +3694,158 @@ void policyGatePairs() {
       excess.push_back((R2 - L2) - (learnedSq - leaderSq));
       excessBound.push_back(0.0);
     }
-    // The call's log ratio; the floor's `tiny` (rows x (1e-6 x output scale)^2) is below 1e-9
-    // of either sum here, inside the tolerance.
-    const double ratio = std::log(leaderSq / learnedSq);
+    const double ratio = std::log((leaderSq + tiny) / (learnedSq + tiny));  // PolicyGate.logRatio
+    tinyShift.push_back(std::fabs(ratio - std::log(leaderSq / learnedSq)));
     scoreGot.push_back(S2);
     scoreWant.push_back(lam * S + ratio);  // Decay.decayStep of PolicyGate.logRatio
     if (0.0 < S) scoreSlack.push_back(S2 - ratio);  // score_ge_last_call: S2 >= the call's ratio
   }
-  std::printf("policy gate: %zu of 80 calls open, %zu closings after an open call\n", openCalls, closedAfterOpen);
+  std::printf("policy gate: %zu of 80 calls open, %zu closings after an open call; largest shift of a call's log ratio by "
+              "the floor term %.3g\n",
+              openCalls, closedAfterOpen, tinyShift.empty() ? 0.0 : *std::max_element(tinyShift.begin(), tinyShift.end()));
   if (!openCalls || !closedAfterOpen) {
     std::fprintf(stderr, "policyGatePairs: the run must open the gate and close it again\n");
     ++failures;
   }
   expect(formal::checkAgreement("policy_gate.engine_gate", "Trech.Methods.PolicyGate.Open", gateGot, gateWant, 0.0, 0.0));
-  expect(formal::checkAgreement("policy_gate.totals_step", "Trech.Methods.Decay.decayStep", totalGot, totalWant, 1e-12, 1e-9));
+  expect(formal::checkAgreement("policy_gate.floor", "Trech.Methods.PolicyGate.logRatio", floorGot, floorWant, 0.0, 1e-15));
+  // Exact inputs: lambda x total + the call's sum, evaluated as the engine does (no contraction).
+  expect(formal::checkAgreement("policy_gate.totals_step", "Trech.Methods.Decay.decayStep", totalGot, totalWant, 0.0, 1e-15));
   expect(formal::checkWithinBounds("policy_gate.excess_le_last_call", "Trech.Methods.PolicyGate.excess_le_last_call", excess,
                                    std::vector<double>(excess.size(), -std::numeric_limits<double>::infinity()), excessBound, 1e-9));
-  expect(formal::checkAgreement("policy_gate.score_step", "Trech.Methods.PolicyGate.logRatio", scoreGot, scoreWant, 1e-8, 1e-9));
+  expect(formal::checkAgreement("policy_gate.score_step", "Trech.Methods.PolicyGate.logRatio", scoreGot, scoreWant, 1e-15, 1e-15));
   expect(formal::checkWithinBounds("policy_gate.score_ge_last_call", "Trech.Methods.PolicyGate.score_ge_last_call", scoreSlack,
                                    std::vector<double>(scoreSlack.size(), 0.0),
                                    std::vector<double>(scoreSlack.size(), std::numeric_limits<double>::infinity()), 1e-8));
+}
+
+void frozenArbiterPairs() {
+  // Trech.Methods.Frozen on the classic MethodArbiter. An arbiter learns 50 calls where "left" is
+  // accurate at small x and "right" at large x, then is restored frozen on a held-out sequence:
+  // the accuracies swap, contexts reach x = 1.6 (beyond the learned support) and "mid" abstains on
+  // part of every third call. Checked: the exported state never changes (run_frozen); every call
+  // chooses what a fresh frozen restore chooses on that call alone (selections_frozen); changed or
+  // missing references (reference_free) and the reversed order (perm, history_free) choose the
+  // same methods per call; the first call of a learning restore chooses as the frozen one
+  // (select_before_reference). Negative control (learning_reference_dependent): two learning
+  // restores given different references choose differently later on.
+  trech::ml::MethodArbiterOptions o;
+  o.methods = {"left", "mid", "right"};
+  o.features = {"x"};
+  std::uint64_t state = 0x7F4A7C159E3779B9ULL;
+  auto noise = [&]() {
+    state = state * 6364136223846793005ULL + 1442695040888963407ULL;
+    return 2.0 * (static_cast<double>(state >> 11) / 9007199254740992.0) - 1.0;
+  };
+  const double nan = std::numeric_limits<double>::quiet_NaN();
+  const std::size_t n = 96, M = 3;
+  auto batchOf = [&](int call, double hi, bool swapped, bool abstain) {
+    trech::ml::MethodArbiterBatch b;
+    b.time = call;
+    b.count = n;
+    for (std::size_t e = 0; e < n; ++e) {
+      const double x = hi * (static_cast<double>(e) + 0.5) / static_cast<double>(n);
+      const double truth = std::sin(4.0 * x);
+      double sl = std::max(0.01, 0.01 + 0.2 * x), sr = std::max(0.01, 0.01 + 0.2 * (1.0 - x));
+      if (swapped) std::swap(sl, sr);
+      const double mid = abstain && x > 0.4 && x < 0.6 ? nan : truth + 0.08 * noise();
+      b.features.push_back(x);
+      b.predictions.insert(b.predictions.end(), {truth + sl * noise(), mid, truth + sr * noise()});
+      b.reference.push_back(truth);
+    }
+    return b;
+  };
+  trech::ml::MethodArbiter trainer(o);
+  for (int call = 0; call < 50; ++call) trainer.step(batchOf(call, 1.0, false, false));
+  const auto restored = trainer.exportState();
+
+  // The held-out sequence, and the same batches with other references: "right" exact on even
+  // calls, no reference (ungraded) on odd ones.
+  std::vector<trech::ml::MethodArbiterBatch> calls, otherRefs;
+  for (int call = 0; call < 24; ++call) {
+    calls.push_back(batchOf(50 + call, 1.6, true, call % 3 == 0));
+    auto other = calls.back();
+    if (call % 2 == 0) {
+      for (std::size_t e = 0; e < n; ++e) other.reference[e] = other.predictions[e * M + 2];
+    } else {
+      other.reference.clear();
+    }
+    otherRefs.push_back(std::move(other));
+  }
+  const std::size_t T = calls.size();
+  auto flat = [](const trech::ml::MethodArbiterResult& r) {
+    std::vector<double> v;
+    for (std::size_t e = 0; e < r.selection.size(); ++e)
+      v.insert(v.end(), {static_cast<double>(r.selection[e]), static_cast<double>(r.learned[e]), static_cast<double>(r.unseen[e])});
+    return v;
+  };
+  auto append = [](std::vector<double>& to, const std::vector<double>& v) { to.insert(to.end(), v.begin(), v.end()); };
+
+  auto frozen = trech::ml::MethodArbiter::fromState(restored, true);
+  std::vector<std::vector<double>> chosen;
+  std::vector<double> stateChanged, policyGot, policyWant, leaderGot, leaderWant, aloneGot, aloneWant;
+  std::string policy0, leader0;
+  std::size_t unseen = 0, abstained = 0, learnedElements = 0, changedAcrossCalls = 0;
+  for (std::size_t t = 0; t < T; ++t) {
+    const auto r = frozen.step(calls[t]);
+    chosen.push_back(flat(r));
+    stateChanged.push_back(frozen.exportState() == restored ? 0.0 : 1.0);
+    if (t == 0) { policy0 = r.policy; leader0 = r.leader; }
+    policyGot.push_back(r.policy == policy0 ? 1.0 : 0.0); policyWant.push_back(1.0);
+    leaderGot.push_back(r.leader == leader0 ? 1.0 : 0.0); leaderWant.push_back(1.0);
+    for (std::size_t e = 0; e < n; ++e) {
+      unseen += r.unseen[e];
+      learnedElements += r.learned[e];
+      if (!std::isfinite(calls[t].predictions[e * M + 1])) ++abstained;
+      if (t > 0 && chosen[t][3 * e] != chosen[t - 1][3 * e]) ++changedAcrossCalls;
+    }
+    auto alone = trech::ml::MethodArbiter::fromState(restored, true);  // a fresh restore, this call only
+    append(aloneGot, flat(alone.step(calls[t])));
+    append(aloneWant, chosen[t]);
+  }
+  std::vector<double> otherGot, otherWant, reversedGot, reversedWant;
+  auto withOther = trech::ml::MethodArbiter::fromState(restored, true);
+  for (std::size_t t = 0; t < T; ++t) { append(otherGot, flat(withOther.step(otherRefs[t]))); append(otherWant, chosen[t]); }
+  auto reversed = trech::ml::MethodArbiter::fromState(restored, true);
+  for (std::size_t t = T; t-- > 0;) { append(reversedGot, flat(reversed.step(calls[t]))); append(reversedWant, chosen[t]); }
+
+  // Learning restores: same first call as the frozen one; different references then diverge.
+  auto learnTrue = trech::ml::MethodArbiter::fromState(restored, false);
+  auto learnOther = trech::ml::MethodArbiter::fromState(restored, false);
+  std::vector<double> firstGot, learnTrueSel, learnOtherSel;
+  for (std::size_t t = 0; t < T; ++t) {
+    const auto a = flat(learnTrue.step(calls[t]));
+    const auto b = flat(learnOther.step(otherRefs[t]));
+    if (t == 0) { append(firstGot, a); append(firstGot, b); }
+    append(learnTrueSel, a);
+    append(learnOtherSel, b);
+  }
+  std::vector<double> firstWant = chosen[0];
+  append(firstWant, chosen[0]);
+  std::size_t diverged = 0;
+  for (std::size_t i = 0; i < learnTrueSel.size(); i += 3) diverged += learnTrueSel[i] != learnOtherSel[i] ? 1 : 0;
+  std::printf("frozen arbiter: policy %s, leader %s; %zu of %zu elements unseen, %zu learned, %zu abstentions, "
+              "%zu changes of method between calls; learning restores diverge on %zu elements\n",
+              policy0.c_str(), leader0.c_str(), unseen, T * n, learnedElements, abstained, changedAcrossCalls, diverged);
+  if (policy0 != "learned_domains" || !unseen || !changedAcrossCalls || !diverged) {
+    std::fprintf(stderr, "frozenArbiterPairs: the restored arbiter must use its learned policy, meet unseen contexts and "
+                         "change methods between calls, and the learning restores must diverge\n");
+    ++failures;
+  }
+  expect(formal::checkAgreement("frozen.state_const", "Trech.Methods.Frozen.run_frozen", stateChanged,
+                                std::vector<double>(T, 0.0), 0.0, 0.0));
+  expect(formal::checkAgreement("frozen.gate_const", "Trech.Methods.Frozen.frozen_gate", policyGot, policyWant, 0.0, 0.0));
+  expect(formal::checkAgreement("frozen.leader_const", "Trech.Methods.Frozen.frozen_invariant", leaderGot, leaderWant, 0.0, 0.0));
+  expect(formal::checkAgreement("frozen.call_alone", "Trech.Methods.Frozen.selections_frozen", aloneGot, aloneWant, 0.0, 0.0));
+  expect(formal::checkAgreement("frozen.reference_free", "Trech.Methods.Frozen.selections_frozen_reference_free", otherGot,
+                                otherWant, 0.0, 0.0));
+  expect(formal::checkAgreement("frozen.reversed_order", "Trech.Methods.Frozen.selections_frozen_perm", reversedGot,
+                                reversedWant, 0.0, 0.0));
+  expect(formal::checkAgreement("frozen.learning_first_call", "Trech.Methods.Frozen.select_before_reference", firstGot,
+                                firstWant, 0.0, 0.0));
+  expect(formal::checkAgreement("frozen.learning_negative_control", "Trech.Methods.Frozen.learning_reference_dependent",
+                                learnOtherSel, learnTrueSel, 0.0, 0.0),
+         false);
 }
 
 void hysteresisPairs() {
@@ -4303,6 +4442,7 @@ int main(int argc, char** argv) {
     priorPairs();
     hysteresisPairs();
     policyGatePairs();
+    frozenArbiterPairs();
     decayPairs();
     javascriptPairs();
     reactionEnergyPairs();
