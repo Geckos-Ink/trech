@@ -34,7 +34,9 @@ Geant4-computed proton (1H) number density:
      a 2D radial comparison and save its raw samples and image in a NumPy archive; with
      --radial-3d-size, the same for the volumetric phantom along 3D radial spokes. Each radial
      comparison reconstructs by the density-compensated adjoint and by Toeplitz
-     conjugate-gradient least squares stopped at the declared noise level.
+     conjugate-gradient least squares stopped at the declared noise level. Radial samples are
+     encoded and back-projected with a gridded non-uniform FFT (mr_nufft.py), checked against
+     the direct voxel sums on four spokes every run; --radial-encoding direct uses the sums.
 
 Honest scope: the anatomy (which tissue sits where) is a digital phantom we define
 (BrainWeb-inspired); the per-tissue brightness is Geant4-derived; the imaging
@@ -60,6 +62,13 @@ from pathlib import Path
 from typing import Dict, Optional
 
 import numpy as np
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from mr_nufft import DEFAULT_OVERSAMPLING, DEFAULT_WIDTH, RadialNufft  # noqa: E402
+
+# How radial samples are encoded and back-projected: "nufft" (gridded non-uniform FFT, the
+# default since 2026-12-14) or "direct" (explicit voxel sums, the reference; n^6 in 3D).
+RADIAL_METHODS = ("nufft", "direct")
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 # Engine flags for every scenario run. --strict-config (the validation suite's
@@ -373,14 +382,43 @@ def radial_encoding(
     return kxy, weights, times, enc["gx_t_per_m"]
 
 
-def acquire_radial(rho: np.ndarray, axis_mm: np.ndarray, kxy: np.ndarray,
-                   times_s: np.ndarray, protocol: dict = PROTOCOL, seed: int = RECEIVER_SEED) -> np.ndarray:
-    """Acquire each radial sample by direct Fourier encoding of the [y, x] object."""
-    samples = np.empty(kxy.shape[:-1], dtype=complex)
-    for angle, spoke in enumerate(kxy):
+def _components(dims: int) -> tuple:
+    """The k component each image axis pairs with: [y, x] images in 2D, [x, y, z] volumes in 3D."""
+    return (1, 0) if dims == 2 else (0, 1, 2)
+
+
+def _check_method(method: str) -> None:
+    if method not in RADIAL_METHODS:
+        raise ValueError(f"radial method must be one of {RADIAL_METHODS}, got {method!r}")
+
+
+def encode_radial(rho: np.ndarray, axis_mm: np.ndarray, k_per_m: np.ndarray,
+                  method: str = "nufft") -> np.ndarray:
+    """Noise- and decay-free radial samples sum_j rho_j exp(-2 pi i k . r_j) of a 2D [y, x] or 3D
+    [x, y, z] object on `axis_mm`, shaped like the spokes. "direct" sums every voxel explicitly;
+    "nufft" computes the same sums with the gridded non-uniform FFT (mr_nufft)."""
+    _check_method(method)
+    if method == "nufft":
+        return RadialNufft(k_per_m, axis_mm, _components(rho.ndim)).forward(rho)
+    samples = np.empty(k_per_m.shape[:-1], dtype=complex)
+    for index, spoke in enumerate(k_per_m):
         ex = encoding_matrix(spoke[:, 0], axis_mm)
         ey = encoding_matrix(spoke[:, 1], axis_mm)
-        samples[angle] = np.einsum("sx,sx->s", ey @ rho, ex)
+        if rho.ndim == 2:
+            samples[index] = np.einsum("sx,sx->s", ey @ rho, ex)
+        else:
+            ez = encoding_matrix(spoke[:, 2], axis_mm)
+            partial = np.tensordot(ex, rho, axes=(1, 0))            # [s, y, z]
+            partial = np.einsum("syz,sy->sz", partial, ey)
+            samples[index] = np.einsum("sz,sz->s", partial, ez)
+    return samples
+
+
+def acquire_radial(rho: np.ndarray, axis_mm: np.ndarray, kxy: np.ndarray,
+                   times_s: np.ndarray, protocol: dict = PROTOCOL, seed: int = RECEIVER_SEED,
+                   method: str = "nufft") -> np.ndarray:
+    """Acquire each radial sample by Fourier encoding of the [y, x] object (`encode_radial`)."""
+    samples = encode_radial(rho, axis_mm, kxy, method)
     samples *= np.exp(-times_s / (protocol["readout_decay_ms"] * 1e-3))
     rng = np.random.default_rng(seed)
     noise = protocol["noise_fraction"] * np.abs(samples).max()
@@ -388,23 +426,24 @@ def acquire_radial(rho: np.ndarray, axis_mm: np.ndarray, kxy: np.ndarray,
 
 
 def reconstruct_radial(samples: np.ndarray, kxy: np.ndarray, weights: np.ndarray,
-                       axis_mm: np.ndarray) -> np.ndarray:
+                       axis_mm: np.ndarray, method: str = "nufft") -> np.ndarray:
     """Density-compensated adjoint on the scanner grid, returned as a normalised magnitude."""
-    image = np.zeros((axis_mm.size, axis_mm.size), dtype=complex)
-    for signal, spoke in zip(samples, kxy):
-        ex = encoding_matrix(spoke[:, 0], axis_mm).conj()
-        ey = encoding_matrix(spoke[:, 1], axis_mm).conj()
-        image += ey.T @ ((signal * weights)[:, None] * ex)
+    image = radial_normal_adjoint(samples * weights, kxy, axis_mm, method)
     magnitude = np.abs(image)
     peak = magnitude.max()
     return magnitude / peak if peak > 0 else magnitude
 
 
-def radial_normal_adjoint(samples: np.ndarray, k_per_m: np.ndarray, axis_mm: np.ndarray) -> np.ndarray:
+def radial_normal_adjoint(samples: np.ndarray, k_per_m: np.ndarray, axis_mm: np.ndarray,
+                          method: str = "nufft") -> np.ndarray:
     """E^H y for 2D ([y, x], k = (kx, ky)) or 3D ([x, y, z]) radial samples, unweighted and complex.
 
-    E is the scanner-grid encoding E[s, j] = exp(-2 pi i k_s . x_j) of `encoding_matrix`."""
+    E is the scanner-grid encoding E[s, j] = exp(-2 pi i k_s . x_j) of `encoding_matrix`;
+    "nufft" applies its adjoint with the gridded non-uniform FFT, "direct" sums it explicitly."""
+    _check_method(method)
     dims = k_per_m.shape[-1]
+    if method == "nufft":
+        return RadialNufft(k_per_m, axis_mm, _components(dims)).adjoint(samples)
     size = axis_mm.size
     image = np.zeros((size,) * dims, dtype=complex)
     for signal, spoke in zip(samples, k_per_m):
@@ -416,19 +455,19 @@ def radial_normal_adjoint(samples: np.ndarray, k_per_m: np.ndarray, axis_mm: np.
     return image
 
 
-def radial_toeplitz_kernel(k_per_m: np.ndarray, axis_mm: np.ndarray) -> np.ndarray:
+def radial_toeplitz_kernel(k_per_m: np.ndarray, axis_mm: np.ndarray, method: str = "nufft") -> np.ndarray:
     """Spectrum of E^H E embedded in a circulant of twice the grid along every axis.
 
     (E^H E)[j, l] = sum_s exp(2 pi i k_s . (x_j - x_l)) depends only on j - l on a uniform grid,
     so it is a Toeplitz operator T(j - l) with lags -(n-1)..n-1. Placing T at those lags (mod 2n)
     in a (2n)^D array makes it a circular convolution that equals E^H E exactly on the zero-padded
     image, so one forward and one inverse FFT apply E^H E (the Toeplitz embedding of non-uniform
-    least squares). T itself is E^H applied to unit samples on the lag grid."""
+    least squares). T itself is E^H applied to unit samples on the lag grid (by `method`)."""
     dims = k_per_m.shape[-1]
     size = axis_mm.size
     step = axis_mm[1] - axis_mm[0]
     lags = np.arange(-(size - 1), size)
-    kernel = radial_normal_adjoint(np.ones(k_per_m.shape[:-1]), k_per_m, lags * step)
+    kernel = radial_normal_adjoint(np.ones(k_per_m.shape[:-1]), k_per_m, lags * step, method)
     circulant = np.zeros((2 * size,) * dims, dtype=complex)
     index = lags % (2 * size)
     circulant[np.ix_(*([index] * dims))] = kernel
@@ -436,7 +475,8 @@ def radial_toeplitz_kernel(k_per_m: np.ndarray, axis_mm: np.ndarray) -> np.ndarr
 
 
 def reconstruct_radial_iterative(samples: np.ndarray, k_per_m: np.ndarray, axis_mm: np.ndarray,
-                                 noise_sigma: float, max_iterations: int = 200) -> tuple[np.ndarray, dict]:
+                                 noise_sigma: float, max_iterations: int = 200,
+                                 method: str = "nufft") -> tuple[np.ndarray, dict]:
     """Least-squares radial reconstruction by conjugate gradients on E^H E x = E^H y.
 
     E^H E is applied through `radial_toeplitz_kernel` (two FFTs of (2n)^D per iteration). Least
@@ -447,8 +487,8 @@ def reconstruct_radial_iterative(samples: np.ndarray, k_per_m: np.ndarray, axis_
     and never uses the object. Returns the normalised magnitude and the stopping record."""
     dims = k_per_m.shape[-1]
     size = axis_mm.size
-    rhs = radial_normal_adjoint(samples, k_per_m, axis_mm)
-    spectrum = radial_toeplitz_kernel(k_per_m, axis_mm)
+    rhs = radial_normal_adjoint(samples, k_per_m, axis_mm, method)
+    spectrum = radial_toeplitz_kernel(k_per_m, axis_mm, method)
     crop = (slice(0, size),) * dims
 
     def normal(x: np.ndarray) -> np.ndarray:
@@ -492,23 +532,49 @@ def radial_noise_sigma(samples: np.ndarray, protocol: dict = PROTOCOL) -> float:
     return float(protocol["noise_fraction"] * np.abs(samples).max())
 
 
-def radial_comparison(n: int, fov_mm: float, proton: dict, ref: float, archive: Path) -> dict:
+def radial_encoding_record(rho: np.ndarray, fine_axis: np.ndarray, axis: np.ndarray,
+                           k_per_m: np.ndarray, method: str, spokes: int = 4) -> dict:
+    """How a comparison encoded its samples and, for the NUFFT, its measured error.
+
+    The NUFFT is checked on every run against the direct sums it replaces, on `spokes` spokes
+    spread over the trajectory: the noise-free encoding of the object, and E^H applied to those
+    samples on the scanner grid. Errors are relative to the largest direct value."""
+    if method == "direct":
+        return {"method": "direct", "description": "explicit voxel sums"}
+    chosen = np.unique(np.linspace(0, k_per_m.shape[0] - 1, spokes).round().astype(int))
+    subset = k_per_m[chosen]
+    direct = encode_radial(rho, fine_axis, subset, "direct")
+    gridded = encode_radial(rho, fine_axis, subset, "nufft")
+    back = radial_normal_adjoint(direct, subset, axis, "direct")
+    back_gridded = radial_normal_adjoint(direct, subset, axis, "nufft")
+    return {
+        "method": "nufft", "description": "gridded non-uniform FFT (Kaiser-Bessel interpolation)",
+        "kernel_width": DEFAULT_WIDTH, "oversampling": DEFAULT_OVERSAMPLING,
+        "check": {"spokes": [int(i) for i in chosen],
+                  "encode_max_relative_error": float(np.abs(gridded - direct).max() / np.abs(direct).max()),
+                  "adjoint_max_relative_error": float(np.abs(back_gridded - back).max() / np.abs(back).max())},
+    }
+
+
+def radial_comparison(n: int, fov_mm: float, proton: dict, ref: float, archive: Path,
+                      method: str = "nufft") -> dict:
     kxy, weights, times, gradient = radial_encoding(n, fov_mm)
     over = PROTOCOL["object_oversample"]
     fine_axis = scanner_axis(n, fov_mm, over)
     lab = build_phantom(n, fov_mm, axis=fine_axis)
     rho = np.array([proton.get(LAB_TISSUE[i], 0.0) / ref for i in range(len(LAB))])[lab]
     axis = scanner_axis(n, fov_mm)
-    samples = acquire_radial(rho, fine_axis, kxy, times)
-    recon = reconstruct_radial(samples, kxy, weights, axis)
-    iterative, solve = reconstruct_radial_iterative(samples, kxy, axis, radial_noise_sigma(samples))
+    samples = acquire_radial(rho, fine_axis, kxy, times, method=method)
+    recon = reconstruct_radial(samples, kxy, weights, axis, method)
+    iterative, solve = reconstruct_radial_iterative(samples, kxy, axis, radial_noise_sigma(samples), method=method)
     truth = block_mean(rho, over)
     np.savez_compressed(archive, reconstruction=recon, phantom=truth, axis_mm=axis,
                         kxy_per_m=kxy, samples=samples, radial_weights=weights, readout_times_s=times,
-                        iterative_reconstruction=iterative)
+                        iterative_reconstruction=iterative, encoding_method=method)
     return {
         "role": "validation", "trajectory": "2D full radial spokes",
-        "reconstruction": "density-compensated direct adjoint", "grid": n, "object_grid": n * over,
+        "reconstruction": "density-compensated adjoint", "grid": n, "object_grid": n * over,
+        "encoding": radial_encoding_record(rho, fine_axis, axis, kxy, method),
         "fov_mm": fov_mm, "spokes": int(kxy.shape[0]), "samples_per_spoke": int(kxy.shape[1]),
         "readout_gradient_mt_per_m": gradient * 1e3, "gamma_bar_hz_per_t": GAMMA_BAR_HZ_PER_T,
         "readout_bandwidth_hz": PROTOCOL["readout_bandwidth_hz"], "echo_time_ms": PROTOCOL["echo_time_ms"],
@@ -558,16 +624,9 @@ def radial_encoding_3d(
 
 def acquire_radial_3d(rho: np.ndarray, axis_mm: np.ndarray, kxyz: np.ndarray,
                       times_s: np.ndarray, protocol: dict = PROTOCOL,
-                      seed: int = RECEIVER_SEED) -> np.ndarray:
-    """Acquire each 3D radial sample by direct Fourier encoding of the [x, y, z] object."""
-    samples = np.empty(kxyz.shape[:-1], dtype=complex)
-    for index, spoke in enumerate(kxyz):
-        ex = encoding_matrix(spoke[:, 0], axis_mm)
-        ey = encoding_matrix(spoke[:, 1], axis_mm)
-        ez = encoding_matrix(spoke[:, 2], axis_mm)
-        partial = np.tensordot(ex, rho, axes=(1, 0))            # [s, y, z]
-        partial = np.einsum("syz,sy->sz", partial, ey)
-        samples[index] = np.einsum("sz,sz->s", partial, ez)
+                      seed: int = RECEIVER_SEED, method: str = "nufft") -> np.ndarray:
+    """Acquire each 3D radial sample by Fourier encoding of the [x, y, z] object (`encode_radial`)."""
+    samples = encode_radial(rho, axis_mm, kxyz, method)
     samples *= np.exp(-times_s / (protocol["readout_decay_ms"] * 1e-3))
     rng = np.random.default_rng(seed)
     noise = protocol["noise_fraction"] * np.abs(samples).max()
@@ -575,21 +634,16 @@ def acquire_radial_3d(rho: np.ndarray, axis_mm: np.ndarray, kxyz: np.ndarray,
 
 
 def reconstruct_radial_3d(samples: np.ndarray, kxyz: np.ndarray, weights: np.ndarray,
-                          axis_mm: np.ndarray) -> np.ndarray:
+                          axis_mm: np.ndarray, method: str = "nufft") -> np.ndarray:
     """Density-compensated 3D adjoint on the scanner grid ([x, y, z]), as a normalised magnitude."""
-    size = axis_mm.size
-    image = np.zeros((size, size, size), dtype=complex)
-    for signal, spoke in zip(samples, kxyz):
-        ex = encoding_matrix(spoke[:, 0], axis_mm).conj() * (signal * weights)[:, None]
-        ey = encoding_matrix(spoke[:, 1], axis_mm).conj()
-        ez = encoding_matrix(spoke[:, 2], axis_mm).conj()
-        image += np.tensordot(ex[:, :, None] * ey[:, None, :], ez, axes=(0, 0))
+    image = radial_normal_adjoint(samples * weights, kxyz, axis_mm, method)
     magnitude = np.abs(image)
     peak = magnitude.max()
     return magnitude / peak if peak > 0 else magnitude
 
 
-def radial_comparison_3d(n: int, fov_mm: float, proton: dict, ref: float, archive: Path) -> dict:
+def radial_comparison_3d(n: int, fov_mm: float, proton: dict, ref: float, archive: Path,
+                         method: str = "nufft") -> dict:
     """The volumetric phantom acquired along 3D radial spokes and reconstructed by the adjoint."""
     kxyz, weights, times, gradient = radial_encoding_3d(n, fov_mm)
     over = PROTOCOL["object_oversample"]
@@ -597,19 +651,20 @@ def radial_comparison_3d(n: int, fov_mm: float, proton: dict, ref: float, archiv
     lab = build_phantom_3d(n, fov_mm, axis=fine_axis)
     rho = np.array([proton.get(LAB_TISSUE[i], 0.0) / ref for i in range(len(LAB))])[lab]
     axis = scanner_axis(n, fov_mm)
-    samples = acquire_radial_3d(rho, fine_axis, kxyz, times)
-    recon = reconstruct_radial_3d(samples, kxyz, weights, axis)
-    iterative, solve = reconstruct_radial_iterative(samples, kxyz, axis, radial_noise_sigma(samples))
+    samples = acquire_radial_3d(rho, fine_axis, kxyz, times, method=method)
+    recon = reconstruct_radial_3d(samples, kxyz, weights, axis, method)
+    iterative, solve = reconstruct_radial_iterative(samples, kxyz, axis, radial_noise_sigma(samples), method=method)
     truth = block_mean(rho, over)
     # The Cartesian 3D acquisition of the same object on the same grid, for scale.
     cartesian = reconstruct(acquire(rho, fov_mm, n))
     np.savez_compressed(archive, reconstruction=recon, phantom=truth, axis_mm=axis,
                         kxyz_per_m=kxyz, samples=samples, radial_weights=weights,
                         readout_times_s=times, cartesian_reconstruction=cartesian,
-                        iterative_reconstruction=iterative)
+                        iterative_reconstruction=iterative, encoding_method=method)
     return {
         "role": "validation", "trajectory": "3D full radial spokes (golden-angle hemisphere)",
-        "reconstruction": "density-compensated direct adjoint", "grid": n, "object_grid": n * over,
+        "reconstruction": "density-compensated adjoint", "grid": n, "object_grid": n * over,
+        "encoding": radial_encoding_record(rho, fine_axis, axis, kxyz, method),
         "fov_mm": fov_mm, "spokes": int(kxyz.shape[0]), "samples_per_spoke": int(kxyz.shape[1]),
         "samples": int(samples.size), "cartesian_samples": int(n ** 3),
         "readout_gradient_mt_per_m": gradient * 1e3, "gamma_bar_hz_per_t": GAMMA_BAR_HZ_PER_T,
@@ -622,6 +677,14 @@ def radial_comparison_3d(n: int, fov_mm: float, proton: dict, ref: float, archiv
                           phantom_corr=float(np.corrcoef(truth.ravel(), iterative.ravel())[0, 1])),
         "archive": archive.name,
     }
+
+
+def _encoding_note(radial: dict) -> str:
+    check = radial["encoding"].get("check")
+    if not check:
+        return "direct encoding"
+    return (f"NUFFT encoding (max error vs direct: samples {check['encode_max_relative_error']:.1e}, "
+            f"adjoint {check['adjoint_max_relative_error']:.1e})")
 
 
 def block_mean(fine: np.ndarray, oversample: int) -> np.ndarray:
@@ -745,8 +808,10 @@ def main() -> int:
     ap.add_argument("--n3d", type=int, default=112, help="volumetric phantom grid size")
     ap.add_argument("--radial-size", type=int, help="also save a 2D radial comparison on an even grid (at least 8)")
     ap.add_argument("--radial-3d-size", type=int,
-                    help="also save a 3D radial (kooshball) comparison on an even grid (at least 8); "
-                         "direct encoding grows as n^6: 24 takes under a second, 48 about 15 s")
+                    help="also save a 3D radial (kooshball) comparison on an even grid (at least 8)")
+    ap.add_argument("--radial-encoding", choices=RADIAL_METHODS, default="nufft",
+                    help="radial encoding and adjoint: the gridded non-uniform FFT (default) or the "
+                         "direct voxel sums it is checked against (n^6 in 3D: 48 takes about 15 s)")
     ap.add_argument("--strict-config", action=argparse.BooleanOptionalAction, default=True,
                     help="pass --strict-config to every trech run (default: on)")
     args = ap.parse_args()
@@ -930,10 +995,11 @@ def main() -> int:
     }
     if args.radial_size is not None:
         payload["radial_comparison"] = radial_comparison(
-            args.radial_size, args.fov_mm, proton, ref, out_run / "mr_brain_radial.npz")
+            args.radial_size, args.fov_mm, proton, ref, out_run / "mr_brain_radial.npz", args.radial_encoding)
     if args.radial_3d_size is not None:
         payload["radial_comparison_3d"] = radial_comparison_3d(
-            args.radial_3d_size, args.fov_mm, proton, ref, out_run / "mr_brain_radial_3d.npz")
+            args.radial_3d_size, args.fov_mm, proton, ref, out_run / "mr_brain_radial_3d.npz",
+            args.radial_encoding)
     emit = {"hook": "driver", "tag": "mr_brain_image", "event_id": -1,
             "step_index": -1, "payload": payload}
     (out_run / "trech_hook_emits.jsonl").write_text(json.dumps(emit) + "\n")
@@ -950,12 +1016,13 @@ def main() -> int:
     print(f"validation = {validation}")
     if "radial_comparison" in payload:
         radial = payload["radial_comparison"]
-        print(f"radial fidelity r = {radial['recon_phantom_corr']:.4f}; archive {out_run / radial['archive']}")
+        print(f"radial fidelity r = {radial['recon_phantom_corr']:.4f}, iterative "
+              f"{radial['iterative']['phantom_corr']:.4f}; {_encoding_note(radial)}; archive {out_run / radial['archive']}")
     if "radial_comparison_3d" in payload:
         radial = payload["radial_comparison_3d"]
         print(f"3D radial fidelity r = {radial['recon_phantom_corr']:.4f} "
-              f"(Cartesian on the same grid {radial['cartesian_phantom_corr']:.4f}); "
-              f"archive {out_run / radial['archive']}")
+              f"(Cartesian on the same grid {radial['cartesian_phantom_corr']:.4f}), iterative "
+              f"{radial['iterative']['phantom_corr']:.4f}; {_encoding_note(radial)}; archive {out_run / radial['archive']}")
     return 0
 
 

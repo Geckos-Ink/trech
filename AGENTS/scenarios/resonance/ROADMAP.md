@@ -13,7 +13,7 @@ where they disagree. Keys and route steps: [priority keys](../../ROADMAP.md#prio
 dated record below, and queue its residuals in the same change.
 
 - **P1** · R3 · Magnetic-resonance forward dynamics migration (ledger row 3) and a proton density → image cascade (inference queue). (owned by the [scenarios/migrations queue](../migrations/ROADMAP.md#priority-queue))
-- **P3** · R2 · T1/T2-weighted sequences (needs a Geant4-anchored relaxation proxy), real BrainWeb ingestion, non-Cartesian trajectories. Spin-warp phase encoding landed 2026-11-28, the 2D radial comparison 2026-12-04 and the 3D radial (kooshball) comparison 2026-12-08. The iterative (Toeplitz conjugate-gradient) radial reconstruction landed 2026-12-09 (3D 48³ r 0.979 against Cartesian 0.986). Open: a gridded non-uniform FFT for the radial encoding and the Toeplitz kernel (direct n⁶ sums make grids beyond 48 slow), the remaining 3D gap at 24³ and 48³ (try a decay-aware encoding or a circulant preconditioner), spiral and stack-of-stars trajectories. ([detail](#magnetic-resonance-mrinmr-track--standing-objective))
+- **P3** · R2 · T1/T2-weighted sequences (needs a Geant4-anchored relaxation proxy), real BrainWeb ingestion, non-Cartesian trajectories. Spin-warp phase encoding landed 2026-11-28, the 2D radial comparison 2026-12-04 and the 3D radial (kooshball) comparison 2026-12-08. The iterative (Toeplitz conjugate-gradient) radial reconstruction landed 2026-12-09 (3D 48³ r 0.979 against Cartesian 0.986), and the gridded non-uniform FFT for the radial encoding, adjoint and Toeplitz kernel on 2026-12-14 (48³ in 4.4 s instead of about 25 s; 64³ and 96³ now run). Open: the remaining 3D gap from 24³ up (96³: iterative 0.971 against Cartesian 0.988; try a decay-aware encoding or a circulant preconditioner), grids beyond 96³ (4 GB peak memory there: a smaller padding with a wider kernel, or single precision, each checked against the direct sums), spiral and stack-of-stars trajectories. ([detail](#magnetic-resonance-mrinmr-track--standing-objective))
 - **gated** · R6 · Recapture the README brain GIF and catalog thumbnail with the spin-warp acquisition (they still show the FFT-of-phantom pipeline). ([detail](#magnetic-resonance-mrinmr-track--standing-objective))
 
 ## Magnetic-resonance (MRI/NMR) track — standing objective
@@ -107,6 +107,18 @@ is used only to grade the gap-to-truth.
   0.958 → 0.968 (0.973), 48³ 0.952 → 0.979 (0.986), about 25 s for the 48³ comparison. Reported in
   `radial_comparison[_3d].iterative`, archived as `iterative_reconstruction` and replayed exactly
   by `tests/test_mr_brain_acquisition.py` (15 tests). Residuals are in the priority queue.
+- **[gridded non-uniform FFT landed 2026-12-14]** `scripts/mr_nufft.py` (`RadialNufft`,
+  Kaiser–Bessel, 8 points per axis, 2× padding) replaces the direct voxel sums for the radial
+  samples, the adjoints and the Toeplitz kernel; `--radial-encoding direct` keeps the sums as the
+  reference. Each run re-checks four spokes against the direct sums
+  (`radial_comparison[_3d].encoding.check`: samples 1.9e-8, adjoint 3.6e-7 relative at 48³), and
+  the archives record `encoding_method`. Correlations are unchanged to four places (2D 64² 0.933
+  → 0.985; 3D 24³ 0.958 → 0.968, 48³ 0.952 → 0.979). Time for the 3D comparison: 48³ 4.4 s
+  (about 25 s direct), 64³ 11 s (0.945 → 0.975, Cartesian 0.987), 96³ 42 s and 4 GB peak
+  memory (0.915 → 0.971, Cartesian 0.988). The end-to-end driver at 96³ still passes 9/9 checks.
+  Tests: `tests/test_mr_brain_acquisition.py` (18, three new: NUFFT against direct sums on
+  off-grid samples in 2D/3D with odd and even grids plus the exact-adjoint dot test; both methods
+  reconstruct the same comparison; bad inputs).
 - **[optional future]** T1/T2-weighted sequences (relaxation contrast, needs a Geant4-anchored
-  relaxation proxy), real BrainWeb data ingestion, a gridded non-uniform FFT radial encoding and
-  spiral or stack-of-stars trajectories remain open MRI extensions.
+  relaxation proxy), real BrainWeb data ingestion and spiral or stack-of-stars trajectories
+  remain open MRI extensions.

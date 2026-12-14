@@ -86,7 +86,8 @@ acquires exactly its FFT. It also checks that 3 %-weak gradients shrink the head
 Add `--radial-size 64` to the same command to acquire a second 2D image on an
 even grid. The driver rotates the readout gradient across evenly spaced angles,
 sampling each spoke through the echo at the centre of k-space. It calculates
-complex samples directly from the oversampled phantom. The reconstruction uses a
+complex samples from the oversampled phantom with a
+[gridded non-uniform FFT](#gridded-non-uniform-fft). The reconstruction uses a
 density-compensated adjoint, which sums the samples back onto the image grid with
 weights proportional to radius away from the centre. This accounts for the wider
 spacing between spokes at higher spatial frequencies. [Sampling Density Compensation in MRI](https://doi.org/10.1002/%28SICI%291522-2594%28199901%2941%3A1%3C179%3A%3AAID-MRM25%3E3.0.CO%3B2-V)
@@ -101,6 +102,40 @@ The usual 2D and 3D Cartesian checks still grade the spin-warp output.
 The NumPy test checks an off-axis spoke against direct voxel sums, verifies that
 an off-centre point reconstructs on its own pixel and rebuilds the image from the
 saved radial data.
+
+### Gridded non-uniform FFT
+
+Each radial sample is a Fourier sum over every voxel of the object, at a k-space point that
+does not lie on a grid. Until 2026-12-14 the driver computed these sums one by one, so a 3D
+radial comparison cost about n⁶ operations and grids beyond 48³ were impractical. It now uses a
+*gridded non-uniform FFT* (NUFFT), the standard fast method for non-Cartesian MRI, in
+[`scripts/mr_nufft.py`](../../scripts/mr_nufft.py):
+
+1. divide the image by the Fourier transform of a small interpolation kernel,
+2. zero-pad it to twice its size along every axis and take one FFT,
+3. interpolate each sample from the 8 nearest grid points per axis with a Kaiser–Bessel kernel.
+
+The back-projection used by the reconstructions (the adjoint, E^H) runs the same steps
+backwards and is the exact mathematical adjoint of the forward NUFFT, so the iterative
+reconstruction's normal equations stay consistent. The Toeplitz kernel is one more adjoint, on
+the lag grid. With an 8-point kernel and 2× padding, the NUFFT matches the direct sums to about
+3 × 10⁻⁸ of the largest sample, far below the receiver noise the protocol adds (`noise_fraction`).
+
+Every run checks this rather than assuming it. Each radial block in `mr_brain_image.json` gains
+an `encoding` record with the method, kernel width and padding, and a `check` that recomputes
+four spokes by direct voxel sums. It reports the largest relative error of the samples
+(`encode_max_relative_error`, about 2 × 10⁻⁸) and of their back-projection
+(`adjoint_max_relative_error`, about 3 × 10⁻⁷). For example:
+
+```json
+"encoding": {"method": "nufft", "kernel_width": 8, "oversampling": 2.0,
+             "check": {"spokes": [0, 1206, 2413, 3619],
+                       "encode_max_relative_error": 1.9e-08, "adjoint_max_relative_error": 3.6e-07}}
+```
+
+`--radial-encoding direct` restores the explicit sums, for example to reproduce an older archive
+or to check a change to the NUFFT. The archives record the method as `encoding_method`. The
+correlations below are the same to four decimal places with either method.
 
 ### Iterative radial reconstruction
 
@@ -144,29 +179,35 @@ The run directory gains `mr_brain_radial_3d.npz` with the complex samples, their
 `(kx, ky, kz)` coordinates, readout times, weights, the phantom at scanner resolution, the
 radial reconstruction and the Cartesian reconstruction of the same object on the same grid.
 The `radial_comparison_3d` block in `mr_brain_image.json` reports both correlations with the
-phantom. With the Geant4-derived proton densities (2026-12-09, adjoint and
-[iterative](#iterative-radial-reconstruction) reconstructions of the same samples):
+phantom. With the Geant4-derived proton densities (2026-12-14, adjoint and
+[iterative](#iterative-radial-reconstruction) reconstructions of the same samples, encoded with
+the [NUFFT](#gridded-non-uniform-fft); time is for the whole comparison on one Apple-silicon
+core, the direct sums' time in brackets where it was measured):
 
 | Grid | Spokes | Radial samples | Adjoint r | Iterative r (iterations) | Cartesian r | Time |
 | --- | --- | --- | --- | --- | --- | --- |
-| 16³ | 403 | 6,851 | 0.967 | 0.982 (18) | 0.976 | 0.3 s |
-| 24³ | 905 | 22,625 | 0.958 | 0.968 (17) | 0.973 | 1.2 s |
-| 48³ | 3,620 | 177,380 | 0.952 | 0.979 (21) | 0.986 | about 25 s |
+| 16³ | 403 | 6,851 | 0.967 | 0.982 (18) | 0.976 | 0.2 s (0.3 s) |
+| 24³ | 905 | 22,625 | 0.958 | 0.968 (17) | 0.973 | 0.6 s (1.2 s) |
+| 48³ | 3,620 | 177,380 | 0.952 | 0.979 (21) | 0.986 | 4.4 s (about 25 s) |
+| 64³ | 6,434 | 418,210 | 0.945 | 0.975 (20) | 0.987 | 11 s |
+| 96³ | 14,477 | 1,404,269 | 0.915 | 0.971 (21) | 0.988 | 42 s, 4 GB peak memory |
 
 The adjoint trails the Cartesian inverse FFT and the gap widens with the grid, because it leaves
 the blur of the radial point-spread function in place. The iterative reconstruction removes most
-of that blur: it beats the Cartesian image at 16³ and closes two thirds of the gap or more at
-24³ and 48³. The run time grows as n⁶ because every sample is an explicit sum over the
-oversampled voxels, and the Toeplitz kernel costs one more such sum on a grid twice as large,
-so grids beyond 48 are slow. The test checks
-that the spokes meet the Nyquist spacing, that an off-axis sample equals its voxel sum, that an
-off-centre point reconstructs on its own voxel and that the archive replays both reconstructions.
+of that blur: it beats the Cartesian image at 16³ and closes most of the gap at 24³ and above,
+but a gap of about 0.012–0.017 remains from 48³ to 96³. Larger grids became practical with the
+NUFFT: the run time now grows roughly as the number of samples (n³) times the kernel's 8³
+points, plus FFTs of twice the grid. The test checks
+that the spokes meet the Nyquist spacing, that an off-axis sample equals its voxel sum (with
+both methods), that an off-centre point reconstructs on its own voxel, that the archive replays
+both reconstructions, and that the NUFFT matches the direct sums on off-grid samples in 2D and 3D
+and is the exact adjoint of itself.
 
 ## Remaining work
 
 The README brain GIF and the catalog thumbnail were rendered with the earlier FFT-of-phantom
 acquisition; recapturing them is a gated media task. T1/T2-weighted sequences (they need a
-Geant4-anchored relaxation proxy), real BrainWeb ingestion, a gridded non-uniform FFT for the
-radial encoding (the direct sums limit grids to about 48), the remaining 3D gap to the Cartesian
-image and other non-Cartesian trajectories (spirals, stack-of-stars) are queued in the
+Geant4-anchored relaxation proxy), real BrainWeb ingestion, the remaining 3D gap to the
+Cartesian image, grids beyond 96³ (memory) and other non-Cartesian trajectories (spirals,
+stack-of-stars) are queued in the
 [resonance roadmap](../../AGENTS/scenarios/resonance/ROADMAP.md#priority-queue).

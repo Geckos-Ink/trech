@@ -27,10 +27,22 @@ and `mr_brain_radial.npz` holds the complex data, coordinates, weights, phantom 
 The acquisition test checks an off-axis spoke, point registration and replay from the archive.
 `--radial-3d-size` (2026-12-08) acquires the volumetric phantom along full 3D radial spokes
 (`radial_encoding_3d`: ⌈π n²/2⌉ golden-angle hemisphere directions, r² density compensation with
-centre weight 1/12) and reconstructs with the direct 3D adjoint. `radial_comparison_3d` reports
+centre weight 1/12) and reconstructs with the density-compensated 3D adjoint. `radial_comparison_3d` reports
 its correlation beside the Cartesian 3D reconstruction of the same object and grid (24³:
 0.958 vs 0.973), and `mr_brain_radial_3d.npz` archives samples, coordinates, weights, both
-reconstructions and the phantom. Cost grows as n⁶ (48³: 14 s).
+reconstructions and the phantom.
+
+Radial samples, adjoints and the Toeplitz kernel use a gridded non-uniform FFT (2026-12-14,
+[`scripts/mr_nufft.py`](../../../scripts/mr_nufft.py) `RadialNufft`: Kaiser–Bessel kernel of 8
+points per axis, 2× padding, Beatty β; numpy only). Its adjoint is the exact adjoint of its
+forward (dot-product test 1e-12). Every `method` argument defaults to `"nufft"`; `"direct"` keeps
+the explicit voxel sums as the reference (`--radial-encoding direct`). `radial_encoding_record`
+re-checks the NUFFT against the direct sums on four spokes per run and reports it as
+`radial_comparison[_3d].encoding.check` (samples about 2e-8, adjoint about 3e-7 relative), and
+the archives store `encoding_method`. Samples are visited sorted along the first grid axis so
+the adjoint's spreading touches one slab of the padded grid per chunk. Correlations are
+unchanged to four places; 3D 48³ takes 4.4 s instead of about 25 s, 64³ 11 s and 96³ 42 s with
+4 GB peak memory.
 
 Both radial comparisons also reconstruct iteratively (2026-12-09,
 `reconstruct_radial_iterative`): unweighted least squares by conjugate gradients, with E^H E

@@ -13,7 +13,10 @@ the protocol implies. These checks need only numpy (no Geant4 run):
 - 2D and 3D radial spokes are direct voxel sums, their density-compensated adjoints register an
   off-centre point, and each comparison archive replays its reconstruction exactly;
 - the Toeplitz embedding applies E^H E exactly (2D and 3D), and the conjugate-gradient
-  reconstruction stops by the discrepancy principle and beats the density-compensated adjoint.
+  reconstruction stops by the discrepancy principle and beats the density-compensated adjoint;
+- the gridded non-uniform FFT (mr_nufft) matches the direct sums to 1e-6 of the largest value
+  on off-grid samples (2D and 3D, odd and even grids), its adjoint is the exact adjoint, and the
+  comparisons record that check and reconstruct the same images as the direct sums.
 """
 from __future__ import annotations
 
@@ -25,6 +28,7 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+import mr_nufft  # noqa: E402
 import run_magnetic_resonance_brain as mr  # noqa: E402
 
 QUIET = dict(mr.PROTOCOL, noise_fraction=0.0, readout_decay_ms=1e12)
@@ -95,11 +99,12 @@ class AcquisitionTests(unittest.TestCase):
         self.assertLess(weights[centre], weights[centre + 1])
         self.assertGreater(abs(kxy[1, 0, 0] * kxy[1, 0, 1]), 0)
         rho = np.arange(n * n, dtype=float).reshape(n, n) / (n * n)
-        signal = mr.acquire_radial(rho, axis, kxy, times, QUIET)
         kx, ky = kxy[1, 3]
         expected = np.sum(rho * np.exp(-2j * np.pi * 1e-3 * (kx * axis[None, :] + ky * axis[:, None])))
-        np.testing.assert_allclose(signal[1, 3], expected, atol=1e-12)
-        np.testing.assert_allclose(signal[:, centre], rho.sum(), atol=1e-12)
+        for method, atol in (("direct", 1e-12), ("nufft", 1e-6 * rho.sum())):
+            signal = mr.acquire_radial(rho, axis, kxy, times, QUIET, method=method)
+            np.testing.assert_allclose(signal[1, 3], expected, atol=atol)
+            np.testing.assert_allclose(signal[:, centre], rho.sum(), atol=atol)
 
     def test_radial_adjoint_registers_asymmetric_point_and_empty_image(self):
         n, fov = 24, 64.0
@@ -128,16 +133,21 @@ class AcquisitionTests(unittest.TestCase):
             with np.load(path) as arrays:
                 self.assertEqual(arrays["reconstruction"].shape, (64, 64))
                 self.assertEqual(arrays["samples"].shape, arrays["kxy_per_m"].shape[:-1])
+                method = str(arrays["encoding_method"])
+                self.assertEqual(method, "nufft")
                 actual = mr.reconstruct_radial(arrays["samples"], arrays["kxy_per_m"],
-                                                arrays["radial_weights"], arrays["axis_mm"])
+                                                arrays["radial_weights"], arrays["axis_mm"], method)
                 np.testing.assert_array_equal(arrays["reconstruction"], actual)
                 iterative, _ = mr.reconstruct_radial_iterative(
                     arrays["samples"], arrays["kxy_per_m"], arrays["axis_mm"],
-                    mr.radial_noise_sigma(arrays["samples"]))
+                    mr.radial_noise_sigma(arrays["samples"]), method=method)
                 np.testing.assert_array_equal(arrays["iterative_reconstruction"], iterative)
             solve = comparison["iterative"]
             self.assertEqual(solve["stopped_by"], "discrepancy")
             self.assertGreater(solve["phantom_corr"], comparison["recon_phantom_corr"] + 0.03)
+            check = comparison["encoding"]["check"]
+            self.assertEqual(comparison["encoding"]["method"], "nufft")
+            self.assertLess(max(check["encode_max_relative_error"], check["adjoint_max_relative_error"]), 1e-6)
 
     def test_toeplitz_embedding_applies_the_normal_operator_exactly(self):
         rng = np.random.default_rng(11)
@@ -151,12 +161,13 @@ class AcquisitionTests(unittest.TestCase):
                 forward = np.einsum("sy,sx,yx->s", e[1], e[0], x)
             else:             # [x, y, z] image
                 forward = np.einsum("sx,sy,sz,xyz->s", e[0], e[1], e[2], x)
-            want = mr.radial_normal_adjoint(forward.reshape(k.shape[:-1]), k, axis)
-            spectrum = mr.radial_toeplitz_kernel(k, axis)
+            want = mr.radial_normal_adjoint(forward.reshape(k.shape[:-1]), k, axis, "direct")
             padded = np.zeros((2 * n,) * dims, dtype=complex)
             padded[(slice(0, n),) * dims] = x
-            got = np.fft.ifftn(spectrum * np.fft.fftn(padded))[(slice(0, n),) * dims]
-            np.testing.assert_allclose(got, want, atol=1e-9 * np.abs(want).max())
+            for method, tolerance in (("direct", 1e-9), ("nufft", 1e-6)):
+                spectrum = mr.radial_toeplitz_kernel(k, axis, method)
+                got = np.fft.ifftn(spectrum * np.fft.fftn(padded))[(slice(0, n),) * dims]
+                np.testing.assert_allclose(got, want, atol=tolerance * np.abs(want).max())
 
     def test_iterative_reconstruction_stops_on_noise_and_beats_the_adjoint(self):
         n, fov = 32, 180.0
@@ -210,12 +221,13 @@ class AcquisitionTests(unittest.TestCase):
         axis = mr.scanner_axis(n, fov)
         kxyz, _, times, _ = mr.radial_encoding_3d(n, fov, QUIET)
         rho = np.random.default_rng(3).random((n, n, n))
-        signal = mr.acquire_radial_3d(rho, axis, kxyz, times, QUIET)
         kx, ky, kz = kxyz[17, 2]
         X, Y, Z = np.meshgrid(axis, axis, axis, indexing="ij")
         expected = np.sum(rho * np.exp(-2j * np.pi * 1e-3 * (kx * X + ky * Y + kz * Z)))
-        np.testing.assert_allclose(signal[17, 2], expected, atol=1e-10)
-        np.testing.assert_allclose(signal[:, n // 2], rho.sum(), atol=1e-10)
+        for method, atol in (("direct", 1e-10), ("nufft", 1e-6 * rho.sum())):
+            signal = mr.acquire_radial_3d(rho, axis, kxyz, times, QUIET, method=method)
+            np.testing.assert_allclose(signal[17, 2], expected, atol=atol)
+            np.testing.assert_allclose(signal[:, n // 2], rho.sum(), atol=atol)
 
     def test_3d_radial_adjoint_registers_asymmetric_point(self):
         n, fov = 16, 64.0
@@ -243,16 +255,62 @@ class AcquisitionTests(unittest.TestCase):
             with np.load(path) as arrays:
                 self.assertEqual(arrays["reconstruction"].shape, (16, 16, 16))
                 self.assertEqual(arrays["samples"].shape, arrays["kxyz_per_m"].shape[:-1])
+                method = str(arrays["encoding_method"])
                 actual = mr.reconstruct_radial_3d(arrays["samples"], arrays["kxyz_per_m"],
-                                                   arrays["radial_weights"], arrays["axis_mm"])
+                                                   arrays["radial_weights"], arrays["axis_mm"], method)
                 np.testing.assert_array_equal(arrays["reconstruction"], actual)
                 iterative, _ = mr.reconstruct_radial_iterative(
                     arrays["samples"], arrays["kxyz_per_m"], arrays["axis_mm"],
-                    mr.radial_noise_sigma(arrays["samples"]))
+                    mr.radial_noise_sigma(arrays["samples"]), method=method)
                 np.testing.assert_array_equal(arrays["iterative_reconstruction"], iterative)
             solve = comparison["iterative"]
             self.assertEqual(solve["stopped_by"], "discrepancy")
             self.assertGreater(solve["phantom_corr"], comparison["recon_phantom_corr"])
+            check = comparison["encoding"]["check"]
+            self.assertLess(max(check["encode_max_relative_error"], check["adjoint_max_relative_error"]), 1e-6)
+
+    def test_nufft_matches_direct_sums_and_is_its_own_exact_adjoint(self):
+        rng = np.random.default_rng(5)
+        for dims, n in ((2, 15), (2, 16), (3, 9), (3, 10)):
+            axis = mr.scanner_axis(n, 40.0)
+            nyquist = 0.5 / ((axis[1] - axis[0]) * 1e-3)
+            k = rng.uniform(-nyquist, nyquist, size=(6, 5, dims))      # off-grid, up to Nyquist
+            image = rng.normal(size=(n,) * dims) + 1j * rng.normal(size=(n,) * dims)
+            want = mr.encode_radial(image, axis, k, "direct")
+            got = mr.encode_radial(image, axis, k, "nufft")
+            np.testing.assert_allclose(got, want, atol=1e-6 * np.abs(want).max())
+            samples = rng.normal(size=k.shape[:-1]) + 1j * rng.normal(size=k.shape[:-1])
+            back = mr.radial_normal_adjoint(samples, k, axis, "direct")
+            np.testing.assert_allclose(mr.radial_normal_adjoint(samples, k, axis, "nufft"), back,
+                                       atol=1e-6 * np.abs(back).max())
+            plan = mr_nufft.RadialNufft(k, axis, (1, 0) if dims == 2 else (0, 1, 2))
+            left = np.vdot(plan.forward(image), samples)
+            right = np.vdot(image, plan.adjoint(samples))
+            self.assertLess(abs(left - right), 1e-12 * abs(right), "the adjoint is exact, not approximate")
+
+    def test_nufft_and_direct_reconstruct_the_same_comparison(self):
+        proton = dict(csf=1., fat=.96, grey=.84, muscle=.68, white=.67, skull=.14, air=.001)
+        with tempfile.TemporaryDirectory() as output:
+            gridded = mr.radial_comparison(32, 180.0, proton, 1.0, Path(output) / "a.npz")
+            direct = mr.radial_comparison(32, 180.0, proton, 1.0, Path(output) / "b.npz", "direct")
+            self.assertEqual(direct["encoding"], {"method": "direct", "description": "explicit voxel sums"})
+            self.assertAlmostEqual(gridded["recon_phantom_corr"], direct["recon_phantom_corr"], places=6)
+            self.assertAlmostEqual(gridded["iterative"]["phantom_corr"], direct["iterative"]["phantom_corr"], places=5)
+            self.assertEqual(gridded["iterative"]["iterations"], direct["iterative"]["iterations"])
+            with np.load(Path(output) / "a.npz") as a, np.load(Path(output) / "b.npz") as b:
+                np.testing.assert_allclose(a["samples"], b["samples"], atol=1e-6 * np.abs(b["samples"]).max())
+                np.testing.assert_allclose(a["reconstruction"], b["reconstruction"], atol=1e-6)
+
+    def test_nufft_refuses_bad_inputs(self):
+        k = np.zeros((2, 3, 2))
+        with self.assertRaisesRegex(ValueError, "uniform"):
+            mr_nufft.RadialNufft(k, np.array([0.0, 1.0, 3.0]), (1, 0))
+        with self.assertRaisesRegex(ValueError, "width"):
+            mr_nufft.RadialNufft(k, np.arange(4.0), (1, 0), width=1)
+        with self.assertRaisesRegex(ValueError, "image must be"):
+            mr_nufft.RadialNufft(k, np.arange(4.0), (1, 0)).forward(np.zeros((3, 3)))
+        with self.assertRaisesRegex(ValueError, "radial method"):
+            mr.encode_radial(np.zeros((4, 4)), np.arange(4.0), k, "fast")
 
 
 if __name__ == "__main__":
