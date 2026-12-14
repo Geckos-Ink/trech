@@ -503,10 +503,13 @@ score does. The rows come from the `.search.json` file the outcome names; when t
 the details say so. Only the first 200 candidates are listed.
 
 The **Models** dock (**Models** menu) lists the `ml/` definition files (`*.model.js`,
-`*.search.js`) in a JS editor. Each edit is re-inspected from the unsaved draft by
-`tools/ml/bin/trech-ml.cjs`, so structure IDs, parameter counts, search candidates and errors
-with line numbers update while typing. Files changed on disk reload when the draft is clean;
-nothing is written until Save. **Train ▶ / Search ▶** run the CLI and stream its progress. The
+`*.search.js`, `*.harvest.js`) in a JS editor. Each edit is re-inspected from the unsaved draft by
+`tools/ml/bin/trech-ml.cjs`, so structure IDs, parameter counts, search candidates, a harvest's
+runs and errors with line numbers update while typing. Files changed on disk reload when the
+draft is clean; nothing is written until Save. **Train ▶ / Search ▶** run the CLI and stream its
+progress. **Harvest ▶** runs the engine once per grid point of a
+[harvest](../docs/inference/ml_models.md#harvests-the-engine-runs-a-model-learns-from), reusing
+runs already finished; **Stop** removes only the run in progress. The
 checkpoint table shows every version with its role (final/best/candidate/intermediate),
 structure, recorded uses, last use, size, active/pinned state and carried accuracy, sortable by
 most used, recently used, name or size. It offers pin, activate, delete and **Free space…**

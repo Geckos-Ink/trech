@@ -1,0 +1,44 @@
+#!/usr/bin/env node
+'use strict';
+// Test double for `trech run <scenario> --output DIR --seed N [--param k=<json>]... [--events N]
+// [--refinement X]`: writes trech_provenance.jsonl (a config_hash that is a deterministic function
+// of the scenario bytes and the arguments) and scores.json echoing the parameters. Every call is
+// appended to $FAKE_TRECH_LOG when set. FAKE_TRECH_FAIL_SEED=<n> exits 9 for that seed after
+// writing a partial file; FAKE_TRECH_SLEEP_MS=<ms> holds after printing "fake trech started"
+// (a long run to cancel), with FAKE_TRECH_SLEEP_SEED limiting the hold to one seed.
+const fs = require('node:fs');
+const path = require('node:path');
+const crypto = require('node:crypto');
+
+const argv = process.argv.slice(2);
+if (argv[0] !== 'run' || !argv[1]) process.exit(64);
+const scenario = argv[1];
+const opts = { params: {} };
+for (let i = 2; i < argv.length; ++i) {
+  const key = argv[i];
+  const value = argv[++i];
+  if (key === '--param') {
+    const at = value.indexOf('=');
+    opts.params[value.slice(0, at)] = JSON.parse(value.slice(at + 1));
+  } else {
+    opts[key.slice(2)] = value;
+  }
+}
+if (process.env.FAKE_TRECH_LOG) fs.appendFileSync(process.env.FAKE_TRECH_LOG, JSON.stringify(argv) + '\n');
+const out = opts.output;
+fs.mkdirSync(out, { recursive: true });
+fs.writeFileSync(path.join(out, 'progress.txt'), 'started\n');
+if (process.env.FAKE_TRECH_SLEEP_MS && (!process.env.FAKE_TRECH_SLEEP_SEED || process.env.FAKE_TRECH_SLEEP_SEED === opts.seed)) {
+  fs.writeSync(1, 'fake trech started\n');
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, Number(process.env.FAKE_TRECH_SLEEP_MS));
+}
+if (process.env.FAKE_TRECH_FAIL_SEED && process.env.FAKE_TRECH_FAIL_SEED === opts.seed) {
+  console.error('fake trech failure for seed ' + opts.seed);
+  process.exit(9);
+}
+const identity = JSON.stringify({ scenario: crypto.createHash('sha256').update(fs.readFileSync(scenario)).digest('hex'),
+  params: opts.params, seed: opts.seed, events: opts.events || null, refinement: opts.refinement || null });
+const hash = crypto.createHash('sha256').update(identity).digest('hex').slice(0, 16);
+fs.writeFileSync(path.join(out, 'trech_provenance.jsonl'), JSON.stringify({ phase: 'run_end', config_hash: hash, seed: Number(opts.seed) }) + '\n');
+fs.writeFileSync(path.join(out, 'scores.json'), JSON.stringify({ params: opts.params, seed: Number(opts.seed) }));
+console.log('fake trech wrote ' + out);

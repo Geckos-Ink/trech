@@ -4,7 +4,8 @@
 
 TRECH exposes learned-model *definitions* to JavaScript. A definition file states what a model is:
 named inputs/outputs, dimension band, network structure and the Geant4 runs it learns from. A search
-file states how to choose a structure. The offline `trech-ml` CLI trains both through the existing
+file states how to choose a structure. A [harvest](#harvests-the-engine-runs-a-model-learns-from)
+file states which engine runs produce the training data. The offline `trech-ml` CLI trains both through the existing
 Python trainers. It keeps every produced checkpoint in a typed, versioned store. Scenarios
 resolve a stored checkpoint into an ordinary `models[]` entry. Studio's **Models** dock edits the
 files live and manages the store.
@@ -18,7 +19,7 @@ with the data it was measured on.
 | Definition/search library, structure IDs, registry resolution | [`js/trech_ml.js`](../../js/trech_ml.js) | QuickJS (`TRECH_INCLUDE`) and Node |
 | Sandboxed evaluation of definition files | [`tools/ml/lib/load.js`](../../tools/ml/lib/load.js) | Node |
 | Checkpoint store (`trech_model_registry_v1`, only writer) | [`tools/ml/lib/store.js`](../../tools/ml/lib/store.js) | Node |
-| Training / search orchestration | [`tools/ml/lib/orchestrate.js`](../../tools/ml/lib/orchestrate.js) → `trech_torch.train_surrogate` / `evolve_structure` | Node + Python |
+| Training / search / harvest orchestration | [`tools/ml/lib/orchestrate.js`](../../tools/ml/lib/orchestrate.js) → `trech_torch.train_surrogate` / `evolve_structure`, `trech run` | Node + Python + engine |
 | CLI | [`tools/ml/bin/trech-ml.cjs`](../../tools/ml/bin/trech-ml.cjs) | Node ≥ 18 |
 | Definitions shipped with the repo | [`ml/`](../../ml) | — |
 | Studio dock | `studio/trech_studio/{models.py,engine/models.py,ui/models.py}` | PySide6 |
@@ -260,6 +261,69 @@ TRECH_ML.defineSearch({
 - A JSON report goes to `<store>/searches/<name>/`. It holds every candidate's metrics and loss,
   the skipped structures, the ranking, the best checkpoint and the discarded candidates.
 
+## Harvests: the engine runs a model learns from
+
+A harvest file (`*.harvest.js`, since 2026-12-14) says which `trech run`s produce training
+data: a scenario, a grid of its typed values (`TRECH_VALUE`, passed as `--param`), the seeds,
+and where the runs go. Before, these runs were a shell loop that left no record of which loop
+produced which directory. A harvest is the same kind of editable description as a model or a
+search: `trech-ml harvest` runs it, resumes it, records its provenance and can be stopped.
+
+```js
+// ml/harvests/threshold_scan.harvest.js
+const h = TRECH_ML.defineHarvest({
+  name: "threshold_scan",
+  scenario: "examples/lab/live_hook_tuning.js",       // repository-relative
+  output: "build/harvest/threshold_scan",              // default: build/harvest/<name>
+  params: { edep_threshold_mev: [0.05, 0.2], beam_energy_mev: 2 },
+  seeds: [11, 12],                                     // default [1]
+  events: 200                                          // optional --events
+});
+// h.dirs lists the run directories, so a definition in this file can train on them:
+TRECH_ML.defineModel({ name: "deposit_probe", /* … */ training: { runs: h.dirs.slice(0, 3), testRuns: h.dirs.slice(3) } });
+```
+
+- **The grid.** A value that is an array is an axis; any other value is fixed. To pass an
+  array as a single value, wrap it: `[[1, 2]]`. Runs are every combination of the axes, keys in
+  sorted order with the last key varying fastest and seeds innermost. The example has
+  2 × 2 = 4 runs, named `threshold_scan-000` to `-003`. At most 4096 runs per harvest.
+- **Hashes.** Each run has a `run_hash` over its scenario path, values, seed, events and
+  refinement; the harvest has a `harvest_hash`. Both are `fnv1a64` over canonical JSON, so key
+  order does not change them.
+- **Running.** `trech-ml harvest <file>` runs `trech run <scenario> --output <dir> --seed N
+  --param k=<json>…` once per run, straight into its directory, so the run's own
+  `trech_provenance.jsonl` names where it lives. Each directory gets a `harvest_run.json`
+  marker (`trech_ml_harvest_run_v1`): `running` while `trech` works, then `complete` with the
+  harvest, run hash, values, seed, the scenario file's SHA-256, the provenance `config_hash`, the
+  full command and timestamps. `<output>/harvest_manifest.json` (`trech_ml_harvest_v1`) lists
+  every run and the outcome. The binary is `--trech <path>` (or a JSON array such as
+  `'["node","fake.cjs"]'`), else `$TRECH_BIN`, else the newer of `build/rel/trech` and
+  `build/dev/trech`.
+- **Resuming.** Running it again reuses each finished run whose marker has the same run hash
+  and the same scenario bytes: `0 run(s) ran, 4 reused`. Editing the file reruns only what
+  changed. Adding a value to an axis renumbers the grid; finished runs move to their new names
+  rather than running again. A changed scenario file reruns everything.
+- **Nothing finished is deleted.** A finished run that the edited grid no longer names stays
+  where it is, or moves to `<output>/stale/<name>-<hash>` when its name is needed; the manifest
+  lists such runs under `stale`. A directory that is not this harvest's (no marker, or another
+  harvest's) is refused rather than overwritten. A run that `trech` failed is kept as
+  `<dir>.failed` (marker `failed`) and stops the harvest.
+- **Stopping.** Ctrl-C or SIGTERM stops the running `trech` (SIGTERM, then SIGKILL after 3 s),
+  removes that one unfinished run, keeps the finished ones, marks the manifest `cancelled` and
+  exits 130. The next `trech-ml harvest` carries on from there.
+- `--dry-run` prints each run's command and runs nothing; `--harvest <name>` picks one harvest
+  of a file that defines several.
+
+A harvested run is an engine output (Geant4 where the scenario transports particles), not a
+model prediction. Its marker records how it was made; it does not make the run independent
+of another one with the same values. Keep training, selection and test splits on disjoint seeds,
+as [`ml/harvests/event_step_count.harvest.js`](../../ml/harvests/event_step_count.harvest.js)
+does with one harvest per split.
+
+In Studio's **Models** dock, **New harvest…** writes a template under `ml/harvests/`, the
+outline lists the grid run by run, **Dry run** shows the commands, **Harvest ▶** runs it and
+**Stop** cancels it as above.
+
 ## Validating a model
 
 `trech-ml validate <id|name>` (or `--validate` on `train`/`search`) runs the independent validator
@@ -474,6 +538,7 @@ node tools/ml/bin/trech-ml.cjs inspect ml/searches/event_step_count.search.js
 node tools/ml/bin/trech-ml.cjs train ml/definitions/event_step_count.model.js [--dry-run] [--activate [--validate]]
 node tools/ml/bin/trech-ml.cjs search ml/searches/event_step_count.search.js [--validate] [--dry-run]
 node tools/ml/bin/trech-ml.cjs validate event_step_count_search [--test-run DIR]... [--min-r2 0.5]
+node tools/ml/bin/trech-ml.cjs harvest ml/harvests/event_step_count.harvest.js [--harvest NAME] [--dry-run] [--trech BIN]
 node tools/ml/bin/trech-ml.cjs register data/cascade_demo/meso_response.json --name cascade_meso   # import
 node tools/ml/bin/trech-ml.cjs list --sort uses|recent|name|size
 node tools/ml/bin/trech-ml.cjs prune --roles candidate --unused-days 30 [--yes]
@@ -493,7 +558,12 @@ needs `numpy`, and `torch` for MLPs. `tools/torch` is put on `PYTHONPATH`.
   the torch-missing linear-fallback conflict and an honest search. Also CLI dry-run safety, safe
   activation (a failed validation keeps the earlier active checkpoint; `activate` refuses it
   without `force`), and cancellation (an aborted search removes its candidates and stages; a
-  SIGTERM to `trech-ml train` exits 130 with nothing registered).
+  SIGTERM to `trech-ml train` exits 130 with nothing registered). Harvests
+  ([`harvest.test.js`](../../tools/ml/test/harvest.test.js), with the stand-in engine
+  `fake_trech.cjs`): grid expansion, hashing and errors, training on `h.dirs`, resume, an edited
+  grid that renumbers runs (moved, not rerun) or drops them (kept as stale), a changed scenario,
+  refusing a foreign directory, a failed run kept as `.failed`, a run a crash left `running`,
+  dry run, and SIGTERM (exit 130, the unfinished run removed, the next harvest resumes).
 - CTest `trech_ml_registry_quickjs`: `trech inspect` of
   [`tests/fixtures/ml_registry/resolve_scenario.js`](../../tests/fixtures/ml_registry/resolve_scenario.js).
   The same library runs in QuickJS, resolves the active checkpoint via `TRECH_READ_JSON`, and
@@ -501,6 +571,8 @@ needs `numpy`, and `torch` for MLPs. `tools/torch` is put on `PYTHONPATH`.
 - `studio/tests/test_models.py`: registry/inspection parsing, live draft inspection with line
   numbers, pin/activate/prune/delete/usage through the real CLI, the validation verdict, Stop
   cancelling a running job cleanly without blocking, and the kill after the grace period.
+  Harvest files: discovery, the template inspects to four runs, and Stop on a running harvest
+  removes only the unfinished run.
 - CTest `trech_ml_model_audit` ([`tests/test_ml_model_validation.py`](../../tests/test_ml_model_validation.py)):
   audit staleness, static gates on crafted models (unknown activation, broken chain, v1 links,
   exp overflow, negative carried R²). With NumPy: holdout reproduction, leakage by directory and
@@ -521,6 +593,13 @@ needs `numpy`, and `torch` for MLPs. `tools/torch` is put on `PYTHONPATH`.
   blocking rules ([group lifting](group_hierarchy.md#tests)).
 
 ## Limits
+
+- A harvest runs its `trech run`s one after another on this machine; there is no parallel or
+  remote execution yet. Resuming compares the scenario file's bytes, not the files it includes or
+  reads (`TRECH_INCLUDE`, `TRECH_READ_JSON`): after editing only an included file, delete the
+  runs or change the harvest. The marker's `config_hash` records the composed config each run
+  used, so such a mismatch can be found afterwards. Inference jobs are not editable
+  descriptions yet.
 
 - Only `generic_surrogate_v1/v2/v3` JSON (+ TorchScript twin) checkpoints are stored. Stratifier,
   optics-ridge and other loader formats are not registered yet.

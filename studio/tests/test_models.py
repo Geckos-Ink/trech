@@ -23,8 +23,8 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 
 from trech_studio.engine import models as bridge  # noqa: E402
 from trech_studio.models import (  # noqa: E402
-    discover_definition_files, human_bytes, ml_include_line, model_entry_snippet, new_definition_source, parse_inspection, parse_prune,
-    parse_registry, relative_time,
+    definition_kind, discover_definition_files, human_bytes, job_command, ml_include_line, model_entry_snippet, new_definition_source,
+    parse_inspection, parse_prune, parse_registry, relative_time,
 )
 from trech_studio.ui.code_editor import CodeEditor  # noqa: E402
 from trech_studio.ui.models import ModelsPanel, PruneDialog  # noqa: E402
@@ -513,6 +513,68 @@ def test_stopping_a_model_job_cancels_it_cleanly(tmp_path, monkeypatch):
     registry = bridge.read_registry(store)
     assert all(not m.checkpoints for m in registry.models)
     assert not any((store / "staging").iterdir())
+
+
+def test_harvest_definitions_are_discovered_inspected_and_run_as_harvest_jobs(tmp_path):
+    ml_root = tmp_path / "ml"
+    (ml_root / "harvests").mkdir(parents=True)
+    harvest = ml_root / "harvests" / "grid.harvest.js"
+    harvest.write_text(new_definition_source("harvest", "grid"))
+    assert "defineHarvest" in harvest.read_text() and 'name: "grid"' in harvest.read_text()
+    assert definition_kind(harvest) == "harvest" and job_command(harvest) == "harvest"
+    assert job_command(Path("a.model.js")) == "train" and job_command(Path("a.search.js")) == "search"
+    assert discover_definition_files(ml_root) == [harvest]
+    inspection = parse_inspection({"schema": "trech_ml_inspection_v1", "ok": True, "harvests": [
+        {"name": "grid", "scenario": "s.js", "output": "build/harvest/grid", "runs": [{"name": "grid-000"}, {"name": "grid-001"}]}]})
+    assert inspection.harvests and inspection.summary_lines() == ["harvest grid: 2 runs of s.js → build/harvest/grid"]
+    with pytest.raises(ValueError):
+        new_definition_source("other", "x")
+
+
+@needs_node
+def test_harvest_template_inspects_cleanly():
+    """The New harvest… template is a valid definition: the CLI inspector expands its grid."""
+    from trech_studio.engine.models import inspect_source
+    source = new_definition_source("harvest", "grid")
+    inspection = parse_inspection(inspect_source(REPO, REPO / "ml" / "harvests" / "grid.harvest.js", source=source))
+    assert inspection.ok, [e.describe() for e in inspection.errors]
+    assert [len(h["runs"]) for h in inspection.harvests] == [4]
+
+
+@needs_node
+def test_stopping_a_harvest_job_removes_the_unfinished_run_and_keeps_finished_ones(tmp_path, monkeypatch):
+    """Stop on a ``trech-ml harvest`` job: the running trech is stopped, its unfinished run removed,
+    finished runs kept and the manifest says cancelled."""
+    fake = [NODE, str(REPO / "tools/ml/test/fake_trech.cjs")]
+    scenario = tmp_path / "probe.js"
+    scenario.write_text("// scenario stand-in\n")
+    output = tmp_path / "runs"
+    definition = tmp_path / "probe.harvest.js"
+    definition.write_text(f'TRECH_ML.defineHarvest({{name: "probe", scenario: {json.dumps(str(scenario))}, '
+                          f'output: {json.dumps(str(output))}, params: {{a: 1}}, seeds: [1, 2, 3]}});', encoding="utf-8")
+    monkeypatch.setenv("FAKE_TRECH_SLEEP_MS", "20000")
+    monkeypatch.setenv("FAKE_TRECH_SLEEP_SEED", "2")
+    job = bridge.ModelJob(REPO)
+    lines, done = [], []
+    job.message.connect(lines.append)
+    job.finished.connect(lambda ok, summary: done.append((ok, summary)))
+    assert job.start("harvest", definition, "--trech", json.dumps(fake), store=tmp_path / "store")
+    assert any("runs trech once per grid point" in line for line in lines)
+    app = QApplication.instance()
+    deadline = time.monotonic() + 15
+    while not any("fake trech started" in line for line in lines) and time.monotonic() < deadline:
+        app.processEvents()
+        time.sleep(0.01)
+    assert any("fake trech started" in line for line in lines), lines
+    assert any("probe-000 → " in line for line in lines), lines
+    job.stop()
+    while not done and time.monotonic() < deadline:
+        app.processEvents()
+        time.sleep(0.01)
+    assert done and done[0][0] is False and done[0][1].startswith("cancelled"), done
+    assert (output / "probe-000" / "harvest_run.json").is_file()
+    assert not (output / "probe-001").exists()
+    assert json.loads((output / "harvest_manifest.json").read_text())["status"] == "cancelled"
 
 
 @needs_node

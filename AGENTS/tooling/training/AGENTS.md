@@ -248,6 +248,17 @@ Tests: three Node cases in `tools/ml/test/ml.test.js` (the fake trainer's `FAKE_
 `FAKE_SLEEP_AFTER` and `FAKE_COUNTER_FILE` make a job to cancel) and
 `studio/tests/test_models.py::test_stopping_a_model_job_cancels_it_cleanly` (Stop returns within
 0.5 s) and `::test_stop_kills_a_job_that_ignores_sigterm_after_the_grace_period`.
+Harvests (2026-12-14): `TRECH_ML.defineHarvest` (`trech_ml_harvest_definition_v1`) expands a
+scenario × `params` grid × seeds into runs with `run_hash`/`harvest_hash` (fnv1a64 of canonical
+JSON) and `dirs`; `Orchestrator.harvest` runs `trech run` per run straight into its directory
+behind a `harvest_run.json` marker (`running` → `complete` with scenario SHA-256 and provenance
+`config_hash`), resumes by run hash (an edited grid relocates finished runs via `.relocate/`;
+dropped ones stay or move to `stale/`, never deleted), refuses foreign directories, keeps a
+failed run as `.failed`, and on cancel removes only the unfinished run; the manifest is
+`<output>/harvest_manifest.json` (`trech_ml_harvest_v1`). The binary comes from `--trech`,
+`$TRECH_BIN`, else the newer of `build/{rel,dev}/trech` (`trechCommand`). Studio runs
+`*.harvest.js` as `ModelJob("harvest")` (`job_command`). Tests: `tools/ml/test/harvest.test.js`
+(stand-in engine `fake_trech.cjs`) and the harvest cases of `studio/tests/test_models.py`.
 
 - **Pitfalls:** structure is read from the checkpoint's weights, so a torch-less trainer's
   linear fallback is a *conflict*, never a silently mismatched checkpoint. Versions are

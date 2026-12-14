@@ -8,6 +8,8 @@
 //   trech-ml resolve <name> [--version N] [--definition file.js]
 //   trech-ml train <file.js> [--model name] [--role final|intermediate] [--activate] [--validate] [--dry-run] [--no-budget]
 //   trech-ml search <file.js> [--search name] [--validate] [--dry-run] [--no-budget]
+//   trech-ml harvest <file.js> [--harvest name] [--dry-run] [--trech CMD|JSON-array]
+//                                                  run a defineHarvest grid with `trech run` (resumable)
 //   trech-ml budget [--max-bytes 2G] [--unused-days D] [--roles r,...] [--keep-last 3] | budget --clear
 //                                                  standing disk budget, enforced after every train/register/search
 //   trech-ml validate <id|name> [--definition file.js [--model n]] [--test-run dir]... [--min-r2 R]
@@ -20,7 +22,8 @@
 //   trech-ml verify ; trech-ml gc [--yes]
 //
 // Global: --store DIR (default $TRECH_MODEL_STORE or <repo>/build/model_store), --root DIR,
-// --python CMD|JSON-array (default $TRECH_ML_PYTHON / $TRECH_PYTHON / python3), --json.
+// --python CMD|JSON-array (default $TRECH_ML_PYTHON / $TRECH_PYTHON / python3), --json,
+// --trech CMD|JSON-array (default $TRECH_BIN, else the newest build/rel or build/dev trech).
 // Deletions print their plan and change nothing unless --yes is given.
 const path = require('node:path');
 const { evaluate, summarize } = require('../lib/load');
@@ -28,7 +31,7 @@ const { ModelStore, StoreError, parseBytes } = require('../lib/store');
 const { Orchestrator, repoRoot } = require('../lib/orchestrate');
 
 const FLAGS_WITH_VALUES = new Set(['store', 'root', 'python', 'sort', 'version', 'definition', 'model', 'role', 'search', 'name',
-  'pt', 'keep-last', 'unused-days', 'roles', 'max-bytes', 'run', 'test-run', 'path', 'timeout-ms', 'min-r2']);
+  'pt', 'keep-last', 'unused-days', 'roles', 'max-bytes', 'run', 'test-run', 'path', 'timeout-ms', 'min-r2', 'harvest', 'trech']);
 
 function parse(argv) {
   const out = { _: [], flags: {} };
@@ -104,7 +107,7 @@ async function main(argv) {
   const json = !!flags.json;
   const print = (value, text) => process.stdout.write(json ? JSON.stringify(value) + '\n' : (typeof text === 'function' ? text(value) : text || JSON.stringify(value, null, 2)) + '\n');
   if (!command || command === 'help' || flags.help) {
-    process.stdout.write(require('node:fs').readFileSync(__filename, 'utf8').split('\n').filter((l) => l.startsWith('//')).slice(0, 23).map((l) => l.slice(3)).join('\n') + '\n');
+    process.stdout.write(require('node:fs').readFileSync(__filename, 'utf8').split('\n').filter((l) => l.startsWith('//')).slice(0, 27).map((l) => l.slice(3)).join('\n') + '\n');
     return 0;
   }
   if (command === 'inspect') {
@@ -116,21 +119,23 @@ async function main(argv) {
       ...s.definitions.map((d) => '  model  ' + d.name + '  ' + d.structure_label + '  ' + d.structure_id + '  params=' + d.parameter_count +
         '  [' + d.inputs.join(',') + '] → [' + d.outputs.join(',') + ']' + (d.scale ? '  @' + d.scale : '')),
       ...s.searches.map((x) => '  search ' + x.name + '  ' + x.strategy + '  candidates=' + x.candidates.length + '  objective=' + x.objective),
+      ...(s.harvests || []).map((h) => '  harvest ' + h.name + '  ' + h.scenario + '  runs=' + h.runs.length + '  → ' + h.output),
       ...s.errors.map((e) => '  ' + (e.warning ? 'warning' : 'error') + (e.line ? ' line ' + e.line : '') + ': ' + e.message)].join('\n'));
     return summary.ok ? 0 : 1;
   }
 
   const store = new ModelStore(storeDir(flags, root));
   const emit = json ? (event) => process.stdout.write(JSON.stringify(event) + '\n')
-    : (event) => process.stderr.write((event.event === 'trainer' ? '    ' + event.line : event.event === 'candidate'
+    : (event) => process.stderr.write((event.event === 'trainer' || event.event === 'trech' ? '    ' + event.line : event.event === 'candidate'
       ? '  [' + event.index + '/' + event.total + '] ' + event.structure_label + '  loss=' + (event.loss === null ? 'n/a' : event.loss.toPrecision(5)) + (event.error ? '  ERROR ' + event.error.split('\n')[0] : '')
       : '[' + event.event + '] ' + (event.message || event.checkpoint || '')) + '\n');
-  // SIGINT/SIGTERM cancel a running train, search or validate: the trainer child is stopped,
-  // staging removed, unfinished checkpoints dropped and nothing activated (exit 130).
+  // SIGINT/SIGTERM cancel a running train, search, validate or harvest: the trainer or trech
+  // child is stopped, staging or the partial run removed, unfinished checkpoints dropped and
+  // nothing activated (exit 130).
   const controller = new AbortController();
-  if (['train', 'search', 'validate'].includes(command))
+  if (['train', 'search', 'validate', 'harvest'].includes(command))
     for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, () => controller.abort());
-  const orchestrator = new Orchestrator(store, { root, python: flags.python, emit, signal: controller.signal });
+  const orchestrator = new Orchestrator(store, { root, python: flags.python, trech: flags.trech, emit, signal: controller.signal });
 
   // The store's standing budget (trech-ml budget) runs after every command that registers
   // checkpoints (train, register, search), never deleting the ones the command just made.
@@ -217,6 +222,23 @@ async function main(argv) {
         (r.validation ? '\n  validation ' + validationLine(r.validation) : '') +
         '\n  report ' + path.join(store.dir, r.report)).join('\n') + budgetLine);
       return reports.some((r) => r.validation && r.validation.status === 'fail') ? 1 : 0;
+    }
+    case 'harvest': {
+      const file = args[0];
+      const loaded = load(file, flags);
+      const harvests = pick(loaded.harvests || [], flags.harvest, 'harvest', file);
+      if (flags['dry-run']) {
+        const plans = harvests.map((h) => ({ name: h.name, harvest_hash: h.harvest_hash, output: h.output, runs: orchestrator.harvestPlan(h) }));
+        print(plans, (v) => v.map((h) => h.name + ' (' + h.runs.length + ' runs → ' + h.output + ')\n' +
+          h.runs.map((r) => '  ' + r.name + '  ' + r.command.join(' ')).join('\n')).join('\n'));
+        return 0;
+      }
+      const manifests = [];
+      for (const h of harvests) manifests.push(await orchestrator.harvest(h, { sourceFile: path.relative(root, path.resolve(file)) }));
+      if (json) emit({ event: 'done', harvests: manifests.map((m) => ({ name: m.name, ran: m.ran, reused: m.reused, status: m.status })) });
+      else print(null, manifests.map((m) => m.name + ': ' + m.ran + ' run(s) ran, ' + m.reused + ' reused → ' +
+        path.join(path.relative(root, path.resolve(root, harvests.find((h) => h.name === m.name).output)), 'harvest_manifest.json')).join('\n'));
+      return 0;
     }
     case 'validate': {
       const ref = args[0];

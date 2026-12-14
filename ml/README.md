@@ -1,13 +1,14 @@
 # ML model definitions
 
-JavaScript definitions of learned models (`*.model.js`) and structure searches (`*.search.js`),
-trained and managed with `node tools/ml/bin/trech-ml.cjs` and editable live in Studio's **Models**
+JavaScript definitions of learned models (`*.model.js`), structure searches (`*.search.js`) and
+harvests of the engine runs they learn from (`*.harvest.js`), run and managed with `node tools/ml/bin/trech-ml.cjs` and editable live in Studio's **Models**
 dock. Contract, store layout and honesty rules: [`docs/inference/ml_models.md`](../docs/inference/ml_models.md).
 
 | Path | Content |
 | --- | --- |
 | `definitions/` | fixed-structure models (`TRECH_ML.defineModel`) |
 | `searches/` | structure searches (`TRECH_ML.defineSearch`) |
+| `harvests/` | training-data runs (`TRECH_ML.defineHarvest`): a scenario, a grid of its values, seeds |
 | `shared/` | host-neutral helpers included by definitions (column lists, run sets) |
 
 Checkpoints are written to the store (`$TRECH_MODEL_STORE` or `build/model_store/`), never here.
@@ -28,6 +29,11 @@ node tools/ml/bin/trech-ml.cjs search ml/searches/event_step_count.search.js
 node tools/ml/bin/trech-ml.cjs search ml/searches/event_step_count_folds.search.js --validate
 node tools/ml/bin/trech-ml.cjs list
 ```
+
+`ml/harvests/event_step_count.harvest.js` describes the same runs as resumable harvests, one per
+split with the same seeds: `node tools/ml/bin/trech-ml.cjs harvest ml/harvests/event_step_count.harvest.js`
+writes them under `build/ml_demo/harvest/<split>/` with a provenance marker per run, and running it
+again reuses them. The demo definitions still read the loop's directories above.
 
 Add `--validate` to `train`/`search` (or run `trech-ml validate <name>`) to grade the result with
 the independent validator ([gates](../docs/inference/ml_models.md#validating-a-model)).

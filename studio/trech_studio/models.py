@@ -57,6 +57,20 @@ TRECH_ML.defineSearch({
 """
 
 
+HARVEST_TEMPLATE = """// Harvest (see ml/README.md): the trech runs that produce training data. Each params
+// entry is a typed scenario value (TRECH_VALUE); an array is an axis of the grid. Paths are
+// repository-relative. trech-ml harvest resumes: a finished run with the same run hash and
+// scenario bytes is reused. A model in this file can train on h.dirs.
+const h = TRECH_ML.defineHarvest({
+  name: "%(name)s",
+  scenario: "examples/scenarios/my_scenario/my_scenario.js",
+  output: "build/harvest/%(name)s",
+  params: { temperature_k: [300, 350] },
+  seeds: [1, 2]
+});
+"""
+
+
 def human_bytes(value: Optional[int]) -> str:
     if value is None:
         return "–"
@@ -432,6 +446,7 @@ class Inspection:
     definitions: Tuple[Dict[str, Any], ...] = ()
     searches: Tuple[Dict[str, Any], ...] = ()
     errors: Tuple[InspectionError, ...] = ()
+    harvests: Tuple[Dict[str, Any], ...] = ()
     logs: Tuple[str, ...] = ()
 
     def summary_lines(self) -> List[str]:
@@ -445,6 +460,8 @@ class Inspection:
                          f"{len(s.get('candidates') or [])} candidates" +
                          (f" ({len(s.get('skipped') or [])} skipped)" if s.get("skipped") else "") +
                          (f" · {s['candidate_note']}" if s.get("candidate_note") else ""))
+        for h in self.harvests:
+            lines.append(f"harvest {h.get('name')}: {len(h.get('runs') or [])} runs of {h.get('scenario')} → {h.get('output')}")
         return lines
 
 
@@ -458,7 +475,8 @@ def parse_inspection(data: Any) -> Inspection:
     errors = tuple(InspectionError(str(e.get("message")), e.get("line"), e.get("column"), bool(e.get("warning")))
                    for e in data.get("errors") or () if isinstance(e, dict))
     return Inspection(file=data.get("file"), ok=bool(data.get("ok")), definitions=tuple(data.get("definitions") or ()),
-                      searches=tuple(data.get("searches") or ()), errors=errors, logs=tuple(map(str, data.get("logs") or ())))
+                      searches=tuple(data.get("searches") or ()), errors=errors, logs=tuple(map(str, data.get("logs") or ())),
+                      harvests=tuple(data.get("harvests") or ()))
 
 
 def definition_kind(path: Path) -> Optional[str]:
@@ -467,11 +485,18 @@ def definition_kind(path: Path) -> Optional[str]:
         return "model"
     if name.endswith(".search.js"):
         return "search"
+    if name.endswith(".harvest.js"):
+        return "harvest"
     return None
 
 
+def job_command(path: Path) -> str:
+    """The ``trech-ml`` command a definition file runs: ``search``, ``harvest`` or ``train``."""
+    return {"search": "search", "harvest": "harvest"}.get(definition_kind(path) or "", "train")
+
+
 def discover_definition_files(ml_root: Path) -> List[Path]:
-    """Every *.model.js / *.search.js under the ml/ tree, sorted by relative path."""
+    """Every *.model.js / *.search.js / *.harvest.js under the ml/ tree, sorted by relative path."""
     if not ml_root.is_dir():
         return []
     files = [p for p in ml_root.rglob("*.js") if definition_kind(p)]
@@ -479,9 +504,10 @@ def discover_definition_files(ml_root: Path) -> List[Path]:
 
 
 def new_definition_source(kind: str, name: str) -> str:
-    if kind not in ("model", "search"):
-        raise ValueError("kind must be 'model' or 'search'")
-    return (MODEL_TEMPLATE if kind == "model" else SEARCH_TEMPLATE) % {"name": name}
+    templates = {"model": MODEL_TEMPLATE, "search": SEARCH_TEMPLATE, "harvest": HARVEST_TEMPLATE}
+    if kind not in templates:
+        raise ValueError("kind must be 'model', 'search' or 'harvest'")
+    return templates[kind] % {"name": name}
 
 
 def _relative_posix(target: Path, source: Path) -> str:

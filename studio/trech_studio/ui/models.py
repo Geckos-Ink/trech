@@ -9,6 +9,7 @@ use, sizes, pin / activate, delete and the disk-space prune policy. Glue only: p
 """
 from __future__ import annotations
 
+import json
 import time
 from pathlib import Path
 from typing import Callable, List, Optional
@@ -23,7 +24,7 @@ from PySide6.QtWidgets import (
 
 from ..engine import models as bridge
 from ..models import (
-    Checkpoint, CheckpointComparison, Inspection, PrunePlan, Registry, SORT_KEYS, compare_checkpoints, definition_kind, discover_definition_files, human_bytes,
+    Checkpoint, CheckpointComparison, Inspection, PrunePlan, Registry, SORT_KEYS, compare_checkpoints, definition_kind, discover_definition_files, job_command, human_bytes,
     ml_include_line, model_entry_snippet, new_definition_source, parse_inspection, parse_prune, relative_time,
 )
 from .code_editor import _JsEditor, _JsHighlighter
@@ -162,8 +163,9 @@ class ModelsPanel(QWidget):
         self.files.currentItemChanged.connect(self._select_file)
         new_model = QPushButton("New model…"); new_model.clicked.connect(lambda: self.create_definition("model"))
         new_search = QPushButton("New search…"); new_search.clicked.connect(lambda: self.create_definition("search"))
+        new_harvest = QPushButton("New harvest…"); new_harvest.clicked.connect(lambda: self.create_definition("harvest"))
         file_bar = QHBoxLayout(); file_bar.addWidget(QLabel("Definitions (ml/)")); file_bar.addStretch(1)
-        file_bar.addWidget(new_model); file_bar.addWidget(new_search)
+        file_bar.addWidget(new_model); file_bar.addWidget(new_search); file_bar.addWidget(new_harvest)
         self.editor = _JsEditor()
         self.editor.setFont(QFont("Menlo", 11))
         self.editor.setLineWrapMode(QPlainTextEdit.NoWrap)
@@ -308,17 +310,18 @@ class ModelsPanel(QWidget):
                 self.files.blockSignals(True)
                 self.files.setCurrentRow(i)
                 self.files.blockSignals(False)
-        self.run_button.setText("Search ▶" if definition_kind(path) == "search" else "Train ▶")
+        self.run_button.setText({"search": "Search ▶", "harvest": "Harvest ▶"}.get(definition_kind(path) or "", "Train ▶"))
         self._update_buttons()
         self._schedule_inspect(immediate=True)
 
     def create_definition(self, kind: str, name: Optional[str] = None) -> Optional[Path]:
         if name is None:
-            name, ok = QInputDialog.getText(self, f"New {kind} definition", "Model name (letters, digits, _ . -):")
+            label = "Harvest name" if kind == "harvest" else "Model name"
+            name, ok = QInputDialog.getText(self, f"New {kind} definition", f"{label} (letters, digits, _ . -):")
             if not ok or not name.strip():
                 return None
         name = name.strip()
-        folder = self.ml_root / ("searches" if kind == "search" else "definitions")
+        folder = self.ml_root / {"search": "searches", "harvest": "harvests"}.get(kind, "definitions")
         path = folder / f"{name}.{kind}.js"
         if path.exists():
             self.validation.setText(f"{path.relative_to(self.repo_root)} already exists.")
@@ -426,6 +429,14 @@ class ModelsPanel(QWidget):
             QTreeWidgetItem(item, ["checkpoints", f"{len(matching)} with this structure", f"{len(stored) - len(matching)} with other structures", ""])
             self.outline.addTopLevelItem(item)
             item.setExpanded(True)
+        for h in inspection.harvests:
+            item = QTreeWidgetItem([f"harvest {h.get('name')}", str(h.get("scenario")), str(h.get("harvest_hash")),
+                                    f"{len(h.get('runs') or [])} runs"])
+            for r in (h.get("runs") or [])[:200]:
+                QTreeWidgetItem(item, ["run " + str(r.get("name")), json.dumps(r.get("params"), sort_keys=True), str(r.get("dir")),
+                                       f"seed {r.get('seed')}"])
+            self.outline.addTopLevelItem(item)
+            item.setExpanded(True)
         for s in inspection.searches:
             item = QTreeWidgetItem([f"search {s.get('name')}", f"{s.get('strategy')} · objective {s.get('objective')}", "",
                                     f"{len(s.get('candidates') or [])} candidates"])
@@ -452,7 +463,7 @@ class ModelsPanel(QWidget):
             if not self.confirm("Save definition", f"Save {self._path.name} before running it?"):
                 return False
             self.save()
-        command = "search" if definition_kind(self._path) == "search" else "train"
+        command = job_command(self._path)
         if dry_run:
             try:
                 plan = bridge.run_cli(self.repo_root, command, str(self._path), "--dry-run", store=self.store)
@@ -469,6 +480,12 @@ class ModelsPanel(QWidget):
     def _describe_dry_run(command: str, plan) -> str:
         if command == "train":
             return "\n".join(f"would train {p['name']} ({p['structure_id']}):\n  " + " ".join(p["command"]) for p in plan)
+        if command == "harvest":
+            lines = []
+            for h in plan:
+                lines.append(f"harvest {h['name']}: {len(h['runs'])} runs → {h['output']}")
+                lines += [f"  {r['name']}  " + " ".join(r["command"]) for r in h["runs"]]
+            return "\n".join(lines)
         lines = []
         for s in plan:
             lines.append(f"search {s['name']}: {len(s['candidates'])} candidates")
@@ -755,7 +772,8 @@ class ModelsPanel(QWidget):
     def _update_buttons(self) -> None:
         has_file = self._path is not None
         running = self.job.is_running()
-        valid = self.inspection is not None and self.inspection.ok and (self.inspection.definitions or self.inspection.searches)
+        valid = self.inspection is not None and self.inspection.ok and (self.inspection.definitions or self.inspection.searches
+                                                                        or self.inspection.harvests)
         self.save_button.setEnabled(has_file and self.is_dirty())
         self.revert_button.setEnabled(has_file and self.is_dirty())
         self.run_button.setEnabled(has_file and bool(valid) and not running)

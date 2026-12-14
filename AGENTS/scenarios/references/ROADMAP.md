@@ -15,7 +15,7 @@ where they disagree. Keys and route steps: [priority keys](../../ROADMAP.md#prio
 dated record below, and queue its residuals in the same change.
 
 - **P2** · R1 · Deterministic host math residuals: cross-host golden runs (the embedded V8 backend installs `trech_dmath` natively and refuses `**`, 2026-11-21). (owned by the [engine/runtime queue](../../engine/runtime/ROADMAP.md#priority-queue))
-- **P2** · R6 · JS workflow execution: editable training/harvest/inference jobs with provenance, progress/cancellation and safe model activation. Training, search and validation jobs (`trech-ml`, Studio's Models dock) gained cancellation that cleans up and validation-gated activation on 2026-12-08; open: harvest and inference jobs as editable descriptions with the same provenance, and cancellation of a running `trech` harvest from the job surface. Studio's Stop no longer blocks the UI thread (2026-12-09). ([detail](#author-notes-foundations-phase-change-airflow-and-js-authoring-2026-10-30))
+- **P2** · R6 · JS workflow execution: editable training/harvest/inference jobs with provenance, progress/cancellation and safe model activation. Training, search and validation jobs (`trech-ml`, Studio's Models dock) gained cancellation that cleans up and validation-gated activation on 2026-12-08; open: harvest and inference jobs as editable descriptions with the same provenance, and cancellation of a running `trech` harvest from the job surface. Studio's Stop no longer blocks the UI thread (2026-12-09). Harvest jobs landed 2026-12-14 (`*.harvest.js`, resumable with per-run provenance, cancellable from the CLI and the Models dock); open: inference jobs as editable descriptions, parallel or remote harvest runs, and include-aware resume (a run reused after only an included file changed). ([detail](#author-notes-foundations-phase-change-airflow-and-js-authoring-2026-10-30))
 - **P2** · R6 · Studio render parity across every scenario and the authoring residuals. (owned by the [studio/authoring queue](../../studio/authoring/ROADMAP.md#priority-queue))
 - **P3** · RX · Metals heat treatment as a separate family (composition, histories, microstructure, strength anchors). ([detail](#author-notes-foundations-phase-change-airflow-and-js-authoring-2026-10-30))
 - **gated** · R5 · NaCl and aerodynamics quantitative validation need independent external anchors (concentration/evaporation data; shock/flow data) before any learned phase/continuum lift. ([detail](#author-notes-foundations-phase-change-airflow-and-js-authoring-2026-10-30))
@@ -67,8 +67,19 @@ dated record below, and queue its residuals in the same change.
     returns; a single-shot timer kills the process after the 8 s grace period, the button reads
     "Stopping…" meanwhile, and only shutdown waits. Tests: `test_models.py` (Stop returns within
     0.5 s; a process that ignores SIGTERM is killed while the event loop keeps running).
-  - [ ] Residual: harvest and inference jobs, cancelling an engine harvest from the same surface,
-    and whether `--activate` without `--validate` (still allowed,
+  - [x] (2026-12-14) Harvest jobs: `TRECH_ML.defineHarvest` in `*.harvest.js` describes a
+    scenario, a grid of its typed values and seeds; `trech-ml harvest` runs `trech run` per grid
+    point behind a `harvest_run.json` provenance marker (run hash, scenario SHA-256, config hash,
+    command), resumes by run hash (an edited grid moves finished runs instead of rerunning them
+    and never deletes one), refuses foreign directories, and on SIGINT/SIGTERM or Studio's Stop
+    removes only the unfinished run and exits 130. Studio's Models dock creates, inspects, dry-runs
+    and runs harvests. Checked on the real engine: four `live_hook_tuning` runs, then 0 ran / 4
+    reused; the demo's test split (`config_stratify`, two seeds). Tests: `harvest.test.js`
+    (8 cases) and three Studio cases.
+  - [ ] Residual: inference jobs as editable descriptions; harvest runs one at a time and the run
+    resume compares the scenario file's bytes only, not files it includes or reads (comparing a
+    `trech inspect` config hash before reuse would cover them); the demo definitions still read the shell
+    loop's directories rather than the harvest's `dirs`; and whether `--activate` without `--validate` (still allowed,
     unvalidated checkpoints activate as before) should require a passing verdict by default.
 - [x] Same-input QuickJS vs installed Node/V8 differential (2026-11-16):
   `scripts/js_engine_differential.py` + probe fixture + CTest `trech_js_engine_differential`.

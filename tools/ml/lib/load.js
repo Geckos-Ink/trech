@@ -65,7 +65,7 @@ function evaluate(file, options = {}) {
   };
   run(fs.readFileSync(LIB, 'utf8'), LIB);
   const ml = context.TRECH_ML;
-  const result = { file: filename, ok: true, definitions: [], searches: [], errors: [], logs, records, ml, context, timeout };
+  const result = { file: filename, ok: true, definitions: [], searches: [], harvests: [], errors: [], logs, records, ml, context, timeout };
   try {
     run(source, filename);
   } catch (error) {
@@ -75,8 +75,9 @@ function evaluate(file, options = {}) {
   const declared = ml.declarations();
   result.definitions = declared.definitions;
   result.searches = declared.searches;
-  if (result.ok && !result.definitions.length && !result.searches.length) {
-    result.errors.push({ message: 'file declares no TRECH_ML.defineModel(...) or TRECH_ML.defineSearch(...)', line: null, column: null, warning: true });
+  result.harvests = declared.harvests || [];
+  if (result.ok && !result.definitions.length && !result.searches.length && !result.harvests.length) {
+    result.errors.push({ message: 'file declares no TRECH_ML.defineModel(...), TRECH_ML.defineSearch(...) or TRECH_ML.defineHarvest(...)', line: null, column: null, warning: true });
   }
   return result;
 }
@@ -110,7 +111,7 @@ function summarize(loaded) {
     });
   });
   return { schema: 'trech_ml_inspection_v1', file: loaded.file, ok: loaded.ok && searches.every((s) => !s.candidate_error),
-    definitions: plain(loaded.definitions), searches, errors: loaded.errors.concat(searches.filter((s) => s.candidate_error)
+    definitions: plain(loaded.definitions), searches, harvests: plain(loaded.harvests || []), errors: loaded.errors.concat(searches.filter((s) => s.candidate_error)
       .map((s) => ({ message: s.candidate_error, line: null, column: null }))), logs: loaded.logs, records: loaded.records };
 }
 

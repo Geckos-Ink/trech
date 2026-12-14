@@ -112,6 +112,12 @@ def describe_event(event: dict) -> str:
         score = "unrankable" if loss is None else f"selection loss {loss:.5g}"
         tail = f" — ERROR {str(event.get('error')).splitlines()[0]}" if event.get("error") else ""
         return f"[{event.get('index')}/{event.get('total')}] {event.get('structure_label')} ({event.get('parameter_count')} params): {score}{tail}"
+    if kind == "harvested":
+        return str(event.get("message") or f"harvested {event.get('run')}")
+    if kind == "harvest_done":
+        return "harvest done: " + str(event.get("message") or event.get("name"))
+    if kind == "trech":
+        return "    " + str(event.get("line", ""))
     if kind == "registered":
         return f"registered {event.get('checkpoint')}" + (" (identical bytes already stored)" if event.get("duplicate") else "")
     if kind == "search_done":
@@ -131,14 +137,15 @@ def describe_event(event: dict) -> str:
     return str(event.get("message") or json.dumps(event))
 
 
-# The CLI's own cancel path needs up to its trainer grace period (3 s) to stop the Python child,
-# remove staging and unfinished checkpoints; Stop waits this long before killing it outright.
+# The CLI's own cancel path needs up to its child grace period (3 s) to stop the Python trainer or
+# the harvest's trech run, remove staging, unfinished checkpoints or the unfinished run; Stop waits
+# this long before killing it outright.
 STOP_GRACE_MS = 8000
 CANCELLED_EXIT = 130
 
 
 class ModelJob(QObject):
-    """One long-running ``trech-ml train`` / ``search`` command."""
+    """One long-running ``trech-ml train`` / ``search`` / ``harvest`` command."""
 
     message = Signal(str)
     event = Signal(dict)
@@ -168,8 +175,8 @@ class ModelJob(QObject):
         return self.is_running() and self._stop_process is self.process
 
     def start(self, command: str, path: Path, *extra: str, store: Optional[Path] = None) -> bool:
-        if command not in ("train", "search"):
-            raise ValueError("ModelJob runs train or search")
+        if command not in ("train", "search", "harvest"):
+            raise ValueError("ModelJob runs train, search or harvest")
         if self.is_running():
             self.finished.emit(False, "A model job is already running.")
             return False
@@ -187,8 +194,12 @@ class ModelJob(QObject):
         proc.finished.connect(self._finished)
         proc.errorOccurred.connect(lambda _err: self.message.emit(proc.errorString()))
         proc.start(node, cli_arguments(self.root, command, str(path), *extra, store=store))
-        self.message.emit(f"trech-ml {command} {path.name}: training runs in the Python trainer; "
-                          "checkpoints are learned comparison models, not Geant4 results.")
+        if command == "harvest":
+            self.message.emit(f"trech-ml harvest {path.name}: runs trech once per grid point; finished runs are kept "
+                              "and reused, Stop removes only the run in progress.")
+        else:
+            self.message.emit(f"trech-ml {command} {path.name}: training runs in the Python trainer; "
+                              "checkpoints are learned comparison models, not Geant4 results.")
         return True
 
     def _read(self) -> None:

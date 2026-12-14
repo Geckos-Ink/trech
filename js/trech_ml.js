@@ -23,6 +23,9 @@ globalThis.TRECH_ML = (function () {
   const DEFINITION_SCHEMA = "trech_ml_model_definition_v1";
   const SEARCH_SCHEMA = "trech_ml_structure_search_v1";
   const REGISTRY_SCHEMA = "trech_model_registry_v1";
+  const HARVEST_SCHEMA = "trech_ml_harvest_definition_v1";
+  const PARAM_PATTERN = /^[A-Za-z_][A-Za-z0-9_.-]{0,127}$/;
+  const MAX_HARVEST_RUNS = 4096;
   const SCALES = ["atomic", "nano", "micro", "meso", "macro"];
   const FAMILIES = ["linear", "mlp", "deepsets", "mpnn"];
   // Permutation-invariant set networks (generic_surrogate_v3): the flat inputs are `elements`
@@ -44,7 +47,7 @@ globalThis.TRECH_ML = (function () {
   const NAME_PATTERN = /^[A-Za-z][A-Za-z0-9_.-]{0,63}$/;
   const COLUMN_PATTERN = /^[A-Za-z_][A-Za-z0-9_.:/-]{0,127}$/;
 
-  let declared = { definitions: [], searches: [] };
+  let declared = { definitions: [], searches: [], harvests: [] };
 
   function fail(where, message) {
     throw new Error("TRECH_ML " + where + ": " + message);
@@ -1018,18 +1021,98 @@ globalThis.TRECH_ML = (function () {
     return entry;
   }
 
+  // A harvest: the `trech run` jobs that produce training data, as an editable description.
+  // `params` maps each typed scenario value (TRECH_VALUE, passed as --param name=<json>) to a fixed
+  // value or, when it is an array, an axis; the grid is every combination (keys in sorted order,
+  // the last key varying fastest) times every seed. Each run gets a stable name and directory
+  // (`<output>/<name>-<index>`) and a run hash over what defines it (scenario, params, seed,
+  // events, refinement), so `trech-ml harvest` can resume and a model definition in the same file
+  // can train on `harvest.dirs`. Paths are relative to the repository root, like training.runs.
+  // To pass an array as one fixed value, wrap it as a one-point axis: `[[1, 2]]`.
+  function defineHarvest(spec) {
+    const where = "defineHarvest(" + (spec && spec.name ? spec.name : "?") + ")";
+    if (!isObject(spec)) fail("defineHarvest", "expects an object");
+    onlyKeys(where, spec, ["name", "description", "scenario", "output", "params", "seeds", "events", "refinement", "tags", "note"]);
+    if (typeof spec.name !== "string" || !NAME_PATTERN.test(spec.name)) fail(where, "name must match " + NAME_PATTERN);
+    if (typeof spec.scenario !== "string" || !spec.scenario.length) fail(where, "scenario must be a scenario file path (repository-relative)");
+    const output = spec.output === undefined ? "build/harvest/" + spec.name : spec.output;
+    if (typeof output !== "string" || !output.length) fail(where, "output must be a directory path (repository-relative)");
+    const params = spec.params === undefined ? {} : spec.params;
+    if (!isObject(params)) fail(where, "params must map scenario value names to a value or an array of values (an axis)");
+    const keys = Object.keys(params).sort();
+    const axes = keys.map(function (key) {
+      if (!PARAM_PATTERN.test(key)) fail(where, "params has an invalid scenario value name " + JSON.stringify(key));
+      const value = params[key];
+      if (value === undefined || typeof value === "function") fail(where, "params." + key + " must be a JSON value");
+      const values = Array.isArray(value) ? value : [value];
+      if (!values.length) fail(where, "params." + key + " is an empty axis");
+      values.forEach(function (v) {
+        if (v === undefined || typeof v === "function" || (typeof v === "number" && !Number.isFinite(v)))
+          fail(where, "params." + key + " holds a value JSON cannot carry: " + String(v));
+      });
+      return { key: key, values: JSON.parse(JSON.stringify(values)) };
+    });
+    const seeds = spec.seeds === undefined ? [1] : spec.seeds;
+    if (!Array.isArray(seeds) || !seeds.length || seeds.some(function (x) { return !Number.isInteger(x) || x < 0; }))
+      fail(where, "seeds must be a non-empty array of non-negative integers");
+    if (seeds.some(function (x, i) { return seeds.indexOf(x) !== i; })) fail(where, "seeds repeat a value");
+    const events = spec.events === undefined ? null : positiveInt(where, "events", spec.events, 1e12);
+    const refinement = spec.refinement === undefined ? null : finiteNumber(where, "refinement", spec.refinement, 1e-9);
+    let total = seeds.length;
+    axes.forEach(function (a) { total *= a.values.length; });
+    if (total > MAX_HARVEST_RUNS) fail(where, "the grid expands to " + total + " runs (at most " + MAX_HARVEST_RUNS + ")");
+    const width = Math.max(3, String(total - 1).length);
+    const base = output.replace(/\/+$/, "");
+    const runs = [];
+    const point = {};
+    const walk = function (depth) {
+      if (depth === axes.length) {
+        for (const seed of seeds) {
+          const index = runs.length;
+          const name = spec.name + "-" + String(index).padStart(width, "0");
+          const fixed = JSON.parse(JSON.stringify(point));
+          const identity = { scenario: spec.scenario, params: fixed, seed: seed, events: events, refinement: refinement };
+          runs.push({ index: index, name: name, dir: base + "/" + name, params: fixed, seed: seed,
+            run_hash: "fnv1a64:" + fnv1a64(canonical(identity)) });
+        }
+        return;
+      }
+      for (const value of axes[depth].values) {
+        point[axes[depth].key] = value;
+        walk(depth + 1);
+      }
+    };
+    walk(0);
+    const harvest = {
+      schema: HARVEST_SCHEMA, name: spec.name,
+      description: spec.description === undefined ? "" : String(spec.description),
+      scenario: spec.scenario, output: base,
+      axes: axes, seeds: seeds.slice(), events: events, refinement: refinement,
+      tags: spec.tags === undefined ? [] : [].concat(spec.tags).map(String),
+      note: spec.note === undefined ? null : String(spec.note),
+      runs: runs, dirs: runs.map(function (r) { return r.dir; })
+    };
+    harvest.harvest_hash = "fnv1a64:" + fnv1a64(canonical({ scenario: harvest.scenario, output: harvest.output, axes: axes,
+      seeds: harvest.seeds, events: events, refinement: refinement }));
+    if (declared.harvests.some(function (h) { return h.name === harvest.name; }))
+      fail(where, "harvest '" + harvest.name + "' is defined twice in the same evaluation");
+    declared.harvests.push(harvest);
+    trace.debug("harvest defined", {name: harvest.name, runs: runs.length, harvest_hash: harvest.harvest_hash});
+    return harvest;
+  }
+
   function declarations() {
-    return { definitions: declared.definitions.slice(), searches: declared.searches.slice() };
+    return { definitions: declared.definitions.slice(), searches: declared.searches.slice(), harvests: declared.harvests.slice() };
   }
   function reset() {
-    declared = { definitions: [], searches: [] };
+    declared = { definitions: [], searches: [], harvests: [] };
   }
 
   return {
-    DEFINITION_SCHEMA: DEFINITION_SCHEMA, SEARCH_SCHEMA: SEARCH_SCHEMA, REGISTRY_SCHEMA: REGISTRY_SCHEMA,
+    DEFINITION_SCHEMA: DEFINITION_SCHEMA, SEARCH_SCHEMA: SEARCH_SCHEMA, REGISTRY_SCHEMA: REGISTRY_SCHEMA, HARVEST_SCHEMA: HARVEST_SCHEMA,
     SCALES: SCALES, FAMILIES: FAMILIES, LINKS: LINKS, SOURCES: SOURCES, FORMATS: FORMATS, ROLES: ROLES,
     STRATEGIES: STRATEGIES, OBJECTIVES: OBJECTIVES, ACTIVATIONS: ACTIVATIONS, SHAPES: SHAPES, SELECTION_RULES: SELECTION_RULES,
-    defineModel: defineModel, defineSearch: defineSearch, candidates: candidates, score: score, rank: rank,
+    defineModel: defineModel, defineSearch: defineSearch, defineHarvest: defineHarvest, candidates: candidates, score: score, rank: rank,
     lossStats: lossStats, select: select, runFolds: runFolds, foldStats: foldStats,
     SET_FAMILIES: SET_FAMILIES, POOLS: POOLS, AGGREGATES: AGGREGATES,
     layerPlan: layerPlan, parameterCount: parameterCount, planParameterCount: planParameterCount, checkpointSignature: checkpointSignature,
