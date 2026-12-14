@@ -152,17 +152,61 @@ in the first third of the run, with a worst single step of 0.059. Over the 150 o
 glass units never left the declared run's by more than 0.31% of the final yield (tick 32), and the
 released CO₂ by more than 0.21%. Every end-state observable matched exactly: 648 glass units,
 first glass at the same tick. The suite case `glass_chemistry_learner_deploy_held_out_1820k`
-passes 16/16. Its gates (every operator tolerance, a 5% per-tick trajectory band, 90% driven, odds
-RMSE at most half the pooled law's) were fixed before the first held-out run.
+passes 16/16. Its gates (every operator tolerance, a per-tick trajectory band, 90% driven, odds
+RMSE at most half the pooled law's) were fixed before the first held-out run; the band was 5% then
+and is 1% since the negative controls below.
 
 Read this result for what it shows. Each trained chemistry operator is one affine layer of
 temperature and the inferred onsets, clamped to [0, 1], so a ridge domain can reproduce its odds
 exactly. A learner trained at 1500 K alone does so at 1820 K to 10⁻⁹, and its deployed run is
 identical to the declared one. The deploy therefore validates the pathway: driven odds, the trust
 gate, the same-call shadow and the per-tick comparison. It does not test the learner on a hard
-law, and that negative control could not make the gate fail. The five-run learner is less exact
+law, and that run could not make any gate fail. The five-run learner is less exact
 than the one-run learner because it chose residual networks in three domains for an affine
 target. Both points are queued in the
+[inference roadmap](../../AGENTS/engine/inference/ROADMAP.md#priority-queue).
+
+**Negative controls: do the gates reject a wrong law? (2026-12-14)** A gate that no wrong law can
+fail proves nothing, so the deploy was repeated with deliberately wrong learners.
+`python -m trech_torch.domain_learner scale --factor f` copies the committed learner and multiplies
+every law's predictions by `f`. Each law predicts `s · y_scale + y_mean` from a standardized output
+`s`, so scaling `y_mean`, `y_scale` and `residual_std` scales every prediction exactly. The copy
+keeps the same domains, support and clamp. The trust gate therefore drives it on exactly the same
+cell-steps as the original (99.8%): a scaled law is the simplest wrong law that the trust gate
+cannot see. At 1820 K, same seed, against the declared run:
+
+| Odds factor | Odds RMSE soda / lime / fusion | Per-tick glass gap (max) | Per-tick CO₂ gap (max) | End-state gates failed | Deploy case |
+| --- | --- | --- | --- | --- | --- |
+| 1 (committed) | 0.0004 / 0.0003 / 0.00002 | 0.31% | 0.21% | none | pass |
+| 0.8 | 0.047 / 0.035 / 0.0058 | 8.5% | 3.4% | first glass tick (+4) | fail |
+| 0.9 | 0.023 / 0.017 / 0.0027 | 4.3% | 2.8% | none | fail |
+| 0.95 | 0.012 / 0.0087 / 0.0013 | 3.5% | 1.1% | first glass tick, minimum fusion temperature | fail |
+| 1.05 | 0.0093 / 0.0070 / 0.00009 | 2.0% | 0.73% | none | fail |
+| 1.1 | 0.019 / 0.014 / 0.0001 | 2.5% | 2.1% | minimum fusion temperature | fail |
+| 1.25 | 0.046 / 0.035 / 0.0001 | 2.8% | 3.6% | minimum fusion temperature | fail |
+
+The paired shadow is the strong gate. Its soda-calcination limit (0.009) rejects every control
+from ±5%, because the odds RMSE grows as |f − 1| times the odds' own size. The fusion odds barely
+move above `f = 1`, because they sit at the clamp of 1. The end-state observables are weak. At
+1820 K the charge reacts completely whatever the rate, so even 25% too-fast chemistry ends with the
+same 648 glass units and the same CO₂. Only the timing differs, and a timing-sensitive tolerance
+(first glass tick, minimum fusion temperature) catches it only now and then. The 5% per-tick band
+passed every control except 0.8. It is now 1%, three times the committed learner's 0.31% and
+below every control's glass gap (2.0% or more). So the trajectory independently rejects every
+control from ±5%, and the committed learner still passes 16/16.
+
+The suite case `glass_chemistry_learner_deploy_negative_control_1820k` keeps this measured. It
+writes ×0.9 and ×1.1 copies of the committed learner into their run directories, deploys each at
+1820 K, and passes (9/9) when:
+
+* each copy is recorded as a scaled control;
+* each is driven on the same cell-steps as the committed learner (within 0.1%);
+* each is rejected both by an odds-RMSE gate and by the per-tick glass band;
+* the committed learner passes every gate.
+
+Two limits remain. This shows the gates' power against a rate error, not against a learner that
+cannot fit a nonlinear teacher. And the controls are scaled copies, not learners trained on a
+wrong teacher. Both are queued in the
 [inference roadmap](../../AGENTS/engine/inference/ROADMAP.md#priority-queue).
 
 ### Glass furnace campaign: learn, freeze, deploy at held-out temperatures

@@ -67,12 +67,21 @@ They feed two cases in `cases.py`:
   `tools/torch/build_furnace_chemistry_learner.py`) drives the `ctx.react` draws of
   `out_glass_from_sand_hot_chemistry_deploy` through `odds`, trust-gated; thermal and conduction
   stay declared. Paired with `out_glass_from_sand_hot` (same seed): every operator tolerance, the
-  glass units and released CO2 within 5 % of the declared finals at every one of the 150 ticks
+  glass units and released CO2 within 1 % of the declared finals at every one of the 150 ticks
+  (5 % until 2026-12-14, when the negative controls showed it admitted a 25 % rate error)
   (a compounding drift fails), ≥ 90 % of claimed cell-steps driven, and per-channel odds RMSE
   against the same call's operator odds at most half the pooled law's (soda 0.009, lime 0.007,
   fusion 0.0018). Gates were fixed before the first held-out run. 16/16 on 2026-12-10 (driven 99.8 %, per-tick
   glass gap ≤ 0.31 %, end state identical). The trained chemistry operators are clamped affine
   maps that ridge domains reproduce exactly, so this checks the deploy pathway, not learner skill.
+- `glass_chemistry_learner_deploy_negative_control_1820k` (2026-12-14): the suite writes ×0.9 and
+  ×1.1 copies of that learner (`trech_torch.domain_learner scale`: every law predicts f × its
+  odds, with the same domains, support and trust) into `out_glass_from_sand_hot_chemistry_control_x0.9`
+  and `_x1.1`, and deploys each at 1820 K. It passes when each copy is recorded as a scaled control,
+  is driven on the committed learner's cell-steps (within 0.1 %), and is rejected by both an odds-RMSE
+  gate and the per-tick glass band of the held-out case, while the committed learner passes every
+  gate. 9/9 on 2026-12-14: each control fails 5 gates (glass per-tick gap 4.3 % and 2.5 %). The
+  end-state observables alone do not reject a rate error (the charge reacts completely at 1820 K).
 - `efflux_domain_learner_deploy_closed_loop`: the frozen efflux learner drives the particle
   transport (`out_efflux_learned_deploy`), paired with `out_efflux`. Every particle-step must be
   predicted, the shadow RMSE must beat the pooled law's held-out RMSE and must not grow from the

@@ -10,6 +10,10 @@ re-decides any of that. It
                     a standalone ``trech_domain_learner_v1`` artifact with provenance;
 * ``replay``     -- a NumPy twin of frozen routing and prediction, used to check the
                     engine's emitted predictions (parity);
+* ``scale``      -- writes a negative control: a copy of a frozen state whose every
+                    law (each domain and the pooled law) predicts ``factor`` times its
+                    targets, so a validation gate can be shown to reject a wrong law
+                    that routes, and is trusted, exactly like the original;
 * ``specialize`` -- trains per-domain residual networks in PyTorch on the rows the
                     learner buffered, with the engine's exact input transform, keeps a
                     network only where a temporal holdout shows it beats the domain's
@@ -90,6 +94,40 @@ def extract(runs: List[Path], learner: str, out: Path, keep_rows: bool,
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(state, indent=None, separators=(",", ":")) + "\n")
     return state
+
+
+def scale_outputs(state: dict, factor: float, targets: Optional[List[str]] = None) -> dict:
+    """Return a copy of ``state`` whose laws predict ``factor`` times their targets.
+
+    Every law predicts ``s * y_scale + y_mean`` from a standardized output ``s`` (ridge and
+    residual network alike), and clamps ``s`` to its observed standardized range. Scaling
+    ``y_mean``, ``y_scale`` and ``residual_std`` by ``factor`` therefore scales each
+    prediction exactly, while routing, support, trust and the clamp are unchanged: the
+    engine drives the same elements with odds ``factor`` times the originals (the engine
+    still clamps odds to [0, 1]). ``targets`` restricts the change to the named outputs.
+    """
+    if not math.isfinite(factor) or factor <= 0.0:
+        raise ValueError("factor must be a positive finite number")
+    names = state["targets"]
+    unknown = sorted(set(targets or []) - set(names))
+    if unknown:
+        raise ValueError(f"unknown targets {unknown}; the state has {names}")
+    chosen = [k for k, name in enumerate(names) if targets is None or name in targets]
+    out = json.loads(json.dumps(state))
+    for law in out["leaves"] + [out["pooled"]]:
+        for key in ("y_mean", "y_scale", "residual_std"):
+            if key in law:
+                for k in chosen:
+                    law[key][k] *= factor
+    out["provenance"] = {
+        "tool": "trech_torch.domain_learner scale",
+        "negative_control": True,
+        "factor": factor,
+        "targets": [names[k] for k in chosen],
+        "source_provenance": state.get("provenance"),
+        "note": "Deliberately wrong law for validation only: never deploy it as a model.",
+    }
+    return out
 
 
 # ---------------------------------------------------------------- NumPy twin
@@ -351,6 +389,11 @@ def main(argv: Optional[List[str]] = None) -> int:
     r.add_argument("--state", type=Path, required=True)
     r.add_argument("--run", type=Path, required=True)
     r.add_argument("--learner", required=True)
+    c = sub.add_parser("scale", help="write a negative-control copy whose laws predict factor x their targets")
+    c.add_argument("--state", type=Path, required=True)
+    c.add_argument("--out", type=Path, required=True)
+    c.add_argument("--factor", type=float, required=True)
+    c.add_argument("--targets", nargs="+", default=None, help="only these outputs (default: all)")
     s = sub.add_parser("specialize")
     s.add_argument("--state", type=Path, required=True, help="state with buffered rows (extract --keep-rows)")
     s.add_argument("--out", type=Path, required=True)
@@ -366,6 +409,11 @@ def main(argv: Optional[List[str]] = None) -> int:
     elif args.command == "extract":
         state = extract(args.runs, args.learner, args.out, args.keep_rows, args.tag)
         print(json.dumps({"out": str(args.out), "domains": len(state["leaves"]), "calls": state["calls"]}))
+    elif args.command == "scale":
+        state = scale_outputs(json.loads(args.state.read_text()), args.factor, args.targets)
+        args.out.parent.mkdir(parents=True, exist_ok=True)
+        args.out.write_text(json.dumps(state, separators=(",", ":")) + "\n")
+        print(json.dumps({"out": str(args.out), "factor": args.factor, "targets": state["provenance"]["targets"]}))
     elif args.command == "replay":
         state = json.loads(args.state.read_text())
         samples = [p["samples"] for p in iter_emits(args.run, "domain_learning")

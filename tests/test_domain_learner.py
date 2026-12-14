@@ -20,7 +20,7 @@ import numpy as np
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "tools" / "torch"))
 
-from trech_torch.domain_learner import Learner, strip_rows  # noqa: E402
+from trech_torch.domain_learner import Learner, scale_outputs, strip_rows  # noqa: E402
 
 
 def main() -> int:
@@ -50,6 +50,26 @@ def main() -> int:
         failures.append("the exported state carries no residual network")
     if not outside.any():
         failures.append("no extrapolated row exercised the bounded paths")
+    # Negative control: a scaled copy routes, flags and clamps exactly like the original, and
+    # predicts factor times every (or every chosen) target.
+    for factor, targets in ((1.1, None), (0.8, [state["targets"][0]])):
+        scaled = Learner(scale_outputs(strip_rows(state), factor, targets))
+        p2, d2, o2 = scaled.predict(x)
+        if not (np.array_equal(d2, domains) and np.array_equal(o2, outside)):
+            failures.append(f"scale {factor}: routing or extrapolation flags changed")
+        chosen = [k for k, name in enumerate(state["targets"]) if targets is None or name in targets]
+        expected = predicted.copy()
+        expected[:, chosen] *= factor
+        ok = np.isfinite(expected)
+        if not np.array_equal(ok, np.isfinite(p2)) or \
+                np.max(np.abs(p2[ok] - expected[ok]) / np.maximum(1.0, np.abs(expected[ok]))) > 1e-12:
+            failures.append(f"scale {factor}: predictions are not exactly {factor} x the original")
+    for bad in ((0.0, None), (float("nan"), None), (1.1, ["no_such_target"])):
+        try:
+            scale_outputs(state, *bad)
+            failures.append(f"scale_outputs accepted {bad}")
+        except ValueError:
+            pass
     print(f"rows={len(x)} domains={len(learner.leaves)} networks={networks} extrapolated={int(outside.sum())} "
           f"max_rel={diff.max() if diff.size else 0:.3g}")
     for failure in failures:

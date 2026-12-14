@@ -55,6 +55,8 @@ RUN_GLASS_FROM_SAND_HIGH = "out_glass_from_sand_precision_high"
 RUN_GLASS_FROM_SAND_LEARN = "out_glass_from_sand_learn_domains"
 RUN_GLASS_FROM_SAND_HOT_DEPLOY = "out_glass_from_sand_hot_learned_deploy"
 RUN_GLASS_FROM_SAND_HOT_CHEMISTRY_DEPLOY = "out_glass_from_sand_hot_chemistry_deploy"
+RUN_GLASS_FROM_SAND_HOT_CHEMISTRY_CONTROL_SLOW = "out_glass_from_sand_hot_chemistry_control_x0.9"
+RUN_GLASS_FROM_SAND_HOT_CHEMISTRY_CONTROL_FAST = "out_glass_from_sand_hot_chemistry_control_x1.1"
 RUN_LAVA_LAMP = "out_lava_lamp"
 RUN_LAVA_LAMP_README = "out_lava_lamp_readme_10m"
 RUN_LAVA_LAMP_HORIZON = "out_lava_lamp_horizon_60s"
@@ -6204,7 +6206,11 @@ class GlassChemistryLearnerDeployHeldOut(ValidationCase):
     # Odds gates: half the pooled single law's whole-run prequential RMSE of the 2026-12-09 learn
     # run (soda 0.0187, lime 0.0140, fusion 0.0037), fixed before the first held-out run.
     ODDS_RMSE = {"soda_calcination": 0.009, "lime_calcination": 0.007, "glass_fusion": 0.0018}
-    TRAJECTORY_RELATIVE = 0.05
+    # Per-tick product band. It was 5% until 2026-12-14, when the negative-control sweep
+    # (glass_chemistry_learner_deploy_negative_control_1820k) showed it admitted a learner whose
+    # odds were 25% too high (per-tick glass gap 2.8%): at 1820 K the charge reacts completely
+    # either way, so only the timing differs. 1% is three times the committed learner's 0.31%.
+    TRAJECTORY_RELATIVE = 0.01
     description = (
         "glass_from_sand at 1820 K (never used for learning) with learn_domains=deploy and only a "
         "chemistry_learner_model: the committed frozen learner of the chemistry step odds (five "
@@ -6215,7 +6221,7 @@ class GlassChemistryLearnerDeployHeldOut(ValidationCase):
         "driven; the per-step odds RMSE per channel stays at most half the pooled law's; against "
         "the declared 1820 K run of the same seed, every created-product and temperature "
         "observable stays within the scenario's operator tolerances, and at every output tick the "
-        "glass units and released CO2 stay within 5% of the declared run's final values, so a "
+        "glass units and released CO2 stay within 1% of the declared run's final values, so a "
         "drift compounding over the 150-tick horizon fails even if the end state recovers; every "
         "scenario check passes."
     )
@@ -6223,13 +6229,13 @@ class GlassChemistryLearnerDeployHeldOut(ValidationCase):
     def required_runs(self) -> List[str]:
         return [RUN_GLASS_FROM_SAND_HOT, RUN_GLASS_FROM_SAND_HOT_CHEMISTRY_DEPLOY]
 
-    def evaluate(self, ctx: "RunContext") -> CaseResult:
-        for name in self.required_runs():
-            if _need_run(ctx, name) is None:
-                return _skip(self.name, self.description, self.category, name)
-        declared = _last_emit_payload(_need_run(ctx, RUN_GLASS_FROM_SAND_HOT), "glass_furnace_summary") or {}
-        deployed = _last_emit_payload(_need_run(ctx, RUN_GLASS_FROM_SAND_HOT_CHEMISTRY_DEPLOY),
-                                      "glass_furnace_summary") or {}
+    @classmethod
+    def grade(cls, declared: Dict, deployed: Dict) -> Dict:
+        """Every gate of a chemistry-deploy run against the declared run of the same seed.
+
+        ``declared`` and ``deployed`` are the two runs' ``glass_furnace_summary`` payloads. Returns
+        the checks, observable gaps, per-tick horizon report, the shadow block and the learning block.
+        """
         learning = deployed.get("domain_learning") or {}
         shadow = learning.get("chemistry_shadow") or {}
         d_block = declared.get("operator_vs_reference") or {}
@@ -6263,16 +6269,30 @@ class GlassChemistryLearnerDeployHeldOut(ValidationCase):
                                "tick_of_max": int(rel.index(max(rel))) + 1,
                                "mean_relative_gap_by_third": [round(sum(t) / max(len(t), 1), 6) for t in thirds],
                                "final_relative_gap": round(rel[-1], 6)}
-            checks[f"{series}_within_5pct_every_tick"] = max(rel) <= self.TRAJECTORY_RELATIVE
+            checks[f"{series}_within_band_every_tick"] = max(rel) <= cls.TRAJECTORY_RELATIVE
         rmse = shadow.get("rmse") or {}
         checks["deploy_mode"] = learning.get("mode") == "deploy" and \
             str((learning.get("drives") or {}).get("chemistry", "")).startswith("learned_domains") and \
             (learning.get("drives") or {}).get("thermal") == "declared_operator"
         checks["driven_at_least_90pct"] = (shadow.get("driven_fraction") or 0.0) >= 0.9
-        for channel, limit in self.ODDS_RMSE.items():
+        for channel, limit in cls.ODDS_RMSE.items():
             value = rmse.get(channel)
             checks[f"odds_rmse_{channel}"] = isinstance(value, (int, float)) and value <= limit
         checks["scenario_checks_pass"] = bool(deployed.get("validation")) and all(deployed["validation"].values())
+        return {"checks": checks, "gaps": gaps, "horizon": horizon, "shadow": shadow, "learning": learning,
+                "tolerances": tolerances, "observables": (d_obs, r_obs)}
+
+    def evaluate(self, ctx: "RunContext") -> CaseResult:
+        for name in self.required_runs():
+            if _need_run(ctx, name) is None:
+                return _skip(self.name, self.description, self.category, name)
+        declared = _last_emit_payload(_need_run(ctx, RUN_GLASS_FROM_SAND_HOT), "glass_furnace_summary") or {}
+        deployed = _last_emit_payload(_need_run(ctx, RUN_GLASS_FROM_SAND_HOT_CHEMISTRY_DEPLOY),
+                                      "glass_furnace_summary") or {}
+        graded = self.grade(declared, deployed)
+        checks, shadow, horizon = graded["checks"], graded["shadow"], graded["horizon"]
+        d_obs, r_obs = graded["observables"]
+        rmse = shadow.get("rmse") or {}
         ok = all(checks.values())
         glass = horizon.get("glass_units") or {}
         return CaseResult(
@@ -6281,14 +6301,93 @@ class GlassChemistryLearnerDeployHeldOut(ValidationCase):
             summary=(f"checks={sum(checks.values())}/{len(checks)} driven={shadow.get('driven_fraction')} "
                      f"odds RMSE={rmse}; glass {d_obs.get('glass_units')}->{r_obs.get('glass_units')}, "
                      f"max per-tick gap {glass.get('max_relative_gap')} at tick {glass.get('tick_of_max')}"),
-            measured={"checks": checks, "gaps": gaps, "horizon": horizon, "shadow": shadow},
-            expected={"tolerances": tolerances, "odds_rmse": self.ODDS_RMSE,
+            measured={"checks": checks, "gaps": graded["gaps"], "horizon": horizon, "shadow": shadow},
+            expected={"tolerances": graded["tolerances"], "odds_rmse": self.ODDS_RMSE,
                       "trajectory_relative_gap": f"<= {self.TRAJECTORY_RELATIVE} at every tick",
                       "driven_fraction": ">= 0.9"},
             notes=["The learned law replaces a trained chemistry operator family distilled from an "
                    "illustrative map; agreement measures operator migration through unlabelled "
                    "domains, not glass chemistry. Thermal state and conduction stay declared. Both "
                    "runs share the seed but draw differently wherever the odds differ."])
+
+
+class GlassChemistryLearnerDeployNegativeControl(ValidationCase):
+    """The deploy case's gates reject a learner whose odds are deliberately wrong."""
+
+    name = "glass_chemistry_learner_deploy_negative_control_1820k"
+    category = "chemistry"
+    # (run, factor): copies of the committed learner whose every law predicts factor x its odds
+    # (trech_torch.domain_learner scale), written by the suite into the control run directories.
+    CONTROLS = ((RUN_GLASS_FROM_SAND_HOT_CHEMISTRY_CONTROL_SLOW, 0.9),
+                (RUN_GLASS_FROM_SAND_HOT_CHEMISTRY_CONTROL_FAST, 1.1))
+    description = (
+        "Negative control for glass_chemistry_learner_deploy_held_out_1820k: the committed chemistry "
+        "learner is copied with every law's odds scaled by 0.9 and by 1.1, which leaves its domains, "
+        "support and trust unchanged, and each copy drives the same 1820 K furnace. The trust gate "
+        "cannot see an output error, so each control must be driven on the same cell-steps as the "
+        "committed learner (within 0.1%); the deploy case's gates must then reject each control, "
+        "through the paired shadow-odds RMSE and through the per-tick glass trajectory, while the "
+        "committed learner passes every gate."
+    )
+
+    def required_runs(self) -> List[str]:
+        return [RUN_GLASS_FROM_SAND_HOT, RUN_GLASS_FROM_SAND_HOT_CHEMISTRY_DEPLOY] + \
+            [run for run, _ in self.CONTROLS]
+
+    def evaluate(self, ctx: "RunContext") -> CaseResult:
+        for name in self.required_runs():
+            if _need_run(ctx, name) is None:
+                return _skip(self.name, self.description, self.category, name)
+        summary = lambda run: _last_emit_payload(_need_run(ctx, run), "glass_furnace_summary") or {}  # noqa: E731
+        declared = summary(RUN_GLASS_FROM_SAND_HOT)
+        committed = GlassChemistryLearnerDeployHeldOut.grade(declared, summary(RUN_GLASS_FROM_SAND_HOT_CHEMISTRY_DEPLOY))
+        base_driven = committed["shadow"].get("driven_fraction") or 0.0
+        checks: Dict[str, bool] = {"committed_learner_passes": all(committed["checks"].values())}
+        controls: Dict[str, dict] = {}
+        for run, factor in self.CONTROLS:
+            deployed = summary(run)
+            graded = GlassChemistryLearnerDeployHeldOut.grade(declared, deployed)
+            state_path = str((deployed.get("domain_learning") or {}).get("chemistry_learner_state")
+                             or (deployed.get("conditions") or {}).get("chemistry_learner_state") or "")
+            recorded_factor = None
+            try:
+                path = Path(state_path)
+                state = json.loads((path if path.is_absolute() else _REPO_ROOT / path).read_text())
+                provenance = state.get("provenance") or {}
+                if provenance.get("negative_control"):
+                    recorded_factor = provenance.get("factor")
+            except (OSError, ValueError):
+                pass
+            rejected = sorted(k for k, v in graded["checks"].items() if not v)
+            driven = graded["shadow"].get("driven_fraction") or 0.0
+            key = f"x{factor:g}"
+            checks[f"{key}_is_a_scaled_control"] = recorded_factor == factor
+            checks[f"{key}_driven_like_the_committed_learner"] = abs(driven - base_driven) <= 1e-3
+            checks[f"{key}_rejected_by_shadow_odds"] = any(k.startswith("odds_rmse_") for k in rejected)
+            checks[f"{key}_rejected_by_glass_trajectory"] = "glass_units_within_band_every_tick" in rejected
+            controls[key] = {"factor": factor, "rejected_by": rejected, "driven_fraction": driven,
+                             "odds_rmse": graded["shadow"].get("rmse"),
+                             "glass_max_per_tick_gap": (graded["horizon"].get("glass_units") or {}).get("max_relative_gap"),
+                             "end_state_gaps": graded["gaps"]}
+        ok = all(checks.values())
+        return CaseResult(
+            name=self.name, description=self.description, category=self.category,
+            status="pass" if ok else "fail",
+            summary=(f"checks={sum(checks.values())}/{len(checks)}; committed driven={base_driven}; "
+                     + "; ".join(f"{k}: rejected by {len(v['rejected_by'])} gates, glass per-tick gap "
+                                 f"{v['glass_max_per_tick_gap']}" for k, v in controls.items())),
+            measured={"checks": checks, "controls": controls,
+                      "committed": {"driven_fraction": base_driven, "odds_rmse": committed["shadow"].get("rmse"),
+                                    "glass_max_per_tick_gap": (committed["horizon"].get("glass_units") or {})
+                                    .get("max_relative_gap")}},
+            expected={"factors": [f for _, f in self.CONTROLS], "driven_fraction": "committed +- 0.001",
+                      "rejected_by": ["an odds_rmse gate", "glass_units_within_band_every_tick"]},
+            notes=["A scaled law is the simplest wrong law the trust gate cannot flag: it routes and "
+                   "extrapolates exactly like the original. The end-state observables do not reject it "
+                   "(at 1820 K the charge reacts completely either way); the shadow odds and the "
+                   "per-tick trajectory do. It shows the gates' power against a rate error, not "
+                   "against a learner that cannot fit a nonlinear teacher."],
+        )
 
 
 class EffluxDomainLearnerDeploy(ValidationCase):
@@ -6603,6 +6702,7 @@ ALL_CASES: List[ValidationCase] = [
     GlassDomainLearningUnlabelled(),
     GlassDomainLearnerDeployHeldOut(),
     GlassChemistryLearnerDeployHeldOut(),
+    GlassChemistryLearnerDeployNegativeControl(),
     EffluxDomainLearnerDeploy(),
     LavaLampDomainLearnerDeploy(),
     GlassChargeRefinement(),

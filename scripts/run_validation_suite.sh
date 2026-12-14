@@ -508,6 +508,19 @@ if [[ "${SKIP_SCENARIOS}" != "1" ]]; then
       --param furnace_temperature_k=1820 --param grouping='"declared"' --param learn_domains='"deploy"' \
       --param chemistry_learner_model='"data/glass_furnace_domain_learner/chemistry.json"' \
       --output "${RUNS_DIR}/out_glass_from_sand_hot_chemistry_deploy" >/dev/null 2>&1
+    echo "  - glass_from_sand at 1820 K, negative controls: the chemistry learner's odds scaled by 0.9 and 1.1"
+    for factor in 0.9 1.1; do
+      control="${RUNS_DIR}/out_glass_from_sand_hot_chemistry_control_x${factor}"
+      rm -rf "${control}"
+      mkdir -p "${control}"
+      PYTHONPATH="${ROOT}/tools/torch" "${PY}" -m trech_torch.domain_learner scale \
+        --state "${ROOT}/data/glass_furnace_domain_learner/chemistry.json" \
+        --out "${control}/scaled_learner.json" --factor "${factor}" >/dev/null
+      trech_run examples/scenarios/glass_from_sand/glass_from_sand.js \
+        --param furnace_temperature_k=1820 --param grouping='"declared"' --param learn_domains='"deploy"' \
+        --param chemistry_learner_model="\"${control}/scaled_learner.json\"" \
+        --output "${control}" >/dev/null 2>&1
+    done
 
     echo "  - glass_from_sand high precision (invariant stoichiometric charge)"
     rm -rf "${RUNS_DIR}/out_glass_from_sand_precision_high"

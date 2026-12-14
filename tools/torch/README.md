@@ -409,6 +409,19 @@ one warm-started `learn_domains=learn` run at each training temperature (1500, 1
 and 1880 K), then the last run's state without rows and a build record beside it. 1820 K is held
 out for the suite's `glass_chemistry_learner_deploy_held_out_1820k`.
 
+`python -m trech_torch.domain_learner scale --state S --out O --factor f [--targets …]` writes
+a **negative control**. It is a copy of a frozen state in which every law (each domain and the
+pooled law) predicts `f` times its targets. Routing, support, the trust gate and the output clamp
+are unchanged, so the engine drives the same elements with deliberately wrong values. Use it only
+to show that a validation gate rejects a wrong law; its provenance says `negative_control: true`.
+The validation suite builds ×0.9 and ×1.1 copies of the chemistry learner for
+`glass_chemistry_learner_deploy_negative_control_1820k`:
+
+```bash
+PYTHONPATH=tools/torch build/render-venv/bin/python -m trech_torch.domain_learner scale \
+  --state data/glass_furnace_domain_learner/chemistry.json --out build/control/x1.1.json --factor 1.1
+```
+
 ```bash
 PYTHONPATH=tools/torch build/render-venv/bin/python tools/torch/build_furnace_chemistry_learner.py \
   --campaign build/chem_deploy/campaign
