@@ -103,6 +103,16 @@ struct PairElementField {
   PairSymmetry symmetry = PairSymmetry::kAntisymmetric;
   double minValue = -std::numeric_limits<double>::infinity();
   double maxValue = std::numeric_limits<double>::infinity();
+  // Optional capacity (2026-12-16): the name of a per-element aux fact whose
+  // product with this field is the quantity the pair exchanges (heat capacity
+  // in J/K for a temperature, volume for a concentration). Contributions are
+  // then accumulated in the exchanged quantity's units (a heat flow in W, a
+  // molar flow) and each member's total is divided by its own capacity before
+  // it is applied, so sum(capacity * field) is what the exchange keeps, not
+  // sum(field). Antisymmetric fields only. Every element's capacity must be
+  // finite and positive, or the request is malformed (`invalidCapacities`).
+  // Empty: the field itself is exchanged, as before.
+  std::string capacity;
 };
 
 // One named state field carried by a persistent pair (a bond's rest length, its
@@ -266,6 +276,10 @@ struct PairInteractionResult {
   // up here instead of as quietly missing physics.
   std::size_t invalidLinks = 0;
   std::size_t duplicateLinks = 0;
+  // Capacity-weighted fields whose capacity is not a declared aux fact, that
+  // are not antisymmetric, or where some element's capacity is not finite and
+  // positive. Any nonzero count makes the request malformed: nothing runs.
+  std::size_t invalidCapacities = 0;
 
   int stagesRun = 0;
   int stagesExtrapolating = 0;

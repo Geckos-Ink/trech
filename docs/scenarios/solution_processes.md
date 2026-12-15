@@ -392,6 +392,39 @@ The `source` may also name a declared aux array of power (`W`), one value per el
 `scope: "total"` the population balances against their sum. This is how the heat a reaction
 releases reaches a thermal binding (below). A spatial binding still takes only a context source.
 
+#### Moving energy between elements (`capacity` on `interact` bindings)
+
+A pair operator that exchanges *temperature* with opposite signs keeps the sum of
+temperatures. That is not energy when the two cells hold different heat capacities: if a
+10 J/K cell cools by 1 K and a 1000 J/K cell warms by 1 K, 990 J appeared from nowhere, and a
+total-scope `energy_balance` refuses the step (2026-12-16). Declare instead what the pair
+actually exchanges. An antisymmetric field of an `interact` binding may name its `capacity`, a
+declared aux array (heat capacity for a temperature, volume for a concentration):
+
+```js
+const conduct = TRECH_PROCESS_OPERATORS.bind({id: "conduct", operation: "interact",
+  operator_role: "conduct", element_kind: "cell",
+  fields: [{name: "temperature_k", unit: "K", min: 0, symmetry: "antisymmetric",
+            capacity: "heat_capacity"}],
+  aux: [{name: "heat_capacity", unit: "J/K", min: 0}],
+  spatial: {axes: {x: "x", y: "y", z: "z"}, unit: "m", cutoff: 1.5},
+  provenance: {basis: "..."},
+  energy_balance: {unit: "J", terms: [{field: "temperature_k", per_unit: "heat_capacity"}]}});
+```
+
+The operator's `d_temperature_k_dt` output is then a heat flow in watts. The engine adds it to one
+member and subtracts it from the other, and each member divides its own net heat by its own heat
+capacity. Example: three cells in a row at 400, 300 and 350 K with 10, 1000 and 50 J/K, a
+2 W/K pair conductance and dt = 0.25 s move 75 J into the middle cell and end at 395, 300.075
+and 349.5 K; their total energy is unchanged. The accepted step reports
+`energy.transported` (75 J: each joule leaves one cell and enters another), and the bound
+audit marks the term `carried: true`. With `dimensional_check: true` the rate output must be in
+unit(capacity) × unit(field)/s (`W` or `J/s` here, not `K/s`). Bind fails on a capacity that is not
+a declared aux array, on a shared (symmetric) field, on a capacity declared negative, and on any
+binding but `interact`; a zero or negative capacity on some element is `invalid_binding` before
+the engine runs. The same declaration moves solute: a concentration in `mol/L` with a volume in
+`L` keeps the amount of solute between cells of different size.
+
 #### Reaction enthalpy on `react` bindings
 
 A discrete `react` binding declares the energy each channel firing absorbs instead of terms
@@ -504,8 +537,9 @@ This is orchestration, not a new phase-change model. No validated dissolution, e
 evaporation or crystallization model is bundled. Heating is sequential thermal preparation.
 A binding can now refuse a step whose sensible and latent energy do not balance, or a reaction
 step whose endothermic firings exceed the declared power, and pass reaction heat to a thermal
-binding (`energy_balance`). No operator transports that energy between elements and no recipe
-declares it. Single-channel integer
+binding (`energy_balance`). A pair binding can move energy or solute between elements of unequal
+capacity and keep the total (`capacity`), but only synthetic maps have exercised it: no trained
+transport operator emits such a flow, and no recipe declares either contract. Single-channel integer
 transitions are bounded to the existing one-transition-per-element/call contract, not a calibrated
 macroscopic rate. Spatial cells, diffusion/advection, interfaces, simultaneous coupled processes,
 nucleation and reversible growth/dissolution require additional process/operator support.

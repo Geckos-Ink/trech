@@ -2019,6 +2019,31 @@ void pairConservation() {
   expect(formal::checkAgreement("pair.antisymmetric_exchange", declaration,
                                 run.state, {4.59, 3.0, 1.41}, 2e-15, 0.0));
   expect(formal::checkConservedTotal("pair.exchange_conserves_total", declaration, request.state, run.state, 1e-15));
+  // Capacity-weighted exchange (2026-12-16): each member divides its net receipt (0.59 per link)
+  // by its own capacity. Element 1 receives +0.59 and -0.59 and keeps its value.
+  {
+    auto weighted = request;
+    weighted.fields[0].capacity = "capacity";
+    weighted.auxNames = {"capacity"};
+    weighted.aux = {2.0, 5.0, 0.5};
+    const auto carried = interaction.interact(weighted);
+    const char* capacityLaw = "Trech.Methods.PairInteraction.capacity_receipts_preserve_weighted_sum";
+    expect(formal::checkAgreement("pair.capacity_weighted_exchange", capacityLaw,
+                                  carried.state, {4.295, 3.0, 0.82}, 2e-15, 0.0));
+    auto weightedTotal = [&](const std::vector<double>& state) {
+      std::vector<double> amounts(state.size());
+      for (std::size_t e = 0; e < state.size(); ++e) amounts[e] = weighted.aux[e] * state[e];
+      return amounts;
+    };
+    expect(formal::checkConservedTotal("pair.capacity_conserves_weighted_total", capacityLaw,
+                                       weightedTotal(request.state), weightedTotal(carried.state), 1e-15));
+    // Negative control: the same capacities with the field itself exchanged change the weighted total.
+    auto plainWeighted = weighted;
+    plainWeighted.fields[0].capacity.clear();
+    expect(formal::checkConservedTotal("pair.capacity_unweighted_negative_control", "", weightedTotal(request.state),
+                                       weightedTotal(interaction.interact(plainWeighted).state), 1e-15),
+           false);
+  }
   request.fields[0].maxValue = 4.0;
   const auto clipped = interaction.interact(request);
   expect(formal::checkConservedTotal("pair.clipped_exchange_negative_control", "", request.state, clipped.state, 1e-15),

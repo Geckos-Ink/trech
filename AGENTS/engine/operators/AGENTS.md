@@ -55,6 +55,9 @@ Read the root principles and the parent handbook first; then open only the subca
   is always evaluated and never double-counted against the cutoff search; a field's declared
   symmetry applies the *same double* to both members (antisymmetric ⇒ the pair exchange cancels
   exactly); contributions accumulate and apply once, so no member sees a half-updated neighbour.
+  A field's declared `capacity` (2026-12-16) makes the exchanged quantity `capacity × field`:
+  members divide their net receipt by their own capacity, which keeps energy between cells of
+  unequal heat capacity. It is declared by the caller like the symmetry, never inferred.
 
 #### [`src/ml/StateEvolution.cpp`](../../../src/ml/StateEvolution.cpp) · [`StateEvolution.hpp`](../../../include/trech/ml/StateEvolution.hpp)
 
@@ -127,7 +130,9 @@ same accumulator for ordinary outputs and arbitration corrections. The
   damage); anything else → intermediate. Members are read as `a_<name>`/`b_<name>`, geometry through
   reserved `r`, `dx/dy/dz`, `ux/uy/uz`, `dt`. `set_<element field>` is refused
   (`unappliedFieldOutputs`) — many pairs cannot assign one element one value.
-- **Key symbols:** `PairElementField` (name + caller-declared `PairSymmetry` + bounds),
+- **Key symbols:** `PairElementField` (name + caller-declared `PairSymmetry` + bounds + optional
+  `capacity` aux name; an unknown, non-positive or shared-field capacity refuses the request and
+  counts `invalidCapacities`),
   `PairStateField`, `PairLink`, `PairInteractionRequest` (element-major state/aux, positions,
   `cutoff`, `maxNeighborPairs`, links + pair state, shared, `dt`), `PairInteractionResult`
   (`pairCount`/`linkPairCount`/`neighborPairCount`, `neighborPairsSkipped`, `noPairs` for a

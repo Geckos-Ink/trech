@@ -154,6 +154,26 @@ PairInteractionResult PairInteraction::interact(
       request.pairState.size() < pairFieldCount * linkCount) {
     return result;  // malformed block: leave every caller array as-is
   }
+  // Capacity-weighted fields: resolve each declared capacity to its aux column
+  // and require a finite, positive capacity on every element. The exchanged
+  // quantity is capacity x field, so a zero or negative capacity has no
+  // meaning; refuse the whole request rather than guess.
+  std::vector<std::size_t> capacityAux(fieldCount, kNoLink);
+  for (std::size_t f = 0; f < fieldCount; ++f) {
+    const PairElementField& field = request.fields[f];
+    if (field.capacity.empty()) continue;
+    const auto it = std::find(request.auxNames.begin(), request.auxNames.end(), field.capacity);
+    bool valid = it != request.auxNames.end() && field.symmetry == PairSymmetry::kAntisymmetric;
+    if (valid) {
+      capacityAux[f] = static_cast<std::size_t>(it - request.auxNames.begin());
+      for (std::size_t e = 0; valid && e < elementCount; ++e) {
+        const double c = request.aux[e * auxCount + capacityAux[f]];
+        valid = std::isfinite(c) && c > 0.0;
+      }
+    }
+    if (!valid) ++result.invalidCapacities;
+  }
+  if (result.invalidCapacities > 0) return result;
 
   // ---- build the canonical pair list --------------------------------------
   // Declared links first: they are topology the caller owns, are always
@@ -935,8 +955,12 @@ PairInteractionResult PairInteraction::interact(
   for (std::size_t e = 0; e < elementCount; ++e) {
     const std::size_t base = e * fieldCount;
     for (std::size_t f = 0; f < fieldCount; ++f) {
-      const double delta =
+      double delta =
           elementIncrements[base + f] + elementRates[base + f] * request.dt;
+      // A capacity-weighted field accumulated the exchanged quantity; each
+      // member converts its own net receipt back into the field with its own
+      // capacity. Trech.Methods.PairInteraction.capacity_exchange_preserves_weighted_sum.
+      if (capacityAux[f] != kNoLink) delta /= request.aux[e * auxCount + capacityAux[f]];
       if (delta == 0.0) {
         continue;  // an element no pair touched keeps its value bit-for-bit
       }

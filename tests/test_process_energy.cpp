@@ -32,6 +32,12 @@ int main() {
     writeModel(directory / "balanced.json", -2.0, 0.01);
     // Unbalanced: the melt costs 200 W but only 100 W of sensible heat is released.
     writeModel(directory / "unbalanced.json", -2.0, 0.02);
+    // Pair heat flow (2026-12-16): q = 2 W/K * (T_b - T_a), a synthetic conductance. It tests
+    // energy transport between elements of unequal heat capacity, not a conduction law.
+    std::ofstream(directory / "conduct.json") << nlohmann::json{
+        {"model", "generic_surrogate_v1"}, {"input_features", {"a_temperature_k", "b_temperature_k"}},
+        {"output_features", {"d_temperature_k_dt"}},
+        {"layers", {{{"weights", {{-2.0, 2.0}}}, {"bias", {0.0}}, {"activation", "none"}}}}}.dump();
     const auto scriptPath = directory / "main.js";
     {
       std::ofstream script(scriptPath);
@@ -46,7 +52,8 @@ function rejects(fn, pattern) {
 }
 globalThis.TRECH_CONFIG = {models: [
   {name:'balanced', path:'balanced.json', scale:'meso', operator_role:'melt_ok', element_kind:'wax', required_context_keys:['forcing']},
-  {name:'unbalanced', path:'unbalanced.json', scale:'meso', operator_role:'melt_bad', element_kind:'wax', required_context_keys:['forcing']}
+  {name:'unbalanced', path:'unbalanced.json', scale:'meso', operator_role:'melt_bad', element_kind:'wax', required_context_keys:['forcing']},
+  {name:'conduct', path:'conduct.json', scale:'meso', operator_role:'conduct', element_kind:'cell'}
 ]};
 const base = {id:'melt', operation:'evolve', operator_role:'melt_ok', element_kind:'wax',
   fields:[{name:'temperature_k', unit:'K', min:0}, {name:'melt_fraction', unit:'1', min:0, max:1}],
@@ -204,7 +211,52 @@ const powered = TRECH_PROCESS_OPERATORS.bind({...base, operator_role:'melt_bad',
 const total = TRECH_PROCESS_OPERATORS.bind({...base, operator_role:'melt_bad', energy_balance:{...energy, scope:'total',
   source:'heating_w'}});
 const unchecked = TRECH_PROCESS_OPERATORS.bind({...base, operator_role:'melt_bad'});
+// Energy transport between elements (2026-12-16): a pair binding whose temperature field names
+// its heat capacity as the exchanged quantity's capacity. The engine accumulates the pair's
+// heat flow (W) and divides each member's net receipt by its own heat capacity.
+const pair = {id:'conduct', operation:'interact', operator_role:'conduct', element_kind:'cell',
+  fields:[{name:'temperature_k', unit:'K', min:0, symmetry:'antisymmetric', capacity:'heat_capacity'}],
+  aux:[{name:'heat_capacity', unit:'J/K', min:0}],
+  spatial:{axes:{x:'x', y:'y', z:'z'}, unit:'m', cutoff:1.5},
+  provenance:{basis:'Synthetic boundary test only'},
+  energy_balance:{unit:'J', terms:[{field:'temperature_k', per_unit:'heat_capacity'}]}};
+const plainPair = {...pair, id:'conduct_plain', fields:[{name:'temperature_k', unit:'K', min:0, symmetry:'antisymmetric'}]};
+rejects(() => TRECH_PROCESS_OPERATORS.bind({...base, fields:[{...base.fields[0], capacity:'heat_capacity'}, base.fields[1]]}),
+  /interact/);
+rejects(() => TRECH_PROCESS_OPERATORS.bind({...pair, fields:[{...pair.fields[0], symmetry:'symmetric'}]}), /antisymmetric/);
+rejects(() => TRECH_PROCESS_OPERATORS.bind({...pair, fields:[{...pair.fields[0], capacity:'mass'}]}), /declared aux/);
+rejects(() => TRECH_PROCESS_OPERATORS.bind({...pair, aux:[{name:'heat_capacity', unit:'J/K', min:-1}]}), /negative/);
+// The dimensional audit reads a capacity-weighted rate as the exchanged quantity's flow.
+const audited = (out) => TRECH_PROCESS_OPERATORS.bind({...pair, dimensional_check:true,
+  model_units:{inputs:{a_temperature_k:'K', b_temperature_k:'K'}, outputs:{d_temperature_k_dt:out}}});
+check(audited('W').dimensions.checks[0].ok && audited('J/s').dimensions.checks[0].ok, 'a heat flow in W is the rate');
+rejects(() => audited('K/s'), /unit\(heat_capacity\) x unit\(temperature_k\)\/s/);
+const carried = TRECH_PROCESS_OPERATORS.bind(pair), uncarried = TRECH_PROCESS_OPERATORS.bind(plainPair);
+check(carried.energy.scope === 'total' && carried.energy.terms[0].carried === true &&
+  uncarried.energy.terms[0].carried === false, 'the bound energy audit names the carried term');
+const cells3 = (capacity = [10, 1000, 50]) => ({temperature_k:[400, 300, 350], heat_capacity:capacity,
+  x:[0, 1, 2], y:[0, 0, 0], z:[0, 0, 0]});
+let reached = false;
+const host = {runtime:{mode:'predictive'}, interact(spec) {
+  reached = true;
+  check(spec.fields[0].capacity === 'heat_capacity', 'the capacity reaches the engine');
+  return {ran:false};
+}};
+check(carried.advance(host, cells3([10, 0, 50]), 0.25).error.code === 'invalid_binding' && !reached,
+  'a zero heat capacity never reaches the engine');
+carried.advance(host, cells3(), 0.25);
+check(reached, 'a positive capacity is passed on');
 globalThis.TRECH_HOOKS = {onEventEnd(ctx) {
+  const moved = cells3(), plainMoved = cells3();
+  let engineRefusal = null;
+  try {
+    ctx.interact({dt:1, fields:[{name:'temperature_k', capacity:'heat_capacity'}],
+      state:{temperature_k:[1, 2]}, aux:{heat_capacity:[1, -1]}, positions:{x:[0, 1], y:[0, 0], z:[0, 0]}, cutoff:2,
+      operator_role:'conduct', element_kind:'cell'});
+  } catch (error) { engineRefusal = String(error.message || error); }
+  ctx.emit('transport', {
+    carried: carried.advance(ctx, moved, 0.25), carriedState: moved,
+    plain: uncarried.advance(ctx, plainMoved, 0.25), plainState: plainMoved, engineRefusal});
   const parcels = (latent) => ({temperature_k:[320, 330], melt_fraction:[0.2, 0.5],
     heat_capacity:[50, 50], latent_heat:[latent, latent]});
   const ok = parcels(1e4), kj = parcels(10), bad = parcels(1e4), fed = parcels(1e4), sum = parcels(1e4), raw = parcels(1e4);
@@ -227,9 +279,31 @@ globalThis.TRECH_HOOKS = {onEventEnd(ctx) {
     context.determinismMode = "predictive";
     runtime.dispatchHook("onEventEnd", context, nullptr, false);
     const auto emits = runtime.takeEmittedRecords();
-    if (emits.size() != 1) throw std::runtime_error("Missing energy emit");
-    const auto out = nlohmann::json::parse(emits[0].payloadJson);
+    if (emits.size() != 2) throw std::runtime_error("Missing transport or energy emit");
+    const auto transport = nlohmann::json::parse(emits[0].payloadJson);
+    const auto out = nlohmann::json::parse(emits[1].payloadJson);
     auto require = [](bool ok, const char* what) { if (!ok) throw std::runtime_error(what); };
+    // Heat moves from the light hot cell (10 J/K) and the medium cell (50 J/K) into the heavy
+    // cold one (1000 J/K): -50 J, +75 J, -25 J over 0.25 s, so -5 K, +0.075 K, -0.5 K.
+    const auto& carriedStep = transport.at("carried");
+    const auto& moved = transport.at("carriedState").at("temperature_k");
+    require(carriedStep.at("accepted") == true && carriedStep.at("ran") == true &&
+                std::abs(moved[0].get<double>() - 395.0) < 1e-9 &&
+                std::abs(moved[1].get<double>() - 300.075) < 1e-9 &&
+                std::abs(moved[2].get<double>() - 349.5) < 1e-9,
+            "the capacity-weighted exchange moves heat by each cell's own heat capacity");
+    require(carriedStep.at("energy").at("scope") == "total" &&
+                carriedStep.at("energy").at("max_residual").get<double>() < 1e-9 &&
+                std::abs(carriedStep.at("energy").at("transported").get<double>() - 75.0) < 1e-9,
+            "the carried exchange keeps total energy and reports the 75 J moved between cells");
+    const auto& plainStep = transport.at("plain");
+    require(plainStep.at("accepted") == false && plainStep.at("ran") == true &&
+                plainStep.at("error").at("code") == "energy_imbalance" &&
+                transport.at("plainState").at("temperature_k")[0] == 400,
+            "an exchange of temperature between unequal heat capacities creates energy and is refused");
+    require(transport.at("engineRefusal").is_string() &&
+                transport.at("engineRefusal").get<std::string>().find("finite and positive") != std::string::npos,
+            "ctx.interact refuses a non-positive capacity");
     const auto& ok = out.at("ok");
     require(ok.at("accepted") == true && ok.at("energy").at("scope") == "element" &&
                 ok.at("energy").at("max_residual").get<double>() < 1e-9 &&
@@ -253,10 +327,13 @@ globalThis.TRECH_HOOKS = {onEventEnd(ctx) {
             "a contract without energy_balance is unchanged");
     context.determinismMode = "strict";
     runtime.dispatchHook("onEventEnd", context, nullptr, false);
-    const auto strict = nlohmann::json::parse(runtime.takeEmittedRecords().at(0).payloadJson);
+    const auto strictEmits = runtime.takeEmittedRecords();
+    const auto strict = nlohmann::json::parse(strictEmits.at(1).payloadJson);
+    require(nlohmann::json::parse(strictEmits.at(0).payloadJson).at("carried").at("error").at("code") == "strict_disabled",
+            "strict mode does not transport energy");
     require(strict.at("ok").at("error").at("code") == "strict_disabled", "strict mode does not advance");
     std::cout << "Process energy balance: declarations, sensible/latent balance, sources, scopes, refusal, "
-                 "reaction enthalpy and reaction-heat coupling pass\n";
+                 "reaction enthalpy, reaction-heat coupling and energy transport between elements pass\n";
   } catch (const std::exception& error) {
     std::cerr << error.what() << '\n';
     return 1;

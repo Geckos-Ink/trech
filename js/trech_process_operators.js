@@ -189,7 +189,15 @@
       const actual = parseUnit(label);
       const rate = /^d_(.+)_dt$/.exec(name), assign = /^set_(.+)$/.exec(name), hazard = /^hazard_(.+)$/.exec(name);
       if (rate && own(declared, rate[1]) && writable.some(f => f.name === rate[1])) {
+        const field = writable.find(f => f.name === rate[1]);
         const f = declared[rate[1]];
+        if (field.capacity !== undefined) {
+          // A capacity-weighted pair field's rate output is the exchanged quantity's flow.
+          const c = declared[field.capacity];
+          expectEqual(name, actual, {scale: c.scale * f.scale / second.scale,
+            dims: f.dims.map((d, i) => d + c.dims[i] - second.dims[i])},
+            "d_" + rate[1] + "_dt = unit(" + field.capacity + ") x unit(" + rate[1] + ")/s");
+        } else
         expectEqual(name, actual, {scale: f.scale / second.scale, dims: f.dims.map((d, i) => d - second.dims[i])},
           "d_" + rate[1] + "_dt = unit(" + rate[1] + ")/s");
       } else if (assign && writable.some(f => f.name === assign[1])) {
@@ -300,7 +308,10 @@
       if (!sameDims(product, target))
         throw new Error("energy_balance term " + field.name + " gives " + describeDims(product.dims) +
           ", not energy (" + field.unit + " x " + carrier.unit + ")");
-      return {field: field.name, per_unit: carrier.name, factor: product.scale / target.scale};
+      // `carried`: the engine exchanges this term's energy between pair members through the
+      // field's declared capacity, so the exchange itself keeps it (to rounding).
+      return {field: field.name, per_unit: carrier.name, factor: product.scale / target.scale,
+        ...(spatial ? {carried: field.capacity === carrier.name} : {})};
     });
     return {unit: spec.unit, scope, relative, absolute, terms, source, kind: "terms"};
   }
@@ -497,10 +508,25 @@
       for (const field of writable)
         if (!["antisymmetric", "symmetric"].includes(field.symmetry))
           throw new Error("Pair fields require explicit symmetry");
+      // Optional per-field `capacity` (2026-12-16): a declared aux array whose product with
+      // the field is the quantity the pair exchanges (heat capacity for a temperature, volume
+      // for a concentration). The engine then divides each member's net receipt by its own
+      // capacity, so sum(capacity x field) is what the exchange keeps between unequal members.
+      for (const field of writable) {
+        if (field.capacity === undefined) continue;
+        if (field.symmetry !== "antisymmetric")
+          throw new Error("Pair field capacity applies to an antisymmetric (exchanged) field: " + field.name);
+        const carrier = contract.aux.find(a => a.name === field.capacity);
+        if (!carrier) throw new Error("Pair field capacity must be a declared aux array: " + field.capacity);
+        if (carrier.min !== undefined && carrier.min < 0)
+          throw new Error("Pair field capacity cannot be declared negative: " + field.capacity);
+      }
       // Persistent topology has a distinct pair-state commit contract; do not silently ignore it.
       for (const name of ["links", "pair_fields", "pair_state"])
         if (contract[name] !== undefined) throw new Error("Spatial process binding does not support " + name);
     } else if (contract.spatial !== undefined) throw new Error("Spatial declaration requires interact");
+    if (!spatial && writable.some(f => f.capacity !== undefined))
+      throw new Error("Field capacity applies to interact (pair exchange) bindings");
     // Whether an EMPTY population (every state array has zero elements) means
     // "nothing to change" is domain knowledge, so it is declared: "block"
     // (default) keeps the empty step invalid; "complete" commits a recorded no-op
@@ -610,6 +636,9 @@
       try {
         proposed = arrays(state, writable, null, contract.operation === "react", emptyCompletes);
         aux = arrays(state, contract.aux, proposed[writable[0].name].length, false, emptyCompletes);
+        for (const field of writable)
+          if (field.capacity !== undefined && aux[field.capacity].some(c => !(c > 0)))
+            throw new Error("Pair field capacity must be positive on every element: " + field.capacity);
         if (spatial) {
           const values = arrays(state, coordinates, proposed[writable[0].name].length, false);
           positions = Object.fromEntries(["x", "y", "z"].map(axis => [axis, values[contract.spatial.axes[axis]]]));
@@ -679,8 +708,9 @@
         ...(kinds || spatial || emptyStep ? {require_complete_selection: true} : {}),
         ...(emptyStep ? {report_empty_population: true} : {})};
       if (contract.operation !== "react")
-        spec.fields = writable.map(({name, min, max, symmetry}) => ({name,
-          ...(spatial ? {symmetry} : {}), ...(min !== undefined ? {min} : {}), ...(max !== undefined ? {max} : {})}));
+        spec.fields = writable.map(({name, min, max, symmetry, capacity}) => ({name,
+          ...(spatial ? {symmetry} : {}), ...(capacity !== undefined ? {capacity} : {}),
+          ...(min !== undefined ? {min} : {}), ...(max !== undefined ? {max} : {})}));
       else Object.assign(spec, {species: writable.map(f => f.name),
         channels: copy(contract.channels), conservation: copy(contract.conservation),
         ...(energy && energy.kind === "reaction" ? {report_channels: true} : {})});
@@ -741,7 +771,9 @@
           inferences: engine.inferenceCount, selection: engine.selection ? engine.selection.status : null});
       return {ran: true, accepted: true, contract_id: contract.id, error: null, engine,
         ...(balance ? {energy: {scope: energy.scope, unit: energy.unit, max_residual: balance.residual,
-          gross_exchange: balance.gross}} : {}),
+          gross_exchange: balance.gross,
+          // Between elements, every joule moved is lost by one member and gained by another.
+          ...(spatial ? {transported: balance.gross / 2} : {})}} : {}),
         ...(reaction ? {energy: {scope: energy.scope, unit: energy.unit, absorbed: reaction.absorbed,
           net_absorbed: reaction.total, uptake: reaction.uptake, released: reaction.released,
           per_channel: reaction.perChannel, supplied: reaction.supplied, max_excess: reaction.excess,

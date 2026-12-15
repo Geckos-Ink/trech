@@ -4326,7 +4326,8 @@ static JSValue jsHookReact(JSContext* ctx, JSValueConst /*this_val*/, int argc,
 //   ctx.interact({
 //     dt: 2e-15,
 //     fields: [{ name: "vx", symmetry: "antisymmetric", min, max },
-//              { name: "rho", symmetry: "symmetric" }],
+//              { name: "rho", symmetry: "symmetric" },
+//              { name: "temperature_k", capacity: "heat_capacity_j_k" }],
 //     state:  { vx: Float64Array, rho: Float64Array },   // mutated in place
 //     aux:    { mass: Float64Array },                    // read-only
 //     positions: { x: Float64Array, y: ..., z: ... },
@@ -4346,6 +4347,10 @@ static JSValue jsHookReact(JSContext* ctx, JSValueConst /*this_val*/, int argc,
 // facts are read as `a_<name>`/`b_<name>` and the geometry through the reserved
 // `r`, `dx/dy/dz`, `ux/uy/uz` and `dt`.  Whether a field is equal-and-opposite
 // or shared is the SCENARIO's declared invariant; the engine enforces it.
+// An antisymmetric field may name a `capacity` aux array: its stage outputs are
+// then the exchanged quantity (a heat flow in W for a temperature with a heat
+// capacity in J/K), and each member divides its net receipt by its own
+// capacity, so sum(capacity * field) is kept between unequal members.
 //
 // Same contract as the other operators: strict mode returns null and mutates
 // nothing, selection is contextual unless `models` overrides it, and every
@@ -4438,6 +4443,32 @@ static JSValue jsHookInteract(JSContext* ctx, JSValueConst /*this_val*/,
         }
       }
       JS_FreeValue(ctx, symVal);
+      // Optional `capacity`: a per-element aux fact (heat capacity, volume)
+      // whose product with this field is what the pair exchanges. Checked
+      // against the aux arrays once they are read.
+      JSValue capVal = JS_GetPropertyStr(ctx, entry, "capacity");
+      if (!JS_IsUndefined(capVal) && !JS_IsNull(capVal)) {
+        const char* capRaw = JS_IsString(capVal) ? JS_ToCString(ctx, capVal) : nullptr;
+        if (capRaw) {
+          field.capacity = capRaw;
+          JS_FreeCString(ctx, capRaw);
+        }
+        if (field.capacity.empty()) {
+          JS_FreeValue(ctx, capVal);
+          JS_FreeValue(ctx, entry);
+          JS_FreeValue(ctx, fieldsVal);
+          return JS_ThrowTypeError(ctx, "ctx.interact field capacity must name an aux array");
+        }
+      }
+      JS_FreeValue(ctx, capVal);
+      if (!field.capacity.empty() &&
+          field.symmetry != trech::ml::PairSymmetry::kAntisymmetric) {
+        JS_FreeValue(ctx, entry);
+        JS_FreeValue(ctx, fieldsVal);
+        return JS_ThrowTypeError(
+            ctx, "ctx.interact field \"%s\" capacity applies to an antisymmetric (exchanged) field only",
+            field.name.c_str());
+      }
       double bound = 0.0;
       JSValue minVal = JS_GetPropertyStr(ctx, entry, "min");
       if (!JS_IsUndefined(minVal) && JS_ToFloat64(ctx, &bound, minVal) == 0) {
@@ -4560,6 +4591,26 @@ static JSValue jsHookInteract(JSContext* ctx, JSValueConst /*this_val*/,
     }
   }
   JS_FreeValue(ctx, auxObj);
+  // A capacity-weighted field divides each member's net exchange by its own
+  // capacity: the capacity must be a complete aux array, finite and positive.
+  for (const trech::ml::PairElementField& field : request.fields) {
+    if (field.capacity.empty()) continue;
+    const auto it = std::find(request.auxNames.begin(), request.auxNames.end(), field.capacity);
+    if (it == request.auxNames.end()) {
+      releaseArrays();
+      return JS_ThrowTypeError(ctx, "ctx.interact field \"%s\" capacity \"%s\" is not an aux array covering every element",
+                               field.name.c_str(), field.capacity.c_str());
+    }
+    const std::size_t column = static_cast<std::size_t>(it - request.auxNames.begin());
+    for (std::size_t e = 0; e < request.elementCount; ++e) {
+      const double c = request.aux[e * request.auxNames.size() + column];
+      if (!std::isfinite(c) || c <= 0.0) {
+        releaseArrays();
+        return JS_ThrowRangeError(ctx, "ctx.interact capacity \"%s\" must be finite and positive (element %zu: %g)",
+                                  field.capacity.c_str(), e, c);
+      }
+    }
+  }
 
   // ---- positions (x/y/z arrays) -------------------------------------------
   JSValue positionsObj = JS_GetPropertyStr(ctx, spec, "positions");

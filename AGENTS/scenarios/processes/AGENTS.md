@@ -47,7 +47,18 @@ that is not that channel's delta (2026-12-09); an engine report without `element
 back to identifying the channel from the integer delta, refusing a delta two channels with
 different enthalpies share. The step reports
 absorbed/released energy per element and per channel, and with a source refuses absorption
-beyond source × dt; `-absorbed/dt` handed to a thermal binding's aux source couples the two. It is accounting, not a heat-transport law; no scenario declares it yet. C++ `ctx.operatorCatalog()`
+beyond source × dt; `-absorbed/dt` handed to a thermal binding's aux source couples the two.
+**Energy transport between elements (2026-12-16):** an `interact` binding's antisymmetric field
+may declare `capacity` (a declared aux array, never declared negative). The engine exchanges
+`capacity × field` between pair members and each member divides its own receipt by its own
+capacity, so a heat flow between cells of unequal heat capacity keeps energy. With
+`dimensional_check` the rate output must be unit(capacity) × unit(field)/s (W for K with J/K). A
+total-scope `energy_balance` term whose `per_unit` is the field's capacity is reported
+`carried: true`, and an accepted step reports `transported` (half the gross exchange: each joule
+leaves one member and enters another). A zero or negative capacity is `invalid_binding` before the
+engine runs. Without a capacity, a temperature exchange between unequal capacities creates energy
+and the total-scope balance refuses it (`energy_imbalance`, CTest `trech_process_energy`). It is
+accounting and transport bookkeeping, not a heat-transport law; no scenario declares it yet. C++ `ctx.operatorCatalog()`
 exposes detached role/kind/IO/load/training metadata without inference or RNG, including strict mode;
 catalog presence is not proof of compatible inputs or physical validity. Solution plans record
 their operator contracts in `hooks.inputs`; bound reports retain the raw report under `engine`.

@@ -20,8 +20,27 @@ dated record below, and queue its residuals in the same change.
 - **P2** · R3 · Contract extensions: persistent-link/pair-state bindings, process pins for separate loaders, artifact signatures. ([detail](#deep-reusable-js-process-libraries))
 - **P2** · R3 · Spatial process completion: empty populations for per-kind/spatial bindings and per-domain evidence that "no neighbour" means "no change". ([detail](#deep-reusable-js-process-libraries))
 - **P2** · R2 · Train composition/concentration-conditioned dissolution, thermal and phase-change operators from particle-derived context with labelled independent anchors. ([detail](#deep-reusable-js-process-libraries))
-- **P3** · R3 · Coupled thermal/latent energy, mass transport and 3D solution state; the `energy_balance` contract (2026-11-28) refuses steps whose sensible and latent energy do not balance, and `react` bindings account reaction enthalpy per channel and pass their heat to a thermal binding through an aux power source (2026-12-08), but nothing transports energy or mass between elements, and no recipe or furnace binding declares either contract (the engine names each element's fired channel since 2026-12-09); supersaturation, nucleation and reversible faceted growth; generalize the domain libraries across families. ([detail](#2026-11-28-coupled-energy-accounting))
+- **P3** · R3 · Coupled thermal/latent energy, mass transport and 3D solution state; the `energy_balance` contract (2026-11-28) refuses steps whose sensible and latent energy do not balance, `react` bindings account reaction enthalpy per channel and pass their heat to a thermal binding through an aux power source (2026-12-08; the engine names each element's fired channel since 2026-12-09), and `interact` bindings transport a capacity-weighted quantity between elements, keeping energy or solute amount between members of unequal capacity (2026-12-16). Still open: no recipe or furnace binding declares any of these contracts; only synthetic maps emit a heat or molar flow for a capacity-weighted field (no trained transport operator, no particle-derived conductance); a bound that clips a carried exchange breaks the balance and is refused rather than redistributed; supersaturation, nucleation and reversible faceted growth; generalize the domain libraries across families. ([detail](#2026-12-16-energy-transport-between-elements))
 - **gated** · R5 · Calibrated microscope-scale interface data (no calibrated 3D sequence is bundled; external data needed). ([detail](#deep-reusable-js-process-libraries))
+
+## 2026-12-16 energy transport between elements
+
+- [x] `ctx.interact` fields declare an optional per-element `capacity` (`PairElementField::capacity`,
+  `JsRuntime.cpp`): the pair's output is the exchanged quantity's flow (W for a temperature with a
+  heat capacity in J/K), accumulated with opposite signs, and each member divides its net receipt
+  by its own capacity. An undeclared, non-positive or shared-field capacity is refused before
+  inference (`invalidCapacities` in C++, a `TypeError`/`RangeError` at the JS boundary).
+- [x] `trech_process_operators.js` `interact` bindings declare `capacity` on antisymmetric fields
+  (a declared aux array, never declared negative), the dimensional audit expects the rate output in
+  unit(capacity) × unit(field)/s, a zero capacity is `invalid_binding` before the engine runs,
+  `energy_balance` terms are marked `carried`, and an accepted step reports `transported`.
+- [x] Validation: `trech_pair_interaction` (a light, a heavy and a medium cell keep `Σ C T` to
+  1e-12 relative where the plain exchange creates energy; a volume-weighted concentration keeps the
+  solute amount; refusals), `trech_process_energy` through the real `ctx.interact` (cells at 400,
+  300, 350 K with 10, 1000, 50 J/K move 75 J and end at 395, 300.075, 349.5 K; the plain
+  temperature exchange is refused as `energy_imbalance`; strict mode moves nothing) and the Lean
+  pair in [the formal roadmap](../../engine/formal/ROADMAP.md#capacity-weighted-exchange-2026-12-16).
+  Synthetic conductance: this tests transport bookkeeping, not a heat-transport law.
 
 ## 2026-12-03 the solution library audits its units
 

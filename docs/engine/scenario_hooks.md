@@ -916,7 +916,24 @@ load. Changing either after startup requires a restart.
   double-counted when it also falls inside the cutoff; a symmetry-declared contribution applies the
   *same double* to both members, so an antisymmetric field's pair exchange cancels exactly;
   contributions accumulate and are applied once at the end, so no member sees a half-updated
-  neighbour. Self-pairs/out-of-range links (`invalidLinks`), repeats (`duplicateLinks`) and a
+  neighbour.
+
+  **Exchange through a capacity** (2026-12-16). Exchanging a temperature with opposite signs keeps
+  the sum of temperatures, which is not energy when the two members hold different heat
+  capacities: a 10 J/K cell and a 1000 J/K cell that each move 1 K create 990 J. An antisymmetric
+  field may therefore name a per-element `capacity` aux array,
+  `{ name: "temperature_k", symmetry: "antisymmetric", capacity: "heat_capacity_j_k" }`. Its
+  `d_<field>_dt` output is then the exchanged quantity's flow (a heat flow in W), accumulated with
+  opposite signs as before, and each member divides its own net receipt by its own capacity. The
+  exchange then keeps `Σ capacity × field` (the energy; with a volume capacity and a
+  concentration, the amount of solute). Example: cells at 400, 300 and 350 K with 10, 1000 and
+  50 J/K, a 2 W/K pair conductance and `dt` 0.25 s end at 395, 300.075 and 349.5 K, and their
+  total energy is unchanged. The capacity must be an aux array covering every element, finite and
+  positive, on an antisymmetric field; anything else throws before inference. The Lean pair is
+  `Trech.Methods.PairInteraction.capacity_receipts_preserve_weighted_sum`
+  ([formal laws](formal_laws.md)).
+
+  Self-pairs/out-of-range links (`invalidLinks`), repeats (`duplicateLinks`) and a
   budget-truncated search (`neighborPairsSkipped`, `neighborPairsTruncated`) are reported rather
   than dropped quietly. Honest accounting: **pairs × stages** inferences are added to
   `hook_predict_count`.

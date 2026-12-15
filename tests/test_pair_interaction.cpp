@@ -738,6 +738,91 @@ int main() {
            "no evidence and no learned arbiter: byte-identical pair results");
   }
 
+  // --- capacity-weighted exchange (2026-12-16) ------------------------------
+  // A heat flow between a light and a heavy cell: the stage output is a power
+  // (W), and each member converts its net receipt with its own heat capacity.
+  // Plain antisymmetric temperature exchange keeps sum(T), which with unequal
+  // capacities creates energy; the weighted exchange keeps sum(C T) instead.
+  {
+    // q = 2 W/K * (T_b - T_a): a conductance times the temperature difference.
+    auto model = makeLinear("pi_heat_flow.json", {"a_temperature_k", "b_temperature_k"},
+                            {"d_temperature_k_dt"}, {{-2.0, 2.0}}, {0.0});
+    PairInteraction op;
+    op.addStage("heat_flow", DimensionScale::kMicro, model.get());
+    PairInteractionRequest req;
+    req.elementCount = 4;
+    req.fields.push_back({"temperature_k", PairSymmetry::kAntisymmetric, 0.0, 1e9});
+    req.auxNames = {"heat_capacity_j_k"};
+    req.aux = {10.0, 1000.0, 50.0, 7.0};  // element 3 is out of range
+    req.state = {400.0, 300.0, 350.0, 999.0};
+    req.positions = {0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 2.0, 0.0, 0.0, 9.0, 0.0, 0.0};
+    req.cutoff = 1.5;  // pairs (0,1) and (1,2): element 1 exchanges with both
+    req.dt = 0.25;
+    auto energy = [&](const std::vector<double>& state) {
+      double total = 0.0;
+      for (std::size_t e = 0; e < req.elementCount; ++e) total += req.aux[e] * state[e];
+      return total;
+    };
+    auto sum = [](const std::vector<double>& state) {
+      return state[0] + state[1] + state[2] + state[3];
+    };
+    const PairInteractionResult plain = op.interact(req);
+    expect(plain.ran && plain.pairCount == 2, "plain exchange ran over both pairs");
+    expect(approx(sum(plain.state), sum(req.state), 1e-9),
+           "plain antisymmetric exchange keeps the sum of temperatures");
+    expect(std::abs(energy(plain.state) - energy(req.state)) > 100.0,
+           "with unequal heat capacities, the plain exchange does not keep energy");
+
+    req.fields[0].capacity = "heat_capacity_j_k";
+    const PairInteractionResult weighted = op.interact(req);
+    expect(weighted.ran && weighted.invalidCapacities == 0, "capacity-weighted exchange ran");
+    // q01 = 2*(300-400) = -200 W, q12 = 2*(350-300) = 100 W; dt 0.25.
+    // Element 0 receives -200 W -> -50 J / 10 J/K = -5 K; element 1, colder than both
+    // neighbours, +200 + 100 = +300 W -> +75 J / 1000 J/K = +0.075 K; element 2 -100 W ->
+    // -25 J / 50 J/K = -0.5 K.
+    expect(approx(weighted.state[0], 395.0) && approx(weighted.state[1], 300.075) &&
+               approx(weighted.state[2], 349.5),
+           "each member divides its net heat receipt by its own heat capacity");
+    expect(weighted.state[3] == req.state[3], "an element no pair touched is bit-identical");
+    expect(std::abs(energy(weighted.state) - energy(req.state)) <= 1e-12 * energy(req.state),
+           "capacity-weighted exchange keeps sum(C T) to rounding");
+
+    // Mass transport through the same mechanism: a concentration with a volume
+    // capacity keeps the amount sum(V c).
+    PairInteractionRequest solute = req;
+    solute.fields[0] = {"concentration_mol_l", PairSymmetry::kAntisymmetric, 0.0, 1e9};
+    solute.fields[0].capacity = "volume_l";
+    solute.auxNames = {"volume_l"};
+    solute.aux = {0.5, 2.0, 0.25, 1.0};
+    solute.state = {1.0, 0.2, 0.6, 3.0};
+    auto molar = makeLinear("pi_molar_flow.json", {"a_concentration_mol_l", "b_concentration_mol_l"},
+                            {"d_concentration_mol_l_dt"}, {{-0.3, 0.3}}, {0.0});
+    PairInteraction diffuse;
+    diffuse.addStage("molar_flow", DimensionScale::kMicro, molar.get());
+    const PairInteractionResult moved = diffuse.interact(solute);
+    double before = 0.0, after = 0.0;
+    for (std::size_t e = 0; e < 4; ++e) {
+      before += solute.aux[e] * solute.state[e];
+      after += solute.aux[e] * moved.state[e];
+    }
+    expect(moved.ran && std::abs(after - before) <= 1e-15 * 8 && moved.state[0] < solute.state[0],
+           "a volume-weighted concentration exchange keeps the amount of solute");
+
+    // Refusals: an undeclared capacity, a non-positive capacity, a shared field.
+    PairInteractionRequest missing = req;
+    missing.fields[0].capacity = "mass_kg";
+    const PairInteractionResult noAux = op.interact(missing);
+    expect(!noAux.ran && noAux.invalidCapacities == 1 && noAux.state == req.state,
+           "a capacity that is not an aux fact refuses the request");
+    PairInteractionRequest zero = req;
+    zero.aux[2] = 0.0;
+    const PairInteractionResult noCap = op.interact(zero);
+    expect(!noCap.ran && noCap.invalidCapacities == 1, "a zero capacity refuses the request");
+    PairInteractionRequest shared = req;
+    shared.fields[0].symmetry = PairSymmetry::kSymmetric;
+    expect(op.interact(shared).invalidCapacities == 1, "a capacity on a shared field refuses the request");
+  }
+
   if (failures == 0) {
     std::printf("test_pair_interaction: OK\n");
   }

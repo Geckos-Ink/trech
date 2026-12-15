@@ -154,6 +154,20 @@
       "conformance": {"test": "tests/test_formal_laws.cpp", "checks": ["pair.antisymmetric_exchange", "pair.exchange_conserves_total"]}
     },
     {
+      "id": "pair.capacity_exchange_conserves_weighted_total",
+      "role": "invariant",
+      "statement": "Over the reals, an antisymmetric pair field that names a nonzero per-element capacity keeps the capacity-weighted total: each member divides its net receipt by its own capacity, and the receipts of an antisymmetric exchange sum to zero.",
+      "lean": {
+        "file": "formal/Trech/Methods/PairInteraction.lean",
+        "declarations": [
+          "Trech.Methods.PairInteraction.capacity_exchange_preserves_weighted_sum",
+          "Trech.Methods.PairInteraction.capacity_receipts_preserve_weighted_sum"
+        ]
+      },
+      "classic": [{"path": "src/ml/PairInteraction.cpp", "cites": "Trech.Methods.PairInteraction.capacity_exchange_preserves_weighted_sum"}],
+      "conformance": {"test": "tests/test_formal_laws.cpp", "checks": ["pair.capacity_weighted_exchange", "pair.capacity_conserves_weighted_total"]}
+    },
+    {
       "id": "arbiter.squared_score_proper",
       "role": "method_property",
       "statement": "Over any weighted sample the squared score sum w (x - p)^2 equals the mean's score plus (sum w)(m - p)^2, so the weighted mean minimises it (strictly for positive weight); log(error + floor) with floor > 0 keeps the order of nonnegative errors.",
