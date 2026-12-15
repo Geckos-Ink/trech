@@ -19,11 +19,25 @@ std::string readBytes(const std::string& path) {
   return buffer.str();
 }
 
+nlohmann::json tallyJson(const HookInitTallies& init) {
+  nlohmann::json out = {{"dispatched", init.dispatched},
+                        {"patch_count", init.patchCount},
+                        {"ignored_patch_paths", init.ignoredPatchPaths},
+                        {"emit_count", init.emitCount},
+                        {"emit_dropped_count", init.emitDroppedCount},
+                        {"predict_count", init.predictCount},
+                        {"predict_out_of_domain_count", init.outOfDomainCount}};
+  if (init.nonFiniteStepCount > 0) out["non_finite_step_count"] = init.nonFiniteStepCount;
+  return out;
+}
+
+}  // namespace
+
 // Per-file SHA-256 of the bytes the evaluation read, and one digest over (path relative to
 // the entry directory, digest) pairs in load order, so the identity is the same on any machine
 // with the same files. TRECH_READ_JSON data files are listed apart and join the digest after
 // the script sources.
-nlohmann::json sourceIdentity(const std::string& entry, const std::vector<JsSourceDigest>& files) {
+nlohmann::json scenarioSourceIdentity(const std::string& entry, const std::vector<JsSourceDigest>& files) {
   const auto base = std::filesystem::absolute(entry).lexically_normal().parent_path();
   nlohmann::json sources = nlohmann::json::array();
   nlohmann::json data = nlohmann::json::array();
@@ -42,20 +56,6 @@ nlohmann::json sourceIdentity(const std::string& entry, const std::vector<JsSour
   if (!data.empty()) identity["data"] = data;
   return identity;
 }
-
-nlohmann::json tallyJson(const HookInitTallies& init) {
-  nlohmann::json out = {{"dispatched", init.dispatched},
-                        {"patch_count", init.patchCount},
-                        {"ignored_patch_paths", init.ignoredPatchPaths},
-                        {"emit_count", init.emitCount},
-                        {"emit_dropped_count", init.emitDroppedCount},
-                        {"predict_count", init.predictCount},
-                        {"predict_out_of_domain_count", init.outOfDomainCount}};
-  if (init.nonFiniteStepCount > 0) out["non_finite_step_count"] = init.nonFiniteStepCount;
-  return out;
-}
-
-}  // namespace
 
 LabScriptHost::LabScriptHost(std::string experimentPath,
                              const std::vector<std::string>& cliOverrides, bool strictConfig)
@@ -123,7 +123,7 @@ LabScriptCandidate LabScriptHost::prepare(const nlohmann::json& changes) const {
     candidate.init.nonFiniteStepCount = static_cast<int>(report.nonFiniteStepCount);
   } catch (...) {
     // The failed generation's identity: the sources its evaluation read before it stopped.
-    lastAttempt_.identity = sourceIdentity(experimentPath_, candidate.runtime->sourceDigests());
+    lastAttempt_.identity = scenarioSourceIdentity(experimentPath_, candidate.runtime->sourceDigests());
     lastAttempt_.identity["generation"] = generation_ + 1;
     lastAttempt_.identity["parameter_overrides"] = candidate.parameters;
     throw;
@@ -135,7 +135,7 @@ LabScriptCandidate LabScriptHost::prepare(const nlohmann::json& changes) const {
 void LabScriptHost::commit(LabScriptCandidate candidate, const std::string& trigger) {
   if (!candidate.runtime) throw std::invalid_argument("lab script candidate has no runtime");
   const auto digests = candidate.runtime->sourceDigests();
-  auto identity = sourceIdentity(experimentPath_, digests);
+  auto identity = scenarioSourceIdentity(experimentPath_, digests);
   active_->swap(*candidate.runtime);
   parameters_ = std::move(candidate.parameters);
   registeredHooks_ = candidate.config.hooks.registered;

@@ -60,6 +60,9 @@ nlohmann::json failureRecord(const ProvenanceRecord& record) {
   if (!record.labScriptJson.empty()) {
     j["lab_script"] = nlohmann::json::parse(record.labScriptJson);
   }
+  if (!record.scenarioSourcesJson.empty()) {
+    j["scenario_sources"] = nlohmann::json::parse(record.scenarioSourcesJson);
+  }
   if (!record.pubchemInputsJson.empty()) {
     j["pubchem_inputs"] = nlohmann::json::parse(record.pubchemInputsJson);
   }
@@ -196,6 +199,9 @@ void ProvenanceWriter::write(const ProvenanceRecord& record) const {
   }
   if (!record.labScriptJson.empty()) {
     j["lab_script"] = nlohmann::json::parse(record.labScriptJson);
+  }
+  if (!record.scenarioSourcesJson.empty()) {
+    j["scenario_sources"] = nlohmann::json::parse(record.scenarioSourcesJson);
   }
   if (!record.pubchemInputsJson.empty()) {
     j["pubchem_inputs"] = nlohmann::json::parse(record.pubchemInputsJson);

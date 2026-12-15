@@ -90,6 +90,22 @@ part of `config_json`: two batches can share a `config_hash` and still run diffe
 
 Example: `{"entry":"examples/lab/live_hook_tuning.js","generation":2,"trigger":"params","parameter_overrides":{"edep_threshold_mev":0.1},"sources":[{"path":"live_hook_tuning.js","sha256":"…"}],"sources_sha256":"…"}`.
 
+### Scenario sources of a run
+
+`scenario_sources` (object, 2026-12-16) appears on the `run_start`, `run_end` and `run_failed`
+records of a `trech run` of a JavaScript scenario. It is the same identity as `lab_script`
+without the lab fields: `entry`, `sources`, `data` (only when the scenario read any) and
+`sources_sha256`. A lab records `lab_script` instead and omits this key. Why it matters: hook code
+is not part of `config_json`, so a `config_hash` alone cannot tell two runs of different hook
+code apart; `sources_sha256` can. `run_start` lists what the evaluation and `onInit` read;
+`run_end` adds files a hook read later, and `run_failed` lists what was read before the failure.
+`trech-ml harvest` reuses a finished run only while every listed file keeps its bytes
+([harvests](../inference/ml_models.md#harvests-the-engine-runs-a-model-learns-from)).
+
+Example: a scenario that includes `lib/helper.js` and reads `table.json` records
+`{"entry":"/work/main.js","sources":[{"path":"main.js","sha256":"…"},{"path":"lib/helper.js","sha256":"…"}],"data":[{"path":"table.json","sha256":"…"}],"sources_sha256":"…"}`.
+Editing only `lib/helper.js` changes its `sha256` and `sources_sha256`, not `config_hash`.
+
 ## trech_provenance.jsonl
 
 Each run emits at least two records (`run_start`, `run_end`); a run that is refused or fails
@@ -287,6 +303,9 @@ A `trech run` that stops before Geant4 writes any provenance record appends one 
 record and exits 1. Before 2026-11-27 such a run left no provenance at all. Runs that already wrote a
 record (`run_start`/`run_end`, including a hook that throws during the run, or
 `geometry_refused`) never add one.
+
+A `trech run` record carries `scenario_sources` (2026-12-16): the files its evaluation read before
+it stopped ([scenario sources](#scenario-sources-of-a-run)).
 
 `trech lab` writes it too (2026-12-01), when a session stops before any batch wrote a record:
 its scenario failed to evaluate, its config did not parse, `onInit` threw, or Geant4 refused the

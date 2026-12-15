@@ -511,6 +511,12 @@ if (TRECH_ENABLE_GEANT4 AND Python3_Interpreter_FOUND)
     COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/test_run_failure_provenance.py"
       "$<TARGET_FILE:trech>")
   set_tests_properties(trech_run_failure_provenance PROPERTIES TIMEOUT 400)
+  # A `trech run` names the JavaScript it evaluated (scenario_sources): includes, read data, the
+  # source digest, its edit sensitivity and the run_failed record.
+  add_test(NAME trech_scenario_sources_provenance
+    COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/test_scenario_sources_provenance.py"
+      "$<TARGET_FILE:trech>")
+  set_tests_properties(trech_scenario_sources_provenance PROPERTIES TIMEOUT 300)
   # Provenance names the PubChem cache records a script read (pubchem_inputs), in the validation
   # suite's snapshot shape and digest.
   add_test(NAME trech_pubchem_provenance

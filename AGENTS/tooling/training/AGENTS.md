@@ -252,7 +252,11 @@ Harvests (2026-12-14): `TRECH_ML.defineHarvest` (`trech_ml_harvest_definition_v1
 scenario × `params` grid × seeds into runs with `run_hash`/`harvest_hash` (fnv1a64 of canonical
 JSON) and `dirs`; `Orchestrator.harvest` runs `trech run` per run straight into its directory
 behind a `harvest_run.json` marker (`running` → `complete` with scenario SHA-256 and provenance
-`config_hash`), resumes by run hash (an edited grid relocates finished runs via `.relocate/`;
+`config_hash`, plus `scenario_sources` copied from the run's provenance since 2026-12-16),
+resumes by run hash while the scenario and every recorded source/data file keep their bytes
+(`changedSource`; a marker without `scenario_sources`, from an older engine, falls back to the
+scenario bytes and is reported `source_check: "scenario_bytes"`; a rerun names the changed file in
+`rerun_because`) (an edited grid relocates finished runs via `.relocate/`;
 dropped ones stay or move to `stale/`, never deleted), refuses foreign directories, keeps a
 failed run as `.failed`, and on cancel removes only the unfinished run; the manifest is
 `<output>/harvest_manifest.json` (`trech_ml_harvest_v1`). The binary comes from `--trech`,

@@ -295,14 +295,22 @@ TRECH_ML.defineModel({ name: "deposit_probe", /* … */ training: { runs: h.dirs
   `trech_provenance.jsonl` names where it lives. Each directory gets a `harvest_run.json`
   marker (`trech_ml_harvest_run_v1`): `running` while `trech` works, then `complete` with the
   harvest, run hash, values, seed, the scenario file's SHA-256, the provenance `config_hash`, the
-  full command and timestamps. `<output>/harvest_manifest.json` (`trech_ml_harvest_v1`) lists
+  run's `scenario_sources` (every JavaScript file it evaluated and every `TRECH_READ_JSON` file it
+  read, each with its SHA-256, copied from its provenance), the full command and timestamps. `<output>/harvest_manifest.json` (`trech_ml_harvest_v1`) lists
   every run and the outcome. The binary is `--trech <path>` (or a JSON array such as
   `'["node","fake.cjs"]'`), else `$TRECH_BIN`, else the newer of `build/rel/trech` and
   `build/dev/trech`.
-- **Resuming.** Running it again reuses each finished run whose marker has the same run hash
-  and the same scenario bytes: `0 run(s) ran, 4 reused`. Editing the file reruns only what
-  changed. Adding a value to an axis renumbers the grid; finished runs move to their new names
-  rather than running again. A changed scenario file reruns everything.
+- **Resuming.** Running it again reuses each finished run whose marker has the same run hash,
+  the same scenario bytes and, since 2026-12-16, the same bytes in every file the run included
+  (`TRECH_INCLUDE`) or read (`TRECH_READ_JSON`): `0 run(s) ran, 4 reused`. Editing the harvest
+  file reruns only what changed. Adding a value to an axis renumbers the grid; finished runs move
+  to their new names rather than running again. A changed scenario file, or a changed file it
+  includes or reads, reruns every run that used it, and says which file:
+  `probe-000 {"edep_threshold_mev":0.3} seed 5 (rerun: observer_lib.js changed)`; the manifest
+  entry carries `rerun_because`. Saving a file with the same bytes changes nothing. Each reused
+  entry records how it was checked, `source_check: "sources"`; a run made by an engine older than
+  2026-12-16 recorded no source list and is checked by the scenario bytes alone
+  (`"scenario_bytes"`), so delete such runs after editing an included file.
 - **Nothing finished is deleted.** A finished run that the edited grid no longer names stays
   where it is, or moves to `<output>/stale/<name>-<hash>` when its name is needed; the manifest
   lists such runs under `stale`. A directory that is not this harvest's (no marker, or another
@@ -595,11 +603,10 @@ needs `numpy`, and `torch` for MLPs. `tools/torch` is put on `PYTHONPATH`.
 ## Limits
 
 - A harvest runs its `trech run`s one after another on this machine; there is no parallel or
-  remote execution yet. Resuming compares the scenario file's bytes, not the files it includes or
-  reads (`TRECH_INCLUDE`, `TRECH_READ_JSON`): after editing only an included file, delete the
-  runs or change the harvest. The marker's `config_hash` records the composed config each run
-  used, so such a mismatch can be found afterwards. Inference jobs are not editable
-  descriptions yet.
+  remote execution yet. Resuming sees the files the run's JavaScript included or read, not files
+  it reached through another channel (PubChem cache records, model checkpoints it loaded by path,
+  the `trech` binary itself): after changing one of those, delete the runs or change the
+  harvest. Inference jobs are not editable descriptions yet.
 
 - Only `generic_surrogate_v1/v2/v3` JSON (+ TorchScript twin) checkpoints are stored. Stratifier,
   optics-ridge and other loader formats are not registered yet.

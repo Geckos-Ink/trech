@@ -18,6 +18,7 @@
 #include "trech/core/Config.hpp"
 #include "trech/js/DeterministicMath.h"
 #include "trech/js/JsRuntime.hpp"
+#include "trech/js/LabScriptHost.hpp"
 #include "trech/ml/FeaturePipeline.hpp"
 #include "trech/ml/OnlineEventStats.hpp"
 #include "trech/ml/Stratifier.hpp"
@@ -121,6 +122,16 @@ std::string resolveGeant4Version() {
 
 bool isMasterRunAction() {
   return G4Threading::IsMasterThread();
+}
+
+// `scenario_sources` of a `trech run` of a JavaScript scenario: what the evaluation and the hooks
+// have read so far (a hook's TRECH_READ_JSON joins at run end). Labs record `lab_script` instead.
+std::string scenarioSourcesJson(const RunOptions& options, const std::string& labScriptJson) {
+  if (!labScriptJson.empty() || !options.hookRuntime || options.command != CliCommand::Run ||
+      options.experimentPath.empty()) {
+    return {};
+  }
+  return scenarioSourceIdentity(options.experimentPath, options.hookRuntime->sourceDigests()).dump();
 }
 
 std::string normalizeDeterminismMode(std::string mode) {
@@ -915,6 +926,7 @@ void TrechRunAction::BeginOfRunAction(const G4Run* run) {
   record.modelsLoaded = options_.modelsLoaded;
   record.modelArtifactsJson = options_.modelArtifactsJson;
   record.labScriptJson = activeLabScriptJson_;
+  record.scenarioSourcesJson = scenarioSourcesJson(options_, activeLabScriptJson_);
   if (options_.hookRuntime) record.pubchemInputsJson = options_.hookRuntime->pubchemInputsJson();
   record.precisionProfile = cfg_.precision.profile;
   record.precisionAxisCount = static_cast<int>(cfg_.precision.axes.size());
@@ -2087,6 +2099,7 @@ void TrechRunAction::EndOfRunAction(const G4Run* run) {
   record.modelsLoaded = options_.modelsLoaded;
   record.modelArtifactsJson = options_.modelArtifactsJson;
   record.labScriptJson = activeLabScriptJson_;
+  record.scenarioSourcesJson = scenarioSourcesJson(options_, activeLabScriptJson_);
   if (options_.hookRuntime) record.pubchemInputsJson = options_.hookRuntime->pubchemInputsJson();
   record.precisionProfile = cfg_.precision.profile;
   record.precisionAxisCount = static_cast<int>(cfg_.precision.axes.size());

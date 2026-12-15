@@ -83,6 +83,10 @@ struct ProvenanceRecord {
   // Scenario-backed lab: canonical JSON naming the hook script generation, its source hash
   // and TRECH_VALUE overrides for this batch (`lab_script`). Empty (and absent) otherwise.
   std::string labScriptJson;
+  // `trech run` of a JavaScript scenario: the same source identity (entry, sources, data,
+  // sources_sha256) as `lab_script`, written as `scenario_sources`, because hook code is not
+  // part of config_json. Empty (and absent) for labs, which record `lab_script`, and config runs.
+  std::string scenarioSourcesJson;
   // PubChem cache records the script read (`pubchem_inputs`, trech_pubchem_input_snapshot_v1).
   // Empty (and absent) when it read none.
   std::string pubchemInputsJson;

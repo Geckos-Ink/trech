@@ -158,6 +158,57 @@ test('trech-ml harvest runs every grid point with provenance, then resumes inste
   }
 });
 
+test('resume reruns a run whose included or read files changed, not only its scenario', async () => {
+  const root = tmp();
+  write(root, 'scenarios/lib/material.js', 'const K = 1;\n');
+  write(root, 'scenarios/table.json', '{"k": 1}\n');
+  write(root, 'scenarios/probe.js', 'TRECH_INCLUDE("lib/material.js");\nconst t = TRECH_READ_JSON("table.json");\n');
+  const ml = library();
+  const h = ml.defineHarvest({ name: 'probe', scenario: 'scenarios/probe.js', output: 'runs/probe', params: { a: [1, 2] }, seeds: [7] });
+  const log = path.join(root, 'trech.log');
+  process.env.FAKE_TRECH_LOG = log;
+  try {
+    const first = await orchestrator(root).harvest(h);
+    eq([first.ran, first.reused], [2, 0]);
+    const marker = JSON.parse(fs.readFileSync(path.join(root, h.runs[0].dir, HARVEST_RUN_FILE), 'utf8'));
+    eq(marker.scenario_sources.sources.map((s) => s.path), ['probe.js', 'lib/material.js'], 'the marker keeps the evaluated sources');
+    eq(marker.scenario_sources.data.map((s) => s.path), ['table.json']);
+
+    const same = await orchestrator(root).harvest(h);
+    eq([same.ran, same.reused], [0, 2]);
+    eq(same.runs.map((r) => r.source_check), ['sources', 'sources']);
+
+    // Only an included file changed: the scenario's own bytes are the same, yet every run reruns.
+    fs.appendFileSync(path.join(root, 'scenarios/lib/material.js'), 'const K2 = 2;\n');
+    const events = [];
+    const included = await orchestrator(root, events).harvest(h);
+    eq([included.ran, included.reused], [2, 0]);
+    eq(included.runs.map((r) => r.rerun_because), ['lib/material.js changed', 'lib/material.js changed']);
+    assert.ok(events.some((e) => e.event === 'progress' && /rerun: lib\/material\.js changed/.test(e.message)));
+
+    // A data file the scenario reads counts too; touching it with the same bytes does not.
+    fs.writeFileSync(path.join(root, 'scenarios/table.json'), '{"k": 1}\n');
+    eq([(await orchestrator(root).harvest(h)).ran], [0], 'same bytes: reused');
+    fs.writeFileSync(path.join(root, 'scenarios/table.json'), '{"k": 2}\n');
+    const data = await orchestrator(root).harvest(h);
+    eq([data.ran, data.runs[0].rerun_because], [2, 'table.json changed']);
+    assert.equal(calls(log).length, 6);
+
+    // Runs from an engine that records no sources fall back to the scenario's bytes.
+    fs.rmSync(path.join(root, 'runs'), { recursive: true });
+    process.env.FAKE_TRECH_NO_SOURCES = '1';
+    await orchestrator(root).harvest(h);
+    delete process.env.FAKE_TRECH_NO_SOURCES;
+    fs.appendFileSync(path.join(root, 'scenarios/lib/material.js'), 'const K3 = 3;\n');
+    const old = await orchestrator(root).harvest(h);
+    eq([old.ran, old.reused], [0, 2]);
+    eq(old.runs.map((r) => r.source_check), ['scenario_bytes', 'scenario_bytes']);
+  } finally {
+    delete process.env.FAKE_TRECH_LOG;
+    delete process.env.FAKE_TRECH_NO_SOURCES;
+  }
+});
+
 test('a harvest refuses foreign directories and keeps a failed run for inspection', async () => {
   const { root, file } = project(GRID);
   const h = evaluate(file).harvests[0];

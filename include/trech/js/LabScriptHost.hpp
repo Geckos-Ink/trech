@@ -15,6 +15,13 @@
 
 namespace trech {
 
+// The identity of the JavaScript an evaluation read (`lab_script`, and `scenario_sources` on
+// `trech run` provenance): `entry`, every evaluated source in load order as {path, sha256} with
+// `path` relative to the entry file's directory, TRECH_READ_JSON files as `data`, and
+// `sources_sha256` over the (path, sha256) pairs, so equal values mean the same code and data on
+// any machine.
+nlohmann::json scenarioSourceIdentity(const std::string& entry, const std::vector<JsSourceDigest>& files);
+
 // A scenario evaluated beside the active one, ready to replace it.
 struct LabScriptCandidate {
   std::unique_ptr<JsRuntime> runtime;

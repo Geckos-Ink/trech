@@ -67,6 +67,25 @@ function sha256File(file) {
   return 'sha256:' + require('node:crypto').createHash('sha256').update(fs.readFileSync(file)).digest('hex');
 }
 
+// The JavaScript a run evaluated, from its provenance (`scenario_sources`, written by `trech run`
+// since 2026-12-16): entry, sources and TRECH_READ_JSON data as {path, sha256}, paths relative to
+// the scenario's directory. The run_end record wins (hooks may read data after run_start); null
+// for provenance from an older engine, a lab, or a run that wrote none.
+function provenanceSources(runDir) {
+  let text;
+  try { text = fs.readFileSync(path.join(runDir, 'trech_provenance.jsonl'), 'utf8'); } catch (_) { return null; }
+  let found = null;
+  for (const line of text.split('\n')) {
+    if (!line.trim()) continue;
+    try {
+      const record = JSON.parse(line);
+      const s = record.scenario_sources;
+      if (s && Array.isArray(s.sources)) found = s;
+    } catch (_) { /* unreadable line */ }
+  }
+  return found;
+}
+
 // The configuration identity a run's provenance records (first record's `config_hash`, or a hash
 // of its `config_json` for older/synthetic provenance), mirroring validate_model._provenance_hash.
 // null when the run has no readable provenance.
@@ -594,7 +613,9 @@ class Orchestrator {
   // Run a harvest: one `trech run` per grid point, straight into its directory (so the run's own
   // provenance names where it lives), behind a `harvest_run.json` marker that says `running`
   // until `trech` exits 0 and `complete` after. A finished run whose marker carries the same run
-  // hash and scenario bytes is reused, not run again (resume), and moved to its new directory when
+  // hash and scenario bytes, and whose recorded sources (every file its `trech run` included or
+  // read, from the run's provenance) still have the same bytes, is reused, not run again
+  // (resume), and moved to its new directory when
   // an edited grid renumbered it. A finished run of this harvest that the grid no longer names is
   // never deleted: it moves to `<output>/stale/` when its name is needed, and the manifest lists
   // every such run as `stale`. A directory with this harvest's marker but no reusable finished run
@@ -622,7 +643,25 @@ class Orchestrator {
     };
     const total = harvest.runs.length;
     const wanted = new Map(harvest.runs.map((r) => [r.run_hash, r]));
-    const ours = (marker) => marker && marker.harvest === harvest.name && marker.status === 'complete' && marker.scenario_sha256 === scenarioSha;
+    // Include-aware resume (2026-12-16): a finished run whose marker carries the sources its
+    // `trech run` evaluated (`scenario_sources`, from its provenance) is reusable only while every
+    // one of them, and every TRECH_READ_JSON data file, still has the bytes it read. A marker from
+    // an older engine has no source list and falls back to the scenario file's bytes alone.
+    const scenarioDir = path.dirname(scenario);
+    const digests = new Map();
+    const currentSha = (file) => {
+      if (!digests.has(file)) digests.set(file, fs.existsSync(file) ? sha256File(file).replace(/^sha256:/, '') : null);
+      return digests.get(file);
+    };
+    const changedSource = (marker) => {
+      const recorded = marker.scenario_sources;
+      if (!recorded) return null;
+      for (const item of recorded.sources.concat(recorded.data || []))
+        if (currentSha(path.resolve(scenarioDir, item.path)) !== item.sha256) return item.path;
+      return null;
+    };
+    const ours = (marker) => marker && marker.harvest === harvest.name && marker.status === 'complete' &&
+      marker.scenario_sha256 === scenarioSha && changedSource(marker) === null;
     // Finished runs of this harvest sitting under another name move aside first, so a renumbered
     // grid can swap names without overwriting a run it still wants.
     const relocate = path.join(outputDir, '.relocate');
@@ -662,13 +701,19 @@ class Orchestrator {
           { run: run.name, index: run.index, relocated_from: marker.run }), null, 2) + '\n');
       }
       if (ours(marker) && marker.run_hash === run.run_hash) {
-        manifest.runs.push(Object.assign(entry, { status: 'reused', config_hash: marker.config_hash || null },
+        const check = marker.scenario_sources ? 'sources' : 'scenario_bytes';
+        manifest.runs.push(Object.assign(entry, { status: 'reused', config_hash: marker.config_hash || null, source_check: check },
           movedFrom ? { relocated_from: movedFrom } : {}));
         manifest.reused += 1;
-        this.emit({ event: 'progress', done: run.index, total, message: run.name + ' reused (same run hash and scenario bytes)' +
+        this.emit({ event: 'progress', done: run.index, total, message: run.name + ' reused (same run hash and ' +
+          (check === 'sources' ? 'the same bytes in every evaluated source' : 'scenario bytes; its run recorded no source list') + ')' +
           (movedFrom ? ', moved from ' + movedFrom : '') });
         continue;
       }
+      // A finished run of this point whose evaluated sources changed since: say which, then rerun.
+      const changed = marker && marker.harvest === harvest.name && marker.status === 'complete' &&
+        marker.run_hash === run.run_hash ? (marker.scenario_sha256 !== scenarioSha ? harvest.scenario : changedSource(marker)) : null;
+      if (changed) entry.rerun_because = changed + ' changed';
       if (fs.existsSync(dir) && !(marker && marker.harvest === harvest.name)) {
         save('failed');
         throw new Error('harvest ' + harvest.name + ': ' + run.dir + ' exists and is not a run of this harvest; move it or change output');
@@ -684,7 +729,8 @@ class Orchestrator {
       fs.rmSync(dir, { recursive: true, force: true });
       fs.mkdirSync(dir, { recursive: true });
       fs.writeFileSync(markerFile, markerOf('running'));
-      this.emit({ event: 'progress', done: run.index, total, message: run.name + ' ' + JSON.stringify(run.params) + ' seed ' + run.seed });
+      this.emit({ event: 'progress', done: run.index, total, message: run.name + ' ' + JSON.stringify(run.params) + ' seed ' + run.seed +
+        (entry.rerun_because ? ' (rerun: ' + entry.rerun_because + ')' : '') });
       const result = await runProcess(this.trech, args, { cwd: this.root, signal: this.signal,
         onLine: (line) => this.emit({ event: 'trech', run: run.name, line }) });
       if (this._wasCancelled(result)) {
@@ -705,7 +751,9 @@ class Orchestrator {
           path.relative(this.root, failed) + ':\n' + result.tail.slice(-1500));
       }
       const configHash = provenanceConfigHash(dir);
-      fs.writeFileSync(markerFile, markerOf('complete', { config_hash: configHash, finished_at: this.now().toISOString() }));
+      const sources = provenanceSources(dir);
+      fs.writeFileSync(markerFile, markerOf('complete', Object.assign({ config_hash: configHash, finished_at: this.now().toISOString() },
+        sources ? { scenario_sources: sources } : {})));
       manifest.runs.push(Object.assign(entry, { status: 'ran', config_hash: configHash }));
       manifest.ran += 1;
       this.emit({ event: 'harvested', run: run.name, dir: run.dir, config_hash: configHash,
@@ -742,5 +790,5 @@ function instantiate(loaded, search, structure) {
   return plan.candidates[0];
 }
 
-module.exports = { Orchestrator, JobCancelled, trainerArgs, evolvoArgs, pythonCommand, trechCommand, harvestArgs, repoRoot, expandRuns,
+module.exports = { Orchestrator, JobCancelled, trainerArgs, evolvoArgs, pythonCommand, trechCommand, harvestArgs, provenanceSources, repoRoot, expandRuns,
   provenanceConfigHash, HARVEST_RUN_FILE, HARVEST_MANIFEST_FILE };

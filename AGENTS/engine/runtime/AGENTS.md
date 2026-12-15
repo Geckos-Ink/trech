@@ -268,6 +268,11 @@ session and re-evaluates the scenario between batches (`reload`, `params`, and w
   SHA-256 relative to the entry directory, `TRECH_READ_JSON` data digests (`data`), a combined
   digest and the overrides. It is written to provenance and scores only in this mode, so other
   outputs are byte-unchanged. Hook code is not in `config_json`, which is why the identity is needed.
+  Since 2026-12-16 a `trech run` writes the same identity without the lab fields as
+  `scenario_sources` on `run_start`/`run_end`/`run_failed` (`scenarioSourceIdentity`, public in
+  `LabScriptHost.hpp`; RunAction computes it from `options.hookRuntime->sourceDigests()` at each
+  record, so `run_end` also lists data a hook read during the run). Labs keep `lab_script` only.
+  `trech-ml harvest` resumes against it; CTest `trech_scenario_sources_provenance`.
 - **Digests are taken at read time.** `JsRuntime::sourceDigests()` returns the SHA-256 of the
   bytes each evaluation read (first read wins), so an edit saved between evaluation and commit
   is never credited to the generation that ran.

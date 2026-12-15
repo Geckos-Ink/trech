@@ -5,7 +5,10 @@
 // of the scenario bytes and the arguments) and scores.json echoing the parameters. Every call is
 // appended to $FAKE_TRECH_LOG when set. FAKE_TRECH_FAIL_SEED=<n> exits 9 for that seed after
 // writing a partial file; FAKE_TRECH_SLEEP_MS=<ms> holds after printing "fake trech started"
-// (a long run to cancel), with FAKE_TRECH_SLEEP_SEED limiting the hold to one seed.
+// (a long run to cancel), with FAKE_TRECH_SLEEP_SEED limiting the hold to one seed. Like the
+// engine, provenance records `scenario_sources`: the scenario plus every TRECH_INCLUDE("...") and
+// TRECH_READ_JSON("...") it names, relative to its directory, unless FAKE_TRECH_NO_SOURCES is set
+// (an engine older than 2026-12-16).
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
@@ -39,6 +42,16 @@ if (process.env.FAKE_TRECH_FAIL_SEED && process.env.FAKE_TRECH_FAIL_SEED === opt
 const identity = JSON.stringify({ scenario: crypto.createHash('sha256').update(fs.readFileSync(scenario)).digest('hex'),
   params: opts.params, seed: opts.seed, events: opts.events || null, refinement: opts.refinement || null });
 const hash = crypto.createHash('sha256').update(identity).digest('hex').slice(0, 16);
-fs.writeFileSync(path.join(out, 'trech_provenance.jsonl'), JSON.stringify({ phase: 'run_end', config_hash: hash, seed: Number(opts.seed) }) + '\n');
+const record = { phase: 'run_end', config_hash: hash, seed: Number(opts.seed) };
+if (!process.env.FAKE_TRECH_NO_SOURCES) {
+  const base = path.dirname(path.resolve(scenario));
+  const digest = (file) => crypto.createHash('sha256').update(fs.readFileSync(path.resolve(base, file))).digest('hex');
+  const text = fs.readFileSync(scenario, 'utf8');
+  const named = (fn) => [...text.matchAll(new RegExp(fn + '\\("([^"]+)"\\)', 'g'))].map((m) => m[1]);
+  const sources = [path.basename(scenario)].concat(named('TRECH_INCLUDE')).map((p) => ({ path: p, sha256: digest(p) }));
+  const data = named('TRECH_READ_JSON').map((p) => ({ path: p, sha256: digest(p) }));
+  record.scenario_sources = Object.assign({ entry: scenario, sources_sha256: 'fake' }, { sources }, data.length ? { data } : {});
+}
+fs.writeFileSync(path.join(out, 'trech_provenance.jsonl'), JSON.stringify(record) + '\n');
 fs.writeFileSync(path.join(out, 'scores.json'), JSON.stringify({ params: opts.params, seed: Number(opts.seed) }));
 console.log('fake trech wrote ' + out);

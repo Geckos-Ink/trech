@@ -127,6 +127,10 @@ void writeRunFailure(const RunFailureContext& context, const trech::RunOptions& 
     if (labScript && !labScript->empty()) record.labScriptJson = labScript->dump();
   }
   if (js) record.pubchemInputsJson = js->pubchemInputsJson();  // the reads before the failure
+  if (js && options.command == trech::CliCommand::Run && !options.experimentPath.empty()) {
+    // The sources the evaluation read before it stopped, as on run_start/run_end.
+    record.scenarioSourcesJson = trech::scenarioSourceIdentity(options.experimentPath, js->sourceDigests()).dump();
+  }
   if (options.command == trech::CliCommand::Lab && options.experimentPath.empty()) {
     failure["config_file"] = scriptIdentity(options.configPath);
   } else {

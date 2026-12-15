@@ -166,7 +166,8 @@ The observation-only engine trace (2026-11-22): a process-wide, mutex-guarded ve
   (2026-12-01) when setup or its first batch fails before any record: `LabScriptHost::prepare`
   keeps a `LabScriptAttempt` (stage, config, failed generation's source identity) when it throws,
   and the record adds `failure.command: "lab"` and `lab_script` (`failureRecord` serializes it), or
-  `failure.config_file` for a `--config` lab. Later batch failures add none.
+  `failure.config_file` for a `--config` lab. Later batch failures add none. A `trech run`
+  record adds `scenario_sources`, the sources read before the failure (2026-12-16).
 - **Tallies and children:** `tally(section, key, n)` (session and batch; summary `tallies`; the
   verdict adds a Geant4 sentence when `geant4.events` exists and a Torch one for
   `torch.forwards_by_model`/`torch.train_steps_by_learner`; stderr prints the top six per
