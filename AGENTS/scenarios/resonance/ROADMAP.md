@@ -13,7 +13,7 @@ where they disagree. Keys and route steps: [priority keys](../../ROADMAP.md#prio
 dated record below, and queue its residuals in the same change.
 
 - **P1** · R3 · Magnetic-resonance forward dynamics migration (ledger row 3) and a proton density → image cascade (inference queue). (owned by the [scenarios/migrations queue](../migrations/ROADMAP.md#priority-queue))
-- **P3** · R2 · T1/T2-weighted sequences (needs a Geant4-anchored relaxation proxy), real BrainWeb ingestion, non-Cartesian trajectories. Spin-warp phase encoding landed 2026-11-28, the 2D radial comparison 2026-12-04 and the 3D radial (kooshball) comparison 2026-12-08. The iterative (Toeplitz conjugate-gradient) radial reconstruction landed 2026-12-09 (3D 48³ r 0.979 against Cartesian 0.986), and the gridded non-uniform FFT for the radial encoding, adjoint and Toeplitz kernel on 2026-12-14 (48³ in 4.4 s instead of about 25 s; 64³ and 96³ now run). Open: the remaining 3D gap from 24³ up (96³: iterative 0.971 against Cartesian 0.988; try a decay-aware encoding or a circulant preconditioner), grids beyond 96³ (4 GB peak memory there: a smaller padding with a wider kernel, or single precision, each checked against the direct sums), spiral and stack-of-stars trajectories. ([detail](#magnetic-resonance-mrinmr-track--standing-objective))
+- **P3** · R2 · T1/T2-weighted sequences (needs a Geant4-anchored relaxation proxy), real BrainWeb ingestion, non-Cartesian trajectories. Spin-warp phase encoding landed 2026-11-28, the 2D radial comparison 2026-12-04 and the 3D radial (kooshball) comparison 2026-12-08. The iterative (Toeplitz conjugate-gradient) radial reconstruction landed 2026-12-09 (3D 48³ r 0.979 against Cartesian 0.986), and the gridded non-uniform FFT for the radial encoding, adjoint and Toeplitz kernel on 2026-12-14 (48³ in 4.4 s instead of about 25 s; 64³ and 96³ now run). On 2026-12-16 the 3D radial acquisition took the Cartesian receiver noise (it had 3.9× more per sample at 96³) and the comparison gained a Cartesian reference restricted to the spokes' ball: radial is coverage-limited up to 24³ (0.965 against 0.966). Open: the reconstruction loss from 48³ up (96³: iterative 0.977 against 0.991 within the ball; a circulant preconditioner and decay modelling were measured and rejected; try a regularised or weighted least-squares stop, or a finer reconstruction grid), grids beyond 96³ (4 GB peak memory there: a smaller padding with a wider kernel, or single precision, each checked against the direct sums), spiral and stack-of-stars trajectories. ([detail](#magnetic-resonance-mrinmr-track--standing-objective))
 - **gated** · R6 · Recapture the README brain GIF and catalog thumbnail with the spin-warp acquisition (they still show the FFT-of-phantom pipeline). ([detail](#magnetic-resonance-mrinmr-track--standing-objective))
 
 ## Magnetic-resonance (MRI/NMR) track — standing objective
@@ -119,6 +119,20 @@ is used only to grade the gap-to-truth.
   Tests: `tests/test_mr_brain_acquisition.py` (18, three new: NUFFT against direct sums on
   off-grid samples in 2D/3D with odd and even grids plus the exact-adjoint dot test; both methods
   reconstruct the same comparison; bad inputs).
+- **[shared receiver noise and coverage reference landed 2026-12-16]** `receiver_noise_sigma`
+  gives every acquisition one per-sample noise level (2D noise_fraction × peak; 3D × 240/√n³).
+  The 3D radial path had left out the 3D scale, so its samples carried 240/√n³ times the
+  Cartesian noise: 3.9× at 96³, and less than the Cartesian samples below 39³. That made the old
+  16³ win and part of the 96³ gap artefacts. The 3D comparison now also reconstructs the
+  Cartesian samples inside the n/2-step ball the spokes reach (`within_sphere`,
+  `cartesian_within_sphere_corr`, archived). Iterative / Cartesian / ball with Geant4 proton
+  densities: 16³ 0.976 / 0.976 / 0.977, 24³ 0.965 / 0.973 / 0.966, 48³ 0.980 / 0.986 / 0.990,
+  64³ 0.979 / 0.987 / 0.991, 96³ 0.977 / 0.988 / 0.991 (adjoint 0.915 → 0.952 at 96³). Measured
+  and rejected: a T. Chan circulant preconditioner (64³ 0.959 against 0.978; noise-free 32³
+  after 100 iterations 0.974 against 0.975) and decay modelling (under ±2% across a spoke). The
+  driver passes 9/9 at 24³, 48³, 64³ and 96³. Tests: `tests/test_mr_brain_acquisition.py` (20,
+  two new: shared noise measured on both acquisitions, the ball and its coverage of every spoke;
+  the 3D archive replay adds the ball reconstruction).
 - **[optional future]** T1/T2-weighted sequences (relaxation contrast, needs a Geant4-anchored
   relaxation proxy), real BrainWeb data ingestion and spiral or stack-of-stars trajectories
   remain open MRI extensions.

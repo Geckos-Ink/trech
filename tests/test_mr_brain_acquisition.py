@@ -14,6 +14,8 @@ the protocol implies. These checks need only numpy (no Geant4 run):
   off-centre point, and each comparison archive replays its reconstruction exactly;
 - the Toeplitz embedding applies E^H E exactly (2D and 3D), and the conjugate-gradient
   reconstruction stops by the discrepancy principle and beats the density-compensated adjoint;
+- 3D radial and Cartesian samples carry the same receiver noise (one receiver, one bandwidth),
+  and the comparison's within-sphere Cartesian reference keeps exactly the ball the spokes cover;
 - the gridded non-uniform FFT (mr_nufft) matches the direct sums to 1e-6 of the largest value
   on off-grid samples (2D and 3D, odd and even grids), its adjoint is the exact adjoint, and the
   comparisons record that check and reconstruct the same images as the direct sums.
@@ -32,6 +34,11 @@ import mr_nufft  # noqa: E402
 import run_magnetic_resonance_brain as mr  # noqa: E402
 
 QUIET = dict(mr.PROTOCOL, noise_fraction=0.0, readout_decay_ms=1e12)
+
+
+def arrays_truth(path):
+    with np.load(path) as arrays:
+        return arrays["phantom"].ravel()
 
 
 class AcquisitionTests(unittest.TestCase):
@@ -244,6 +251,51 @@ class AcquisitionTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "before excitation"):
             mr.radial_encoding_3d(628, 180.)
 
+    @staticmethod
+    def _volume(n):
+        """The comparison's 3D object (proton densities of the archive test) on its fine grid."""
+        proton = dict(csf=1., fat=.96, grey=.84, muscle=.68, white=.67, skull=.14, air=.001)
+        fine = mr.scanner_axis(n, 180.0, mr.PROTOCOL["object_oversample"])
+        lab = mr.build_phantom_3d(n, 180.0, axis=fine)
+        return (np.array([proton.get(mr.LAB_TISSUE[i], 0.0) for i in range(len(mr.LAB))])[lab],)
+
+    def test_3d_radial_and_cartesian_share_the_receiver_noise(self):
+        # One receiver at one bandwidth: a 3D radial sample carries the Cartesian 3D sample's noise.
+        n, fov = 16, 180.0
+        (rho,) = self._volume(n)
+        kxyz, _, times, _ = mr.radial_encoding_3d(n, fov)
+        fine = mr.scanner_axis(n, fov, mr.PROTOCOL["object_oversample"])
+        quiet_k = mr.acquire(rho, fov, n, dict(mr.PROTOCOL, noise_fraction=0.0))
+        noisy_k = mr.acquire(rho, fov, n)
+        quiet_r = mr.acquire_radial_3d(rho, fine, kxyz, times, dict(mr.PROTOCOL, noise_fraction=0.0))
+        noisy_r = mr.acquire_radial_3d(rho, fine, kxyz, times)
+        sigma_k = mr.receiver_noise_sigma(np.abs(quiet_k).max(), n, 3)
+        sigma_r = mr.radial_noise_sigma(quiet_r, 3)
+        self.assertAlmostEqual(sigma_r / sigma_k, np.abs(quiet_r).max() / np.abs(quiet_k).max(), places=12)
+        self.assertLess(abs(sigma_r / sigma_k - 1.0), 0.01)   # both peaks are the DC sample at the echo
+        self.assertAlmostEqual(sigma_k, mr.PROTOCOL["noise_fraction"] * np.abs(quiet_k).max() * 240 / n ** 1.5)
+        for noisy, quiet, sigma in ((noisy_k, quiet_k, sigma_k), (noisy_r, quiet_r, sigma_r)):
+            noise = (noisy - quiet).ravel()
+            measured = np.sqrt(np.mean(noise.real ** 2 + noise.imag ** 2) / 2)
+            self.assertLess(abs(measured / sigma - 1.0), 0.05)
+        # 2D keeps noise_fraction x peak, and the radial 2D level follows it.
+        self.assertEqual(mr.receiver_noise_sigma(2.0, 64, 2), 2.0 * mr.PROTOCOL["noise_fraction"])
+        self.assertEqual(mr.radial_noise_sigma(np.full((3, 65), 2.0)), 2.0 * mr.PROTOCOL["noise_fraction"])
+
+    def test_within_sphere_keeps_the_ball_the_spokes_cover(self):
+        n = 16
+        k = np.ones((n, n, n), dtype=complex)
+        kept = mr.within_sphere(k)
+        self.assertEqual(kept[n // 2, n // 2, n // 2], 1.0)          # centre
+        self.assertEqual(kept[0, n // 2, n // 2], 1.0)               # on an axis at radius n/2
+        self.assertEqual(kept[0, 0, 0], 0.0)                         # the cube's corner
+        fraction = np.count_nonzero(kept) / k.size
+        self.assertLess(abs(fraction - np.pi / 6), 0.03)             # ball / cube volume
+        # Every 3D radial sample lies inside that ball (within half a k step).
+        kxyz, _, _, _ = mr.radial_encoding_3d(n, 180.0)
+        step = np.linalg.norm(kxyz[0, 1] - kxyz[0, 0])
+        self.assertLessEqual(np.linalg.norm(kxyz, axis=-1).max() / step, n / 2 + 1e-9)
+
     def test_3d_radial_comparison_archives_samples_and_phantom(self):
         proton = dict(csf=1., fat=.96, grey=.84, muscle=.68, white=.67, skull=.14, air=.001)
         with tempfile.TemporaryDirectory() as output:
@@ -261,8 +313,12 @@ class AcquisitionTests(unittest.TestCase):
                 np.testing.assert_array_equal(arrays["reconstruction"], actual)
                 iterative, _ = mr.reconstruct_radial_iterative(
                     arrays["samples"], arrays["kxyz_per_m"], arrays["axis_mm"],
-                    mr.radial_noise_sigma(arrays["samples"]), method=method)
+                    mr.radial_noise_sigma(arrays["samples"], 3), method=method)
                 np.testing.assert_array_equal(arrays["iterative_reconstruction"], iterative)
+                ball = mr.reconstruct(mr.within_sphere(mr.acquire(*self._volume(16), 180.0, 16)))
+                np.testing.assert_array_equal(arrays["cartesian_within_sphere_reconstruction"], ball)
+            self.assertAlmostEqual(comparison["cartesian_within_sphere_corr"],
+                                   np.corrcoef(arrays_truth(path), ball.ravel())[0, 1], places=12)
             solve = comparison["iterative"]
             self.assertEqual(solve["stopped_by"], "discrepancy")
             self.assertGreater(solve["phantom_corr"], comparison["recon_phantom_corr"])

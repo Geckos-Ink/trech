@@ -314,6 +314,18 @@ def encoding_matrix(k_per_m: np.ndarray, positions_mm: np.ndarray) -> np.ndarray
     return np.exp(-2j * np.pi * np.outer(k_per_m, positions_mm * 1e-3))
 
 
+def receiver_noise_sigma(peak: float, n: int, dims: int, protocol: dict = PROTOCOL) -> float:
+    """Receiver noise per sample and per component (real, imaginary) for an n-pixel-wide grid.
+
+    One receiver sampling at one readout bandwidth adds the same noise to every sample, whatever
+    the trajectory, so the Cartesian and radial acquisitions of a comparison share this level. 2D:
+    noise_fraction x the peak sample. 3D: scaled by 240 / sqrt(n^3), which keeps the 2D image-domain
+    SNR (240^2 samples) for an n^3 Cartesian volume (sigma_img = sigma_k / sqrt(N)). A radial
+    acquisition takes more samples than n^D at this level, as a longer scan would."""
+    scale = 1.0 if dims == 2 else 240.0 / np.sqrt(float(n) ** 3)
+    return float(protocol["noise_fraction"] * peak * scale)
+
+
 def acquire(rho: np.ndarray, fov_mm: float, n: int, protocol: dict = PROTOCOL,
             gradient_scale: float = 1.0, seed: int = RECEIVER_SEED) -> np.ndarray:
     """Spin-warp acquisition of a 2D [y, x] or 3D [x, y, z] proton-density object.
@@ -342,9 +354,7 @@ def acquire(rho: np.ndarray, fov_mm: float, n: int, protocol: dict = PROTOCOL,
         k = np.tensordot(k, ep, axes=(1, 1))           # [m, p, q]
         k *= decay[:, None, None]
     rng = np.random.default_rng(seed)
-    # The 3D noise keeps the 2D image-domain SNR (240^2 samples): sigma_img = sigma_k / sqrt(N).
-    scale = 1.0 if k.ndim == 2 else 240.0 / np.sqrt(k.size)
-    noise = protocol["noise_fraction"] * np.abs(k).max() * scale
+    noise = receiver_noise_sigma(np.abs(k).max(), n, k.ndim, protocol)
     return k + noise * (rng.standard_normal(k.shape) + 1j * rng.standard_normal(k.shape))
 
 
@@ -527,9 +537,20 @@ def reconstruct_radial_iterative(samples: np.ndarray, k_per_m: np.ndarray, axis_
     return (magnitude / peak if peak > 0 else magnitude), record
 
 
-def radial_noise_sigma(samples: np.ndarray, protocol: dict = PROTOCOL) -> float:
-    """The receiver noise per component the protocol declares: noise_fraction x peak sample."""
-    return float(protocol["noise_fraction"] * np.abs(samples).max())
+def radial_noise_sigma(samples: np.ndarray, dims: int = 2, protocol: dict = PROTOCOL) -> float:
+    """The receiver noise per component the protocol declares for `dims`-dimensional radial
+    samples [spokes, n + 1] of an n-wide grid (`receiver_noise_sigma` of their peak)."""
+    return receiver_noise_sigma(np.abs(samples).max(), samples.shape[-1] - 1, dims, protocol)
+
+
+def within_sphere(k: np.ndarray) -> np.ndarray:
+    """Cartesian k-space [m, p, q] (index - n/2 per axis) keeping only the samples no further from
+    the centre than n/2 steps: the ball the 3D radial spokes cover. The cube's corners beyond it
+    hold 48% of the Cartesian samples."""
+    n = k.shape[0]
+    steps = np.arange(n) - n // 2
+    radius2 = steps[:, None, None] ** 2 + steps[None, :, None] ** 2 + steps[None, None, :] ** 2
+    return np.where(radius2 <= (n / 2) ** 2, k, 0.0)
 
 
 def radial_encoding_record(rho: np.ndarray, fine_axis: np.ndarray, axis: np.ndarray,
@@ -625,11 +646,15 @@ def radial_encoding_3d(
 def acquire_radial_3d(rho: np.ndarray, axis_mm: np.ndarray, kxyz: np.ndarray,
                       times_s: np.ndarray, protocol: dict = PROTOCOL,
                       seed: int = RECEIVER_SEED, method: str = "nufft") -> np.ndarray:
-    """Acquire each 3D radial sample by Fourier encoding of the [x, y, z] object (`encode_radial`)."""
+    """Acquire each 3D radial sample by Fourier encoding of the [x, y, z] object (`encode_radial`).
+
+    The receiver noise is the Cartesian 3D acquisition's per-sample level on the same grid
+    (`receiver_noise_sigma`; until 2026-12-16 it omitted the 3D scale, about 4x the Cartesian
+    noise per sample at 96^3)."""
     samples = encode_radial(rho, axis_mm, kxyz, method)
     samples *= np.exp(-times_s / (protocol["readout_decay_ms"] * 1e-3))
     rng = np.random.default_rng(seed)
-    noise = protocol["noise_fraction"] * np.abs(samples).max()
+    noise = receiver_noise_sigma(np.abs(samples).max(), kxyz.shape[1] - 1, 3, protocol)
     return samples + noise * (rng.standard_normal(samples.shape) + 1j * rng.standard_normal(samples.shape))
 
 
@@ -653,13 +678,19 @@ def radial_comparison_3d(n: int, fov_mm: float, proton: dict, ref: float, archiv
     axis = scanner_axis(n, fov_mm)
     samples = acquire_radial_3d(rho, fine_axis, kxyz, times, method=method)
     recon = reconstruct_radial_3d(samples, kxyz, weights, axis, method)
-    iterative, solve = reconstruct_radial_iterative(samples, kxyz, axis, radial_noise_sigma(samples), method=method)
+    iterative, solve = reconstruct_radial_iterative(samples, kxyz, axis, radial_noise_sigma(samples, 3),
+                                                    method=method)
     truth = block_mean(rho, over)
-    # The Cartesian 3D acquisition of the same object on the same grid, for scale.
-    cartesian = reconstruct(acquire(rho, fov_mm, n))
+    # The Cartesian 3D acquisition of the same object on the same grid, for scale, and the same
+    # samples restricted to the ball the spokes cover, which separates what the radial coverage
+    # loses from what its reconstruction loses.
+    cartesian_k = acquire(rho, fov_mm, n)
+    cartesian = reconstruct(cartesian_k)
+    cartesian_ball = reconstruct(within_sphere(cartesian_k))
     np.savez_compressed(archive, reconstruction=recon, phantom=truth, axis_mm=axis,
                         kxyz_per_m=kxyz, samples=samples, radial_weights=weights,
                         readout_times_s=times, cartesian_reconstruction=cartesian,
+                        cartesian_within_sphere_reconstruction=cartesian_ball,
                         iterative_reconstruction=iterative, encoding_method=method)
     return {
         "role": "validation", "trajectory": "3D full radial spokes (golden-angle hemisphere)",
@@ -673,6 +704,8 @@ def radial_comparison_3d(n: int, fov_mm: float, proton: dict, ref: float, archiv
         "receiver_seed": RECEIVER_SEED,
         "recon_phantom_corr": float(np.corrcoef(truth.ravel(), recon.ravel())[0, 1]),
         "cartesian_phantom_corr": float(np.corrcoef(truth.ravel(), cartesian.ravel())[0, 1]),
+        "cartesian_within_sphere_corr": float(np.corrcoef(truth.ravel(), cartesian_ball.ravel())[0, 1]),
+        "receiver_noise_sigma": radial_noise_sigma(samples, 3),
         "iterative": dict(solve, reconstruction="Toeplitz conjugate-gradient least squares",
                           phantom_corr=float(np.corrcoef(truth.ravel(), iterative.ravel())[0, 1])),
         "archive": archive.name,
@@ -1021,7 +1054,8 @@ def main() -> int:
     if "radial_comparison_3d" in payload:
         radial = payload["radial_comparison_3d"]
         print(f"3D radial fidelity r = {radial['recon_phantom_corr']:.4f} "
-              f"(Cartesian on the same grid {radial['cartesian_phantom_corr']:.4f}), iterative "
+              f"(Cartesian on the same grid {radial['cartesian_phantom_corr']:.4f}, within the spokes' "
+              f"ball {radial['cartesian_within_sphere_corr']:.4f}), iterative "
               f"{radial['iterative']['phantom_corr']:.4f}; {_encoding_note(radial)}; archive {out_run / radial['archive']}")
     return 0
 

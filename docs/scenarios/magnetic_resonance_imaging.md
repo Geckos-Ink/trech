@@ -154,8 +154,9 @@ Two choices keep it fast and honest:
   checks that this equals the explicit E^H E on random non-uniform samples, in 2D and 3D.
 - **Stopping on the noise level (the discrepancy principle).** More iterations fit finer detail
   and, eventually, the receiver noise. The solver stops as soon as the remaining data mismatch
-  |E x − y|² falls to the noise energy the protocol declares (`noise_fraction` × the peak sample
-  per component, 2σ² per complex sample). The phantom is never consulted.
+  |E x − y|² falls to the noise energy the protocol declares (the receiver's σ per component,
+  2σ² per complex sample; see [one receiver noise level](#one-receiver-noise-level)). The
+  phantom is never consulted.
 
 The `radial_comparison` and `radial_comparison_3d` blocks gain an `iterative` record
 (`iterations`, `stopped_by`, `residual_to_noise`, `phantom_corr`), and the archives gain
@@ -177,37 +178,70 @@ shares, gets 1/12, the integral of r² over the central interval.
 
 The run directory gains `mr_brain_radial_3d.npz` with the complex samples, their
 `(kx, ky, kz)` coordinates, readout times, weights, the phantom at scanner resolution, the
-radial reconstruction and the Cartesian reconstruction of the same object on the same grid.
-The `radial_comparison_3d` block in `mr_brain_image.json` reports both correlations with the
-phantom. With the Geant4-derived proton densities (2026-12-14, adjoint and
+radial reconstruction, the Cartesian reconstruction of the same object on the same grid, and
+that Cartesian acquisition restricted to the ball the spokes cover
+(`cartesian_within_sphere_reconstruction`, below). The `radial_comparison_3d` block in
+`mr_brain_image.json` reports every correlation with the phantom and the receiver noise
+(`receiver_noise_sigma`). With the Geant4-derived proton densities (2026-12-16, adjoint and
 [iterative](#iterative-radial-reconstruction) reconstructions of the same samples, encoded with
 the [NUFFT](#gridded-non-uniform-fft); time is for the whole comparison on one Apple-silicon
-core, the direct sums' time in brackets where it was measured):
+core):
 
-| Grid | Spokes | Radial samples | Adjoint r | Iterative r (iterations) | Cartesian r | Time |
-| --- | --- | --- | --- | --- | --- | --- |
-| 16³ | 403 | 6,851 | 0.967 | 0.982 (18) | 0.976 | 0.2 s (0.3 s) |
-| 24³ | 905 | 22,625 | 0.958 | 0.968 (17) | 0.973 | 0.6 s (1.2 s) |
-| 48³ | 3,620 | 177,380 | 0.952 | 0.979 (21) | 0.986 | 4.4 s (about 25 s) |
-| 64³ | 6,434 | 418,210 | 0.945 | 0.975 (20) | 0.987 | 11 s |
-| 96³ | 14,477 | 1,404,269 | 0.915 | 0.971 (21) | 0.988 | 42 s, 4 GB peak memory |
+| Grid | Spokes | Radial samples | Adjoint r | Iterative r (iterations) | Cartesian r | Cartesian within the ball r | Time |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 16³ | 403 | 6,851 | 0.964 | 0.976 (8) | 0.976 | 0.977 | 0.2 s |
+| 24³ | 905 | 22,625 | 0.955 | 0.965 (12) | 0.973 | 0.966 | 0.6 s |
+| 48³ | 3,620 | 177,380 | 0.955 | 0.980 (24) | 0.986 | 0.990 | 4.5 s |
+| 64³ | 6,434 | 418,210 | 0.955 | 0.979 (27) | 0.987 | 0.991 | 12 s |
+| 96³ | 14,477 | 1,404,269 | 0.952 | 0.977 (36) | 0.988 | 0.991 | 46 s, 4 GB peak memory |
 
-The adjoint trails the Cartesian inverse FFT and the gap widens with the grid, because it leaves
-the blur of the radial point-spread function in place. The iterative reconstruction removes most
-of that blur: it beats the Cartesian image at 16³ and closes most of the gap at 24³ and above,
-but a gap of about 0.012–0.017 remains from 48³ to 96³. Larger grids became practical with the
-NUFFT: the run time now grows roughly as the number of samples (n³) times the kernel's 8³
-points, plus FFTs of twice the grid. The test checks
+The adjoint trails the Cartesian inverse FFT, because it leaves the blur of the radial
+point-spread function in place. The iterative reconstruction removes most of that blur. The
+last column says how much of the remaining gap the trajectory itself causes:
+
+- **What the spokes can reach.** Full spokes of n + 1 samples reach n/2 k-space steps from the
+  centre in every direction, a ball. A Cartesian acquisition also samples the cube's corners
+  outside that ball, 48% of its samples. `within_sphere` zeroes those corners in the Cartesian
+  samples, and the inverse FFT of the rest is what a perfect reconstruction of the radial
+  coverage could give. At 16³ and 24³ the iterative image is within 0.001 of it: the radial
+  acquisition is limited by its coverage there, not by its reconstruction.
+- **What the reconstruction still loses.** From 48³ up the ball reference beats even the full
+  Cartesian image (dropping the corners also drops their noise), and the iterative image trails
+  it by 0.010–0.014. That loss is the reconstruction's. Two remedies were measured and rejected
+  on 2026-12-16: a circulant (T. Chan) preconditioner for the conjugate gradients, and modelling
+  the readout decay. The preconditioner reaches the noise level sooner by fitting high-frequency
+  noise, which plain conjugate gradients' early stop holds back (64³: 0.959 against 0.978); even
+  without noise it gains nothing (32³ after 100 iterations: 0.974 against 0.975). The readout
+  decay varies by under ±2% over a spoke, too little to matter.
+
+Larger grids became practical with the NUFFT: the run time grows roughly as the number of
+samples (n³) times the kernel's 8³ points, plus FFTs of twice the grid. The test checks
 that the spokes meet the Nyquist spacing, that an off-axis sample equals its voxel sum (with
 both methods), that an off-centre point reconstructs on its own voxel, that the archive replays
 both reconstructions, and that the NUFFT matches the direct sums on off-grid samples in 2D and 3D
 and is the exact adjoint of itself.
 
+### One receiver noise level
+
+Both acquisitions of a comparison use one receiver sampling at one readout bandwidth, so every
+sample carries the same receiver noise whatever the trajectory (`receiver_noise_sigma`). In 2D
+it is `noise_fraction` × the peak sample, per component. In 3D it is scaled by 240/√n³, which
+keeps the image-domain signal-to-noise ratio of a 240² Cartesian image for an n³ Cartesian
+volume. A radial acquisition takes more samples than n³ at that level (about 1.6 times as many
+at 96³), as a longer scan would.
+
+Before 2026-12-16 the 3D radial acquisition used the 2D level without the 3D scale. Its samples
+therefore carried 240/√n³ times the Cartesian noise: about 3.9 times as much at 96³, and less
+than the Cartesian samples below 39³. The table above uses the shared level. At 96³ the
+adjoint rose from 0.915 to 0.952 and the iterative image from 0.971 to 0.977. At 16³ the
+iterative image no longer beats the Cartesian one (0.982 → 0.976). It had won only because it
+was given less noise.
+
 ## Remaining work
 
 The README brain GIF and the catalog thumbnail were rendered with the earlier FFT-of-phantom
 acquisition; recapturing them is a gated media task. T1/T2-weighted sequences (they need a
-Geant4-anchored relaxation proxy), real BrainWeb ingestion, the remaining 3D gap to the
-Cartesian image, grids beyond 96³ (memory) and other non-Cartesian trajectories (spirals,
+Geant4-anchored relaxation proxy), real BrainWeb ingestion, the remaining 3D reconstruction
+loss from 48³ up (0.010–0.014 below the within-the-ball reference), grids beyond 96³ (memory) and other non-Cartesian trajectories (spirals,
 stack-of-stars) are queued in the
 [resonance roadmap](../../AGENTS/scenarios/resonance/ROADMAP.md#priority-queue).

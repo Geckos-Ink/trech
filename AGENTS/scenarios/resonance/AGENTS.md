@@ -29,7 +29,7 @@ The acquisition test checks an off-axis spoke, point registration and replay fro
 (`radial_encoding_3d`: ⌈π n²/2⌉ golden-angle hemisphere directions, r² density compensation with
 centre weight 1/12) and reconstructs with the density-compensated 3D adjoint. `radial_comparison_3d` reports
 its correlation beside the Cartesian 3D reconstruction of the same object and grid (24³:
-0.958 vs 0.973), and `mr_brain_radial_3d.npz` archives samples, coordinates, weights, both
+0.958 vs 0.973 at landing, before the shared receiver noise below; 0.955 vs 0.973 since), and `mr_brain_radial_3d.npz` archives samples, coordinates, weights, both
 reconstructions and the phantom.
 
 Radial samples, adjoints and the Toeplitz kernel use a gridded non-uniform FFT (2026-12-14,
@@ -48,9 +48,23 @@ Both radial comparisons also reconstruct iteratively (2026-12-09,
 `reconstruct_radial_iterative`): unweighted least squares by conjugate gradients, with E^H E
 applied through its Toeplitz embedding (`radial_toeplitz_kernel`, a (2n)^D FFT per iteration;
 the kernel costs one adjoint on the 2n−1 lag grid). It stops by the discrepancy principle, when
-the data residual falls to the protocol's declared noise energy (`radial_noise_sigma`:
-noise_fraction × peak sample), and never reads the phantom. Results go to
+the data residual falls to the protocol's declared noise energy (`radial_noise_sigma(samples,
+dims)`, the receiver level below), and never reads the phantom. Results go to
 `radial_comparison[_3d].iterative` (`iterations`, `stopped_by`, `residual_to_noise`,
 `phantom_corr`) and the archives' `iterative_reconstruction`. Measured: 2D 64² r 0.933 → 0.985
 (8 iterations); 3D 16³ 0.967 → 0.982 (Cartesian 0.976), 24³ 0.958 → 0.968 (0.973), 48³
 0.952 → 0.979 (0.986). The adjoint stays the archived `reconstruction`; its replay is unchanged.
+
+One receiver noise level (2026-12-16): `receiver_noise_sigma(peak, n, dims)` is the per-sample,
+per-component noise of every acquisition (2D: noise_fraction × peak; 3D: × 240/√n³, the
+Cartesian 3D convention). `acquire` and `acquire_radial_3d` both use it; the 3D radial path
+had omitted the 3D scale (3.9× the Cartesian noise per sample at 96³), so radial results before
+that date are not comparable. The 3D comparison also reports `cartesian_within_sphere_corr`
+(`within_sphere`: the Cartesian samples inside the n/2-step ball the spokes reach, archived as
+`cartesian_within_sphere_reconstruction`) and `receiver_noise_sigma`. With the shared noise,
+iterative / Cartesian / ball: 16³ 0.976 / 0.976 / 0.977, 24³ 0.965 / 0.973 / 0.966, 48³
+0.980 / 0.986 / 0.990, 64³ 0.979 / 0.987 / 0.991, 96³ 0.977 / 0.988 / 0.991. So up to 24³ the
+radial image is coverage-limited, and from 48³ up the 0.010–0.014 below the ball is a
+reconstruction loss. Rejected remedies (measured): a T. Chan circulant preconditioner (fits
+high-frequency noise before the discrepancy stop; 64³ 0.959 against 0.978) and decay modelling
+(the readout decay varies by under ±2% across a spoke).
