@@ -750,8 +750,19 @@ thread. On an M1 Pro with 4 processes, a 48-frame playback of 4,000-point fused 
 frames per second now waits a median 30 ms per new frame when loaded whole (216 ms before) and
 20 ms when streamed (234 ms with one thread). 1,000-point surfaces wait 12 ms. The image is the
 same as a frame built on the viewport's thread. A jump to a distant frame still builds that frame
-on the spot, and the processes cost memory: each holds its own copy of the frames it is working
-on, and a 4,000-point surface is about 15 MB.
+on the spot.
+
+**The frames built ahead share a memory budget (2026-12-16).** Each frame built in the background
+holds a copy of its points and the geometry built from them until it is shown, for a 4,000-point
+fused surface about 5.6 MB (up to about 15 MB at finer surface detail). Studio now caps the
+total held this way at 256 MB by default. Set `TRECH_STUDIO_DERIVE_BUDGET_MB` to change it (`0`
+removes the cap). When the cap is reached, Studio builds fewer frames ahead. A frame that does
+not fit is built when it is shown, as without background building, so the image never changes,
+only the wait. One frame is always allowed, however large. On an M1 Pro, a 48-frame playback of
+4,000-point surfaces at 24 frames per second holds at most 28 MB without a cap, so the default
+changes nothing there. With a 24 MB cap it held 22.5 MB, with no longer waits. A cap smaller
+than two frames (8 MB here) makes Studio build every frame when it is shown: a median wait of
+128 ms per frame.
 
 
 Chemistry's **States & particles** tab lists computed orbital energies/occupations and particle

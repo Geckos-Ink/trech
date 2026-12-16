@@ -302,6 +302,19 @@ per-output error; `stage_summaries` is the flat form tests assert on),
   derivation disabled, worker failure, processes off, depth default, `DeriveAhead` in both
   modes, a renderer scrub of an in-memory playback whose image equals the eager one) and the
   eviction regression in `test_streamed_playback.py`.
+- **Derivation memory budget (2026-12-16).** `derivation_budget()` returns the one
+  `DerivationBudget` every `Deriver` uses (`Deriver(settings, budget=...)` for tests).
+  `reserve(frame)` admits when nothing is in flight or when `in_flight_bytes` plus the estimate
+  (`frame_input_bytes(frame)` + `derived_estimate()`, the max of the last 8 settled
+  `held_bytes`) fits `limit_bytes` (`TRECH_STUDIO_DERIVE_BUDGET_MB`, read per reservation;
+  default 256, 0 = unlimited); it returns a `Reservation` whose `settle(entries)` learns the size
+  and `release()` frees it, both idempotent. `DeriveAhead` keeps `_reserved[j]` beside
+  `_pending[j]`: released when dropped from the window, on `cancel`, on a cancelled or failed
+  claim, and settled on a merged one; `schedule` breaks at the first refusal (`budget_stops`).
+  `FrameSequence._background_load` reads `derive.budget` (duck-typed: `playback.py` cannot
+  import the pool module), reserves before deriving remotely or locally, settles in
+  `_finish_remote` or after the local derive, and on refusal stores the frame underived
+  (`derive_deferred`). Counters: `admitted`, `refused`, `peak_bytes`, `in_flight`.
 - **Event deposit distribution in Run summary (2026-11-09).** When a run's scores carry
   `system_event_edep_zero_fraction`, [`run_summary.py`](../../../studio/trech_studio/run_summary.py) adds a
   section that reads mean ± engine stderr, stddev, min/max, zero-deposit fraction and (only when

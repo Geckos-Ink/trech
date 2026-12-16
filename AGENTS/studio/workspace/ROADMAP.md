@@ -21,7 +21,7 @@ dated record below, and queue its residuals in the same change.
 - **P2** · R6 · Detected-domains view, by current scenario: show each routed `ctx.evolve`/`ctx.react` call's rival sets (members, elements covered/uncovered/overlapping, measured vs default domain) and its unnamed groups (id, path, size) over time, link a group's path to the model browser, and colour the viewport's elements by group id. Needs the engine to record routing summaries in run outputs ([inference queue](../../engine/inference/ROADMAP.md#priority-queue)). ([detail](#model-browser-2026-11-18))
 - **P2** · R6 · Models dock: per-candidate search report (the model browser shows `trech arch` searches since 2026-12-02). ([detail](#models-dock-2026-11-10))
 - **P3** · R6 · Code editor ignored-key residuals: the line is matched by key name, so a key built at run time (computed name, spread, `Object.assign`) is listed without a line, and two equally near same-named keys under one parent take the first; an engine-reported source position would make it exact. ([detail](#ignored-config-keys-in-the-code-editor-2026-12-02))
-- **P3** · R4 · Measured VRAM (GPU pass timestamps landed 2026-11-30); out-of-core playback frames for runs below the 64 MB streaming threshold and for nuclear-ensemble and trajectory playbacks (streamed fluid and material frames landed 2026-11-30, electronic probability frames 2026-12-04; background prefetch of the next frames 2026-12-08, and of their line segments, surface, density and material meshes 2026-12-10); surface extraction off the UI thread for distant jumps (in-memory playbacks derive ahead and every derivation runs in worker processes since 2026-12-14: 4,000-point surfaces at 24 fps wait 20–30 ms instead of 216–234 ms); the derivation workers hold copies of in-flight frames and their meshes (about 15 MB per 4,000-point surface) with no memory budget of their own, and their gain is measured on one M1 Pro only; GPU upload and alpha-sort setup stay on the UI thread; convergence control beyond the event-deposit precision target (other tallies and model-error targets, which need engine error estimates for them). ([detail](#adaptive-precision-and-resources))
+- **P3** · R4 · Measured VRAM (GPU pass timestamps landed 2026-11-30); out-of-core playback frames for runs below the 64 MB streaming threshold and for nuclear-ensemble and trajectory playbacks (streamed fluid and material frames landed 2026-11-30, electronic probability frames 2026-12-04; background prefetch of the next frames 2026-12-08, and of their line segments, surface, density and material meshes 2026-12-10); surface extraction off the UI thread for distant jumps (in-memory playbacks derive ahead and every derivation runs in worker processes since 2026-12-14: 4,000-point surfaces at 24 fps wait 20–30 ms instead of 216–234 ms); derivations in flight share a memory budget since 2026-12-16 (`TRECH_STUDIO_DERIVE_BUDGET_MB`, default 256 MB); a budget under two frames falls back to building on show, because `claim` cancels a derivation that has not started and the one admitted frame is always the one just submitted (waiting for it when a worker is idle would keep one frame of lookahead); the budget counts arrays only, not the pickled copies in the pool's call queue or the workers' own memory; the workers' gain is measured on one M1 Pro only; GPU upload and alpha-sort setup stay on the UI thread; convergence control beyond the event-deposit precision target (other tallies and model-error targets, which need engine error estimates for them). ([detail](#adaptive-precision-and-resources))
 - **gated** · R6 · Native screenshots of the Models and Spectra docks (media gates). ([detail](#models-dock-2026-11-10))
 
 <a name="run-summary-row-filter-2026-12-04"></a>
@@ -140,8 +140,23 @@ dated record below, and queue its residuals in the same change.
   in memory 216 → 30 ms, streamed 234 → 20 ms; 1,000 points at 24 fps 112 → 12 ms; 4 fps in memory
   216 → 15 ms. Images equal the on-thread build. Studio pytest 487/487, also with streaming
   forced and with processes off. Residual (queued): distant jumps; the workers' memory has no
-  budget (in-flight frame copies and ≈15 MB meshes per 4,000-point surface); measured on one
-  machine.
+  budget (in-flight frame copies and ≈15 MB meshes per 4,000-point surface; budget landed
+  2026-12-16, below); measured on one machine.
+- [x] (2026-12-16) A memory budget for derivations in flight. `DerivationBudget` in
+  `render/derivation_pool.py` is shared by every playback (one pool, one memory). Each background
+  derivation reserves its frame's input arrays plus the largest derived size of the last eight
+  frames (`held_bytes`: NumPy arrays reachable from the entries, each counted once), and
+  releases the share when its entries are merged, dropped, cancelled or failed. The first
+  derivation in flight is always admitted, so a frame larger than the budget still derives.
+  `DeriveAhead.schedule` stops its window at the first refused frame (`budget_stops`). The
+  streamed `FrameSequence` prefetch still loads and caches a refused frame but leaves it
+  underived (`derive_deferred`). `TRECH_STUDIO_DERIVE_BUDGET_MB` (default 256; 0 = no limit).
+  Measured (M1 Pro, 4 processes, 48 in-memory 4,000-point fused surfaces of 5.6 MB each with
+  inputs, 24 fps): no budget, peak 28.1 MB held, UI-thread median 0.1 ms; 256 MB, unchanged;
+  24 MB, peak 22.5 MB, 0.2 ms, 37 refusals; 8 MB (under two frames), 5.8 MB, 128 ms (building on
+  show, as without prefetch). Studio pytest 494/494, also with streaming forced; seven new tests
+  in `test_frame_derivation.py` (array counting, the setting, admission and refusal, both
+  playback paths with and without processes).
 - [x] (2026-11-28) Automatic convergence control on the engine's own sampling error: the dock's
   **Statistical precision** control (percent, starting from the scenario's `run.precisionTarget`,
   disabled for multi-threaded scenarios) passes `--precision-target`, and the run summary's

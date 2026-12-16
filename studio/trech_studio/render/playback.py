@@ -605,7 +605,10 @@ class FrameSequence(Sequence):
     segments and surface meshes are ready too (:attr:`ParticleFrame.derived`). When ``derive``
     can ``submit`` the frame to worker processes (``derivation_pool.Deriver``), the prefetch
     thread only loads: it hands each frame to a process and moves on to the next, and the frame
-    is stored once its entries come back, so several frames derive at once.
+    is stored once its entries come back, so several frames derive at once. A ``derive`` with a
+    ``budget`` (``derivation_pool.DerivationBudget``) reserves each frame's share before deriving
+    it; a frame the budget refuses is still loaded and cached, underived (``derive_deferred``),
+    and the renderer builds its geometry when it is shown.
     """
 
     def __init__(self, metas: Sequence[FrameMeta], loader, cache_size: int = 8,
@@ -625,6 +628,7 @@ class FrameSequence(Sequence):
         self.prefetch_hits = 0  # requests served by a frame a prefetch built before it was asked for
         self.prefetch_waits = 0  # requests that waited for a prefetch still in flight
         self.derive_failures = 0  # background derivations that raised (the renderer rebuilds)
+        self.derive_deferred = 0  # prefetched frames left underived because the budget was full
 
     def __len__(self) -> int:
         return len(self.meta)
@@ -691,11 +695,18 @@ class FrameSequence(Sequence):
             frame = self._loader(i)
         except Exception:  # the synchronous request rebuilds it and reports the error
             frame = None
+        budget = getattr(derive, "budget", None) if frame is not None and derive is not None else None
+        reservation = budget.reserve(frame) if budget is not None else None
+        if budget is not None and reservation is None:
+            with self._lock:
+                self.derive_deferred += 1
+            derive = None  # loaded and cached; the renderer derives it when shown
         if frame is not None and derive is not None:
             submit = getattr(derive, "submit", None)
             remote = submit(frame) if submit is not None else None
             if remote is not None:
-                remote.add_done_callback(lambda done: self._finish_remote(i, frame, done, chain))
+                remote.add_done_callback(
+                    lambda done: self._finish_remote(i, frame, done, chain, reservation))
                 return
             # Before the frame is stored: a request for it waits here instead of deriving twice.
             try:
@@ -703,9 +714,12 @@ class FrameSequence(Sequence):
             except Exception:  # whatever was not derived is built on request, as without prefetch
                 with self._lock:
                     self.derive_failures += 1
+            if reservation is not None:
+                reservation.settle(frame.derived)
         self._finish(i, frame, chain)
 
-    def _finish_remote(self, i: int, frame: ParticleFrame, done: Future, chain: Future) -> None:
+    def _finish_remote(self, i: int, frame: ParticleFrame, done: Future, chain: Future,
+                       reservation=None) -> None:
         try:
             entries = done.result()
         except BaseException:  # noqa: BLE001 - cancelled or failed: the renderer builds it
@@ -714,6 +728,10 @@ class FrameSequence(Sequence):
                 self.derive_failures += 1
         for key, value in (entries or {}).items():
             frame.derived.setdefault(key, value)
+        if reservation is not None:
+            # The worker's copy is gone and the entries live in the cached frame from here on,
+            # bounded by ``cache_size``.
+            reservation.settle(entries)
         self._finish(i, frame, chain)
 
     def _finish(self, i: int, frame: Optional[ParticleFrame], chain: Future) -> None:

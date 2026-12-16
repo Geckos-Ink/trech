@@ -346,3 +346,122 @@ def test_the_renderer_takes_prefetched_meshes_and_draws_the_same_frame():
     assert info == expected[1]
     assert image is not None and expected[0] is not None
     np.testing.assert_array_equal(image, expected[0])
+
+
+def test_held_bytes_counts_each_array_once():
+    a = np.zeros(100, dtype=np.float32)
+    view = a[10:20]
+    assert derivation_pool.held_bytes(a) == 400
+    assert derivation_pool.held_bytes({"a": a, "again": [a, view], "text": "x", "n": 3}) == 400
+    assert derivation_pool.held_bytes((np.ones(3), SimpleNamespace(v=np.ones(5)))) == 64
+    frame = _load(_emits())(4)
+    derivation.derive_frame(frame, SETTINGS)
+    entries = frame.derived
+    mesh = next(v for v in entries.values() if hasattr(v, "index_count"))
+    expected = (entries[("bonds",)].nbytes + entries[("vectors",)].nbytes
+                + mesh.vertices.nbytes + mesh.indices.nbytes)
+    assert derivation_pool.held_bytes(entries) == expected
+    inputs = derivation_pool.frame_input_bytes(frame)
+    assert inputs >= frame.positions.nbytes + frame.colors.nbytes
+    assert inputs == derivation_pool.frame_input_bytes(_load(_emits())(4)), "derived data are not input"
+
+
+def test_budget_setting(monkeypatch):
+    monkeypatch.delenv("TRECH_STUDIO_DERIVE_BUDGET_MB", raising=False)
+    assert derivation_pool.derive_budget_bytes_default() == 256 * 1024 * 1024
+    monkeypatch.setenv("TRECH_STUDIO_DERIVE_BUDGET_MB", "1.5")
+    assert derivation_pool.derive_budget_bytes_default() == int(1.5 * 1024 * 1024)
+    monkeypatch.setenv("TRECH_STUDIO_DERIVE_BUDGET_MB", "lots")
+    assert derivation_pool.derive_budget_bytes_default() == 256 * 1024 * 1024
+    assert derivation_pool.Deriver(SETTINGS).budget is derivation_pool.derivation_budget()
+
+
+def _frame_cost(i=4):
+    """(input bytes, derived bytes) of test frame ``i``."""
+    frame = _load(_emits())(i)
+    inputs = derivation_pool.frame_input_bytes(frame)
+    derivation.derive_frame(frame, SETTINGS)
+    return inputs, derivation_pool.held_bytes(frame.derived)
+
+
+def test_budget_admits_the_first_and_refuses_what_does_not_fit():
+    inputs, derived = _frame_cost()
+    frame = _load(_emits())(1)
+    budget = derivation_pool.DerivationBudget(limit_bytes=1)  # smaller than any frame
+    first = budget.reserve(frame)
+    assert first is not None, "one frame in flight is always admitted"
+    assert budget.reserve(frame) is None and budget.refused == 1
+    first.settle({"mesh": np.zeros(derived // 8)})
+    assert budget.in_flight == 0 and budget.in_flight_bytes == 0
+    assert budget.derived_estimate() == derived // 8 * 8, "the estimate learns the derived size"
+    first.settle({}), first.release()  # closing twice changes nothing
+    assert budget.in_flight_bytes == 0 and budget.derived_estimate() == derived // 8 * 8
+    unlimited = derivation_pool.DerivationBudget(limit_bytes=0)
+    held = [unlimited.reserve(frame) for _ in range(20)]
+    assert all(held) and unlimited.refused == 0
+    for reservation in held:
+        reservation.release()
+    assert unlimited.in_flight_bytes == 0
+
+
+@pytest.mark.parametrize("processes", ["2", "0"])
+def test_in_memory_derive_ahead_stays_within_its_budget(processes, monkeypatch):
+    monkeypatch.setenv("TRECH_STUDIO_DERIVE_PROCESSES", processes)
+    costs = {i: _frame_cost(i) for i in range(1, 11)}
+    derived = max(costs[i][1] for i in range(1, 6))  # the estimate after frames 1-5
+    inputs = max(costs[i][0] for i in range(6, 11))
+    budget = derivation_pool.DerivationBudget(limit_bytes=int(2.5 * (inputs + derived)))
+    frames = build_material_frame_playback(_emits()).frames
+    ahead = derivation_pool.DeriveAhead(frames, ahead=5)
+    deriver = derivation_pool.Deriver(SETTINGS, budget=budget)
+    try:
+        ahead.claim(0)
+        # Nothing measured yet: each reservation is its inputs only, so the window fills.
+        assert ahead.schedule(0, 1, deriver) == [1, 2, 3, 4, 5]
+        ahead.wait(timeout=60)
+        for i in (1, 2, 3, 4, 5):
+            assert ahead.claim(i) is True
+            _same_entries(frames[i])
+        assert budget.in_flight == 0 and budget.derived_estimate() == derived
+        # Measured: two frames fit (2.5 frames of budget), so the window stops at the third.
+        assert ahead.schedule(5, 1, deriver) == [6, 7] and ahead.budget_stops == 1
+        assert budget.in_flight_bytes == costs[6][0] + costs[7][0] + 2 * derived <= budget.limit_bytes
+        ahead.wait(timeout=60)
+        assert ahead.claim(6) is True
+        assert ahead.schedule(6, 1, deriver) == [8], "a claimed frame frees its share"
+        ahead.wait(timeout=60)
+        assert ahead.claim(7) is True and ahead.claim(8) is True
+        assert ahead.claim(9) is False, "a frame the budget held back is built when shown"
+        assert not frames[9].derived
+        ahead.schedule(9, 1, deriver)
+        ahead.cancel()
+        assert budget.in_flight == 0 and budget.in_flight_bytes == 0
+        assert budget.peak_bytes <= max(budget.limit_bytes, inputs * 5)
+    finally:
+        derivation_pool.shutdown_pool()
+
+
+@pytest.mark.parametrize("processes", ["2", "0"])
+def test_streamed_prefetch_defers_what_the_budget_cannot_hold(processes, monkeypatch):
+    monkeypatch.setenv("TRECH_STUDIO_DERIVE_PROCESSES", processes)
+    inputs, derived = _frame_cost()
+    budget = derivation_pool.DerivationBudget(limit_bytes=inputs + derived)
+    budget.reserve(_load(_emits())(0)).settle({"m": np.zeros(derived // 8)})  # learn the size
+    frames = _sequence(_emits(), prefetch_ahead=3)
+    try:
+        frames[0]
+        frames.prefetch(0, derive=derivation_pool.Deriver(SETTINGS, budget=budget))
+        frames.wait_prefetch(timeout=60)
+        assert frames.prefetched == 3 and frames.derive_failures == 0
+        derived_frames = [i for i in (1, 2, 3) if frames[i].derived]
+        if processes == "0":  # one thread derives one frame at a time: never two in flight
+            assert derived_frames == [1, 2, 3] and frames.derive_deferred == 0
+        else:  # the loader outruns the workers, so the budget holds frames back
+            assert 1 <= len(derived_frames) < 3 and frames.derive_deferred == 3 - len(derived_frames)
+        for i in derived_frames:
+            _same_entries(frames[i])
+        assert budget.in_flight == 0 and budget.in_flight_bytes == 0
+        if processes != "0":  # alone, one frame may exceed the budget: it is always admitted
+            assert budget.peak_bytes <= budget.limit_bytes
+    finally:
+        derivation_pool.shutdown_pool()
