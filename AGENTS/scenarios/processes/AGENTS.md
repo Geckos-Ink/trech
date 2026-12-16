@@ -29,7 +29,8 @@ drive the `ctx.react` draws through `odds`, with the learner's trust gate handin
 cells back to the operator and the operator's own odds of the same call as the shadow
 (`glass_chemistry_learner_deploy_held_out_1820k`; its negative control,
 `glass_chemistry_learner_deploy_negative_control_1820k`, shows the gates reject the learner with its
-odds scaled by 0.9 or 1.1). `deploy` drives whichever laws it is given.
+odds scaled by 0.9 or 1.1, and `glass_chemistry_learner_deploy_wrong_teacher_1820k` deploys a learner
+taught by `physics_source=reference`, which only the per-tick glass band rejects). `deploy` drives whichever laws it is given.
 
 Read the root principles and the parent handbook first; then open only the subcategory relevant to the task. Source paths and shell commands in code spans/blocks are repository-relative unless stated otherwise; Markdown links resolve from this file.
 

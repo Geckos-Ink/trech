@@ -204,10 +204,47 @@ writes ×0.9 and ×1.1 copies of the committed learner into their run directorie
 * each is rejected both by an odds-RMSE gate and by the per-tick glass band;
 * the committed learner passes every gate.
 
-Two limits remain. This shows the gates' power against a rate error, not against a learner that
-cannot fit a nonlinear teacher. And the controls are scaled copies, not learners trained on a
-wrong teacher. Both are queued in the
+This shows the gates' power against a rate error only, so a second control follows.
+
+**A learner taught by the wrong family (2026-12-16).** A *fit error* is what a learner gets wrong
+because its teacher is not the system it is deployed on. It has whatever shape the difference
+has, unlike a scaled copy, which is wrong by the same factor everywhere. The furnace has a
+natural wrong teacher: the hand-authored reference chemistry maps (`physics_source=reference`).
+The deployed `operator` family was distilled from them, so the two differ by that distillation's
+fit error. `build_furnace_chemistry_learner.py --physics-source reference` builds a learner
+exactly like the committed one, five warm-started runs at 1500–1880 K, but taught by the
+reference maps:
+[`chemistry_wrong_teacher.json`](../../data/glass_furnace_domain_learner/chemistry_wrong_teacher.json)
+(15 domains; its provenance says `negative_control: true, teacher: "reference"`). Deployed at
+1820 K against the operator family, same seed:
+
+| Learner | Odds RMSE soda / lime / fusion | Ratio to the committed learner | Per-tick glass gap (max) | Per-tick CO₂ gap (max) | Gates failed |
+| --- | --- | --- | --- | --- | --- |
+| Committed (operator teacher) | 0.00042 / 0.00031 / 0.000018 | 1 | 0.31% | 0.21% | none |
+| Wrong teacher (reference maps) | 0.00022 / 0.00016 / 0.000061 | 0.52 / 0.52 / 3.4 | 2.2% | 0.56% | per-tick glass band only |
+
+It is driven on the same cell-steps (99.83% against 99.81%), and its end state matches the
+declared run. Its error sits in the fusion channel, three times the committed learner's. Its soda
+and lime odds are, if anything, closer to the operator's than the committed learner's. Only the
+per-tick glass band rejects it. The odds-RMSE gates do not: they are set at half the pooled law's
+RMSE (soda 0.009, fusion 0.0018), which is 30–40 times either learner's error, so they see a 5%
+rate error in the soda channel but not a fit error of this size in the fusion channel. Gates set
+from the committed learner's own error, per channel, would see it; choosing them without
+fitting to these two runs is queued in the
 [inference roadmap](../../AGENTS/engine/inference/ROADMAP.md#priority-queue).
+
+The suite case `glass_chemistry_learner_deploy_wrong_teacher_1820k` keeps this measured. It
+deploys the committed control and passes (5/5) when:
+
+* the state records the reference maps as its teacher;
+* it is driven on the same cell-steps as the committed learner (within 0.1%);
+* its shadow odds RMSE is at least twice the committed learner's in some channel;
+* the per-tick glass band rejects it;
+* the committed learner passes every gate.
+
+Whether the odds gates reject it is reported, not required. One limit remains: the committed
+learner fits its own teacher almost exactly, because the trained chemistry operators are clamped
+affine maps its ridge domains can represent. A teacher it cannot represent exactly is still queued.
 
 ### Glass furnace campaign: learn, freeze, deploy at held-out temperatures
 

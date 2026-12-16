@@ -1,0 +1,49 @@
+{
+  "schema": "trech_domain_learner_build_v1",
+  "state": "data/glass_furnace_domain_learner/chemistry_wrong_teacher.json",
+  "state_sha256": "36a1853a5056b4cad022b8ffdb8697837a5f09148741e71e6eb24cc3448499e7",
+  "scenario": "furnace",
+  "learner": "furnace_chemistry",
+  "targets": [
+    "p_glass_fusion",
+    "p_lime_calcination",
+    "p_soda_calcination"
+  ],
+  "features": [
+    "calcination_onset_k",
+    "fusion_onset_k",
+    "glass_silica_fraction",
+    "melt_fraction",
+    "temperature_k"
+  ],
+  "operating_point": "furnace_temperature_k",
+  "train": [
+    1500,
+    1600,
+    1700,
+    1750,
+    1880
+  ],
+  "test": [
+    1820
+  ],
+  "passes": 1,
+  "params": {
+    "learn_domains": "learn",
+    "grouping": "declared",
+    "physics_source": "reference"
+  },
+  "domains": 15,
+  "calls": 3000,
+  "lineage_entries": 32,
+  "runs": [
+    "<campaign>/train_1500",
+    "<campaign>/train_1600",
+    "<campaign>/train_1700",
+    "<campaign>/train_1750",
+    "<campaign>/train_1880"
+  ],
+  "command": "PYTHONPATH=tools/torch build/render-venv/bin/python tools/torch/build_furnace_chemistry_learner.py --campaign <dir> --train 1500 1600 1700 1750 1880 --physics-source reference",
+  "note": "Negative control: learned online by ctx.learnDomains from the hand-authored (reference) chemistry maps, while the deployed furnace runs the trained operator family distilled from them; its error is that distillation's fit error. measured:false. Graded by glass_chemistry_learner_deploy_wrong_teacher_1820k.",
+  "negative_control": true
+}

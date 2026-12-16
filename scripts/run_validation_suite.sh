@@ -521,6 +521,12 @@ if [[ "${SKIP_SCENARIOS}" != "1" ]]; then
         --param chemistry_learner_model="\"${control}/scaled_learner.json\"" \
         --output "${control}" >/dev/null 2>&1
     done
+    echo "  - glass_from_sand at 1820 K, fit-error control: a chemistry learner taught by the reference maps"
+    rm -rf "${RUNS_DIR}/out_glass_from_sand_hot_chemistry_wrong_teacher"
+    trech_run examples/scenarios/glass_from_sand/glass_from_sand.js \
+      --param furnace_temperature_k=1820 --param grouping='"declared"' --param learn_domains='"deploy"' \
+      --param chemistry_learner_model='"data/glass_furnace_domain_learner/chemistry_wrong_teacher.json"' \
+      --output "${RUNS_DIR}/out_glass_from_sand_hot_chemistry_wrong_teacher" >/dev/null 2>&1
 
     echo "  - glass_from_sand high precision (invariant stoichiometric charge)"
     rm -rf "${RUNS_DIR}/out_glass_from_sand_precision_high"

@@ -57,6 +57,7 @@ RUN_GLASS_FROM_SAND_HOT_DEPLOY = "out_glass_from_sand_hot_learned_deploy"
 RUN_GLASS_FROM_SAND_HOT_CHEMISTRY_DEPLOY = "out_glass_from_sand_hot_chemistry_deploy"
 RUN_GLASS_FROM_SAND_HOT_CHEMISTRY_CONTROL_SLOW = "out_glass_from_sand_hot_chemistry_control_x0.9"
 RUN_GLASS_FROM_SAND_HOT_CHEMISTRY_CONTROL_FAST = "out_glass_from_sand_hot_chemistry_control_x1.1"
+RUN_GLASS_FROM_SAND_HOT_CHEMISTRY_WRONG_TEACHER = "out_glass_from_sand_hot_chemistry_wrong_teacher"
 RUN_LAVA_LAMP = "out_lava_lamp"
 RUN_LAVA_LAMP_README = "out_lava_lamp_readme_10m"
 RUN_LAVA_LAMP_HORIZON = "out_lava_lamp_horizon_60s"
@@ -6390,6 +6391,91 @@ class GlassChemistryLearnerDeployNegativeControl(ValidationCase):
         )
 
 
+class GlassChemistryLearnerDeployWrongTeacher(ValidationCase):
+    """The deploy case's gates against a learner taught by the wrong chemistry family."""
+
+    name = "glass_chemistry_learner_deploy_wrong_teacher_1820k"
+    category = "chemistry"
+    model = "data/glass_furnace_domain_learner/chemistry_wrong_teacher.json"
+    description = (
+        "Fit-error control for glass_chemistry_learner_deploy_held_out_1820k: a chemistry learner built "
+        "exactly like the committed one (five warm-started runs at 1500-1880 K) but taught by the "
+        "hand-authored reference chemistry maps (physics_source=reference), while the deployed 1820 K "
+        "furnace runs the trained operator family distilled from them. Its error is that distillation's "
+        "fit error, with whatever shape it has across channels and temperatures, not a uniform scale. "
+        "The trust gate cannot see it, so the control must be driven on the same cell-steps as the "
+        "committed learner (within 0.1%); its shadow odds must differ measurably from the committed "
+        "learner's in at least one channel (RMSE at least twice the committed learner's); and the "
+        "deploy case's per-tick glass band must reject it while the committed learner passes every "
+        "gate. Whether the odds-RMSE gates reject it is reported, not required: on 2026-12-16 they did "
+        "not (their thresholds sit 30-40x above both learners' errors)."
+    )
+
+    def required_runs(self) -> List[str]:
+        return [RUN_GLASS_FROM_SAND_HOT, RUN_GLASS_FROM_SAND_HOT_CHEMISTRY_DEPLOY,
+                RUN_GLASS_FROM_SAND_HOT_CHEMISTRY_WRONG_TEACHER]
+
+    @staticmethod
+    def _teacher(deployed: Dict) -> Optional[str]:
+        """The recorded teacher of a negative-control learner state, or ``None``."""
+        state_path = str((deployed.get("domain_learning") or {}).get("chemistry_learner_state")
+                         or (deployed.get("conditions") or {}).get("chemistry_learner_state") or "")
+        try:
+            path = Path(state_path)
+            provenance = json.loads((path if path.is_absolute() else _REPO_ROOT / path).read_text()).get("provenance") or {}
+        except (OSError, ValueError):
+            return None
+        return provenance.get("teacher") if provenance.get("negative_control") else None
+
+    def evaluate(self, ctx: "RunContext") -> CaseResult:
+        for name in self.required_runs():
+            if _need_run(ctx, name) is None:
+                return _skip(self.name, self.description, self.category, name)
+        summary = lambda run: _last_emit_payload(_need_run(ctx, run), "glass_furnace_summary") or {}  # noqa: E731
+        declared = summary(RUN_GLASS_FROM_SAND_HOT)
+        committed = GlassChemistryLearnerDeployHeldOut.grade(declared, summary(RUN_GLASS_FROM_SAND_HOT_CHEMISTRY_DEPLOY))
+        deployed = summary(RUN_GLASS_FROM_SAND_HOT_CHEMISTRY_WRONG_TEACHER)
+        control = GlassChemistryLearnerDeployHeldOut.grade(declared, deployed)
+        base_rmse = committed["shadow"].get("rmse") or {}
+        rmse = control["shadow"].get("rmse") or {}
+        ratios = {channel: round(rmse[channel] / base_rmse[channel], 3)
+                  for channel in GlassChemistryLearnerDeployHeldOut.ODDS_RMSE
+                  if isinstance(rmse.get(channel), (int, float)) and (base_rmse.get(channel) or 0) > 0}
+        rejected = sorted(k for k, v in control["checks"].items() if not v)
+        base_driven = committed["shadow"].get("driven_fraction") or 0.0
+        driven = control["shadow"].get("driven_fraction") or 0.0
+        checks = {
+            "committed_learner_passes": all(committed["checks"].values()),
+            "taught_by_the_reference_family": self._teacher(deployed) == "reference",
+            "driven_like_the_committed_learner": abs(driven - base_driven) <= 1e-3,
+            "shadow_odds_differ_from_the_committed_learner": any(r >= 2.0 for r in ratios.values()),
+            "rejected_by_glass_trajectory": "glass_units_within_band_every_tick" in rejected,
+        }
+        odds_gates = sorted(k for k in rejected if k.startswith("odds_rmse_"))
+        glass = control["horizon"].get("glass_units") or {}
+        ok = all(checks.values())
+        return CaseResult(
+            name=self.name, description=self.description, category=self.category,
+            status="pass" if ok else "fail",
+            summary=(f"checks={sum(checks.values())}/{len(checks)}; driven {driven} (committed {base_driven}); "
+                     f"odds RMSE / committed {ratios}; rejected by {rejected}; glass per-tick gap "
+                     f"{glass.get('max_relative_gap')} (committed "
+                     f"{(committed['horizon'].get('glass_units') or {}).get('max_relative_gap')})"),
+            measured={"checks": checks, "rejected_by": rejected, "odds_gates_rejecting": odds_gates,
+                      "odds_rmse": rmse, "committed_odds_rmse": base_rmse, "odds_rmse_ratio": ratios,
+                      "driven_fraction": driven, "glass_horizon": glass, "end_state_gaps": control["gaps"]},
+            expected={"driven_fraction": "committed +- 0.001", "odds_rmse_ratio": ">= 2 in some channel",
+                      "rejected_by": ["glass_units_within_band_every_tick"],
+                      "odds_rmse_gates": GlassChemistryLearnerDeployHeldOut.ODDS_RMSE},
+            notes=["The reference maps are the teacher the deployed operator family was distilled from, so this "
+                   "learner is wrong by a realistic fit error rather than a chosen factor. On 2026-12-16 its "
+                   "error sat in the fusion channel (3x the committed learner's odds RMSE) while its soda and "
+                   "lime odds were closer to the operator's than the committed learner's; the end state matched "
+                   "(the charge reacts completely at 1820 K). Only the per-tick glass band rejected it: the odds "
+                   "gates, fixed at half the pooled law's RMSE, are far looser than either learner's error."],
+        )
+
+
 class EffluxDomainLearnerDeploy(ValidationCase):
     """A frozen learned-domain transport law drives the efflux bath in closed loop."""
 
@@ -6703,6 +6789,7 @@ ALL_CASES: List[ValidationCase] = [
     GlassDomainLearnerDeployHeldOut(),
     GlassChemistryLearnerDeployHeldOut(),
     GlassChemistryLearnerDeployNegativeControl(),
+    GlassChemistryLearnerDeployWrongTeacher(),
     EffluxDomainLearnerDeploy(),
     LavaLampDomainLearnerDeploy(),
     GlassChargeRefinement(),

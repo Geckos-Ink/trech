@@ -409,6 +409,21 @@ one warm-started `learn_domains=learn` run at each training temperature (1500, 1
 and 1880 K), then the last run's state without rows and a build record beside it. 1820 K is held
 out for the suite's `glass_chemistry_learner_deploy_held_out_1820k`.
 
+`--physics-source reference` (2026-12-16) builds the same learner taught by the hand-authored
+reference chemistry maps instead of the trained operator family the furnace deploys. That is a
+*wrong teacher*: deployed against the operator family, the learner carries the distillation's fit
+error. Its default output is
+[`chemistry_wrong_teacher.json`](../../data/glass_furnace_domain_learner/chemistry_wrong_teacher.json),
+never the committed `chemistry.json`, and its provenance and build record say
+`negative_control: true` and name the teacher. The suite deploys it for
+`glass_chemistry_learner_deploy_wrong_teacher_1820k`. The campaign takes about 7 minutes (five
+75-second furnace runs):
+
+```bash
+PYTHONPATH=tools/torch build/render-venv/bin/python tools/torch/build_furnace_chemistry_learner.py \
+  --campaign build/chemistry_wrong_teacher --physics-source reference
+```
+
 `python -m trech_torch.domain_learner scale --state S --out O --factor f [--targets …]` writes
 a **negative control**. It is a copy of a frozen state in which every law (each domain and the
 pooled law) predicts `f` times its targets. Routing, support, the trust gate and the output clamp

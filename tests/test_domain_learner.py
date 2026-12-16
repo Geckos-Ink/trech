@@ -9,6 +9,7 @@ Usage (CTest): test_domain_learner.py <path to test_domain_learner executable>
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import subprocess
 import sys
@@ -21,6 +22,44 @@ REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "tools" / "torch"))
 
 from trech_torch.domain_learner import Learner, scale_outputs, strip_rows  # noqa: E402
+
+
+def committed_chemistry_learners() -> list:
+    """The furnace's committed chemistry learner and its wrong-teacher control (2026-12-16): each
+    state matches its build record's SHA-256; only the control is marked a negative control, taught
+    by the reference maps; both learn the same targets from the same features, and the NumPy twin
+    routes and predicts with the control."""
+    failures = []
+    folder = REPO / "data" / "glass_furnace_domain_learner"
+    states = {}
+    for name in ("chemistry", "chemistry_wrong_teacher"):
+        path = folder / f"{name}.json"
+        record = json.loads((folder / f"{name}.build_record.json").read_text())
+        if hashlib.sha256(path.read_bytes()).hexdigest() != record.get("state_sha256"):
+            failures.append(f"{name}.json does not match its build record's state_sha256")
+        states[name] = json.loads(path.read_text())
+    committed, control = states["chemistry"], states["chemistry_wrong_teacher"]
+    if (committed.get("provenance") or {}).get("negative_control"):
+        failures.append("the committed chemistry learner is marked a negative control")
+    provenance = control.get("provenance") or {}
+    if not (provenance.get("negative_control") and provenance.get("teacher") == "reference"
+            and provenance.get("deployed_against") == "operator"):
+        failures.append(f"the wrong-teacher learner's provenance does not name its teacher: {provenance}")
+    for key in ("features", "targets"):
+        if committed.get(key) != control.get(key):
+            failures.append(f"the wrong-teacher learner's {key} differ from the committed learner's")
+    twin = Learner(strip_rows(control))
+    rng = np.random.default_rng(20261216)
+    probe = np.asarray([leaf["x_mean"] for leaf in control["leaves"] if leaf.get("x_mean") is not None],
+                       dtype=np.float64)
+    if not probe.size:
+        failures.append("the wrong-teacher learner's domains carry no x_mean")
+    else:
+        probe = probe + 1e-6 * rng.standard_normal(probe.shape)
+        predicted, _, _ = twin.predict(probe)
+        if not np.isfinite(predicted).all(axis=1).any():
+            failures.append("the wrong-teacher learner predicts nothing at its own domains' mean contexts")
+    return failures
 
 
 def main() -> int:
@@ -70,6 +109,7 @@ def main() -> int:
             failures.append(f"scale_outputs accepted {bad}")
         except ValueError:
             pass
+    failures += committed_chemistry_learners()
     print(f"rows={len(x)} domains={len(learner.leaves)} networks={networks} extrapolated={int(outside.sum())} "
           f"max_rel={diff.max() if diff.size else 0:.3g}")
     for failure in failures:

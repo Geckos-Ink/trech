@@ -82,6 +82,15 @@ They feed two cases in `cases.py`:
   gate and the per-tick glass band of the held-out case, while the committed learner passes every
   gate. 9/9 on 2026-12-14: each control fails 5 gates (glass per-tick gap 4.3 % and 2.5 %). The
   end-state observables alone do not reject a rate error (the charge reacts completely at 1820 K).
+- `glass_chemistry_learner_deploy_wrong_teacher_1820k` (2026-12-16): deploys the committed
+  `data/glass_furnace_domain_learner/chemistry_wrong_teacher.json` (built like the committed
+  learner but with `physics_source=reference`, so taught by the maps the deployed operator family
+  was distilled from) into `out_glass_from_sand_hot_chemistry_wrong_teacher`. Passes when the state
+  names `teacher: "reference"`, it is driven on the committed learner's cell-steps (within 0.1 %),
+  its shadow odds RMSE is at least 2× the committed learner's in some channel, and the per-tick
+  glass band rejects it, with the committed learner passing. 5/5 on 2026-12-16: RMSE ratios
+  0.52 / 0.52 / 3.4 (soda, lime, fusion), glass per-tick gap 2.2 %. The odds-RMSE gates pass it
+  (reported in `measured.odds_gates_rejecting`, not gated): they sit 30–40× above both learners.
 - `efflux_domain_learner_deploy_closed_loop`: the frozen efflux learner drives the particle
   transport (`out_efflux_learned_deploy`), paired with `out_efflux`. Every particle-step must be
   predicted, the shadow RMSE must beat the pooled law's held-out RMSE and must not grow from the
