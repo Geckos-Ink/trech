@@ -246,7 +246,21 @@ check(carried.advance(host, cells3([10, 0, 50]), 0.25).error.code === 'invalid_b
   'a zero heat capacity never reaches the engine');
 carried.advance(host, cells3(), 0.25);
 check(reached, 'a positive capacity is passed on');
+// Bounds (2026-12-16): over a long step the light hot cell would lose more heat than it holds above
+// 0 K. Clamping it at 0 K creates energy and the carried balance refuses the step; `bounds: "limit"`
+// scales the exchange so the cell stops at 0 K and the energy is kept.
+const limitedPair = {...pair, id:'conduct_limited', fields:[{...pair.fields[0], bounds:'limit'}]};
+rejects(() => TRECH_PROCESS_OPERATORS.bind({...pair, fields:[{...pair.fields[0], bounds:'squeeze'}]}), /clamp.*limit/);
+rejects(() => TRECH_PROCESS_OPERATORS.bind({...base, fields:[{...base.fields[0], bounds:'limit'}, base.fields[1]]}),
+  /interact/);
+rejects(() => TRECH_PROCESS_OPERATORS.bind({...limitedPair,
+  fields:[{...limitedPair.fields[0], symmetry:'symmetric', capacity:undefined}]}), /antisymmetric/);
+const clampedPair = TRECH_PROCESS_OPERATORS.bind(pair), limiting = TRECH_PROCESS_OPERATORS.bind(limitedPair);
+const cells2 = () => ({temperature_k:[400, 300], heat_capacity:[10, 1000], x:[0, 1], y:[0, 0], z:[0, 0]});
 globalThis.TRECH_HOOKS = {onEventEnd(ctx) {
+  const clampedCells = cells2(), limitedCells = cells2();
+  ctx.emit('bounds', {clamped: clampedPair.advance(ctx, clampedCells, 30), clampedState: clampedCells,
+    limited: limiting.advance(ctx, limitedCells, 30), limitedState: limitedCells});
   const moved = cells3(), plainMoved = cells3();
   let engineRefusal = null;
   try {
@@ -279,10 +293,27 @@ globalThis.TRECH_HOOKS = {onEventEnd(ctx) {
     context.determinismMode = "predictive";
     runtime.dispatchHook("onEventEnd", context, nullptr, false);
     const auto emits = runtime.takeEmittedRecords();
-    if (emits.size() != 2) throw std::runtime_error("Missing transport or energy emit");
-    const auto transport = nlohmann::json::parse(emits[0].payloadJson);
-    const auto out = nlohmann::json::parse(emits[1].payloadJson);
+    if (emits.size() != 3) throw std::runtime_error("Missing bounds, transport or energy emit");
+    const auto bounds = nlohmann::json::parse(emits[0].payloadJson);
+    const auto transport = nlohmann::json::parse(emits[1].payloadJson);
+    const auto out = nlohmann::json::parse(emits[2].payloadJson);
     auto require = [](bool ok, const char* what) { if (!ok) throw std::runtime_error(what); };
+    // q = 2 W/K * 100 K = 200 W for 30 s is 6000 J, but the 10 J/K cell holds 4000 J above 0 K.
+    const auto& clampedStep = bounds.at("clamped");
+    require(clampedStep.at("ran") == true && clampedStep.at("accepted") == false &&
+                clampedStep.at("error").at("code") == "energy_imbalance" &&
+                bounds.at("clampedState").at("temperature_k")[0] == 400 && !clampedStep.contains("limited"),
+            "a clamped exchange that hits 0 K creates energy and is refused");
+    const auto& limitedStep = bounds.at("limited");
+    const auto& limitedT = bounds.at("limitedState").at("temperature_k");
+    require(limitedStep.at("accepted") == true && std::abs(limitedT[0].get<double>()) < 1e-9 &&
+                std::abs(limitedT[1].get<double>() - 304.0) < 1e-9 &&
+                limitedStep.at("energy").at("max_residual").get<double>() < 1e-9 &&
+                std::abs(limitedStep.at("energy").at("transported").get<double>() - 4000.0) < 1e-6,
+            "a limited exchange stops the light cell at 0 K and moves the 4000 J it holds");
+    require(limitedStep.at("limited").at("exchanges") == 1 &&
+                std::abs(limitedStep.at("limited").at("min_factor").get<double>() - 2.0 / 3.0) < 1e-12,
+            "the step reports one exchange limited to 2/3");
     // Heat moves from the light hot cell (10 J/K) and the medium cell (50 J/K) into the heavy
     // cold one (1000 J/K): -50 J, +75 J, -25 J over 0.25 s, so -5 K, +0.075 K, -0.5 K.
     const auto& carriedStep = transport.at("carried");
@@ -328,12 +359,14 @@ globalThis.TRECH_HOOKS = {onEventEnd(ctx) {
     context.determinismMode = "strict";
     runtime.dispatchHook("onEventEnd", context, nullptr, false);
     const auto strictEmits = runtime.takeEmittedRecords();
-    const auto strict = nlohmann::json::parse(strictEmits.at(1).payloadJson);
-    require(nlohmann::json::parse(strictEmits.at(0).payloadJson).at("carried").at("error").at("code") == "strict_disabled",
+    const auto strict = nlohmann::json::parse(strictEmits.at(2).payloadJson);
+    require(nlohmann::json::parse(strictEmits.at(1).payloadJson).at("carried").at("error").at("code") == "strict_disabled",
             "strict mode does not transport energy");
+    require(nlohmann::json::parse(strictEmits.at(0).payloadJson).at("limited").at("error").at("code") == "strict_disabled",
+            "strict mode does not limit an exchange either");
     require(strict.at("ok").at("error").at("code") == "strict_disabled", "strict mode does not advance");
     std::cout << "Process energy balance: declarations, sensible/latent balance, sources, scopes, refusal, "
-                 "reaction enthalpy, reaction-heat coupling and energy transport between elements pass\n";
+                 "reaction enthalpy, reaction-heat coupling, energy transport between elements and limited bounds pass\n";
   } catch (const std::exception& error) {
     std::cerr << error.what() << '\n';
     return 1;

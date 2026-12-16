@@ -4461,6 +4461,31 @@ static JSValue jsHookInteract(JSContext* ctx, JSValueConst /*this_val*/,
         }
       }
       JS_FreeValue(ctx, capVal);
+      // Optional `bounds` (2026-12-16): "clamp" (default) clamps each member to
+      // min/max; "limit" scales the exchange so no member crosses a bound and
+      // the exchanged quantity is kept (antisymmetric fields only).
+      JSValue boundsVal = JS_GetPropertyStr(ctx, entry, "bounds");
+      if (!JS_IsUndefined(boundsVal) && !JS_IsNull(boundsVal)) {
+        const char* boundsRaw = JS_IsString(boundsVal) ? JS_ToCString(ctx, boundsVal) : nullptr;
+        const std::string mode = boundsRaw ? boundsRaw : "";
+        if (boundsRaw) JS_FreeCString(ctx, boundsRaw);
+        JS_FreeValue(ctx, boundsVal);
+        if (mode != "clamp" && mode != "limit") {
+          JS_FreeValue(ctx, entry);
+          JS_FreeValue(ctx, fieldsVal);
+          return JS_ThrowTypeError(ctx, "ctx.interact field bounds must be \"clamp\" or \"limit\"");
+        }
+        field.limit = mode == "limit";
+      } else {
+        JS_FreeValue(ctx, boundsVal);
+      }
+      if (field.limit && field.symmetry != trech::ml::PairSymmetry::kAntisymmetric) {
+        JS_FreeValue(ctx, entry);
+        JS_FreeValue(ctx, fieldsVal);
+        return JS_ThrowTypeError(
+            ctx, "ctx.interact field \"%s\" bounds \"limit\" applies to an antisymmetric (exchanged) field only",
+            field.name.c_str());
+      }
       if (!field.capacity.empty() &&
           field.symmetry != trech::ml::PairSymmetry::kAntisymmetric) {
         JS_FreeValue(ctx, entry);
@@ -4956,6 +4981,13 @@ static JSValue jsHookInteract(JSContext* ctx, JSValueConst /*this_val*/,
   JS_SetPropertyStr(
       ctx, result, "nonFiniteSteps",
       JS_NewInt64(ctx, static_cast<std::int64_t>(run.nonFiniteSteps)));
+  // Additive: present only when some field declared bounds "limit".
+  if (std::any_of(request.fields.begin(), request.fields.end(),
+                  [](const trech::ml::PairElementField& f) { return f.limit; })) {
+    JS_SetPropertyStr(ctx, result, "limitedExchanges",
+                      JS_NewInt64(ctx, static_cast<std::int64_t>(run.limitedExchanges)));
+    JS_SetPropertyStr(ctx, result, "minLimitFactor", JS_NewFloat64(ctx, run.minLimitFactor));
+  }
   JS_SetPropertyStr(ctx, result, "stagesRun", JS_NewInt32(ctx, run.stagesRun));
   JS_SetPropertyStr(ctx, result, "stagesExtrapolating",
                     JS_NewInt32(ctx, run.stagesExtrapolating));

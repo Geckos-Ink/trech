@@ -174,6 +174,18 @@ PairInteractionResult PairInteraction::interact(
     if (!valid) ++result.invalidCapacities;
   }
   if (result.invalidCapacities > 0) return result;
+  // Limited fields: an exchange can only be limited where it is antisymmetric.
+  std::vector<std::size_t> limitedSlot(fieldCount, kNoLink);
+  std::size_t limitedCount = 0;
+  for (std::size_t f = 0; f < fieldCount; ++f) {
+    if (!request.fields[f].limit) continue;
+    if (request.fields[f].symmetry != PairSymmetry::kAntisymmetric) {
+      ++result.invalidLimits;
+      continue;
+    }
+    limitedSlot[f] = limitedCount++;
+  }
+  if (result.invalidLimits > 0) return result;
 
   // ---- build the canonical pair list --------------------------------------
   // Declared links first: they are topology the caller owns, are always
@@ -497,6 +509,15 @@ PairInteractionResult PairInteraction::interact(
   // half-updated element. Missing dependencies skip only the affected stage.
   std::vector<double> elementRates(elementCount * fieldCount, 0.0);
   std::vector<double> elementIncrements(elementCount * fieldCount, 0.0);
+  // Limited fields keep each pair's own exchange (member a's receipt over the
+  // step: increment + rate * dt; member b receives its negative) so the limiter
+  // can scale it before the members' totals are formed.
+  std::vector<double> pairExchange(limitedCount * pairs.size(), 0.0);
+  auto recordExchange = [&](std::size_t pairIndex, std::size_t field, OutputKind kind, double value) {
+    if (limitedSlot[field] == kNoLink) return;
+    pairExchange[limitedSlot[field] * pairs.size() + pairIndex] +=
+        kind == OutputKind::kElementRate ? value * request.dt : value;
+  };
   std::vector<double> working(workingSize, 0.0);
   std::vector<unsigned char> available(workingSize, 0);
   // Shared context can seed an intermediate if its material-specific producer
@@ -818,6 +839,7 @@ PairInteractionResult PairInteraction::interact(
                                             : elementIncrements;
             accumulatePairContribution(sink[aBase + target.index], sink[bBase + target.index],
                                        value, request.fields[target.index].symmetry);
+            recordExchange(pairIndex, target.index, target.kind, value);
             break;
           }
           case OutputKind::kPairRate:
@@ -930,6 +952,7 @@ PairInteractionResult PairInteraction::interact(
             accumulatePairContribution(sink[pair.a * fieldCount + out.index],
                                        sink[pair.b * fieldCount + out.index], delta,
                                        request.fields[out.index].symmetry);
+            recordExchange(rc.elements[j], out.index, out.kind, delta);
           }
         }
       }
@@ -948,6 +971,56 @@ PairInteractionResult PairInteraction::interact(
       result.pairState[base + p] = boundedEulerStep(
           linkBase[base + p], linkRates[base + p], request.dt, field.minValue, field.maxValue);
       if (nonFiniteStep(linkRates[base + p] * request.dt, result.pairState[base + p])) ++result.nonFiniteSteps;
+    }
+  }
+
+  // ---- limit the exchanges of `limit` fields (Zalesak) ----------------------
+  // Lean pair: Trech.Methods.PairInteraction (limited_receipts_sum_zero,
+  // limited_gain_within_room, limited_loss_within_room, within_*_bound).
+  if (limitedCount > 0) {
+    std::vector<double> gain(elementCount), loss(elementCount);
+    std::vector<double> allowGain(elementCount), allowLoss(elementCount);
+    for (std::size_t f = 0; f < fieldCount; ++f) {
+      if (limitedSlot[f] == kNoLink) continue;
+      const PairElementField& field = request.fields[f];
+      double* exchange = &pairExchange[limitedSlot[f] * pairs.size()];
+      std::fill(gain.begin(), gain.end(), 0.0);
+      std::fill(loss.begin(), loss.end(), 0.0);
+      for (std::size_t p = 0; p < pairs.size(); ++p) {
+        const double q = exchange[p];
+        if (!std::isfinite(q)) continue;  // counted as non-finite below, never limited
+        if (q > 0.0) { gain[pairs[p].a] += q; loss[pairs[p].b] += q; }
+        else if (q < 0.0) { loss[pairs[p].a] -= q; gain[pairs[p].b] -= q; }
+      }
+      for (std::size_t e = 0; e < elementCount; ++e) {
+        const double value = request.state[e * fieldCount + f];
+        const double capacity = capacityAux[f] != kNoLink ? request.aux[e * auxCount + capacityAux[f]] : 1.0;
+        // Room to each bound in the exchanged quantity; a member already past a
+        // bound has none in that direction.
+        const double up = std::max(0.0, (field.maxValue - value) * capacity);
+        const double down = std::max(0.0, (value - field.minValue) * capacity);
+        allowGain[e] = gain[e] > up ? up / gain[e] : 1.0;
+        allowLoss[e] = loss[e] > down ? down / loss[e] : 1.0;
+      }
+      for (std::size_t e = 0; e < elementCount; ++e) {
+        elementIncrements[e * fieldCount + f] = 0.0;
+        elementRates[e * fieldCount + f] = 0.0;
+      }
+      for (std::size_t p = 0; p < pairs.size(); ++p) {
+        const std::size_t a = pairs[p].a, b = pairs[p].b;
+        double q = exchange[p];
+        if (std::isfinite(q) && q != 0.0) {
+          const double k = q > 0.0 ? std::min(allowGain[a], allowLoss[b])
+                                   : std::min(allowLoss[a], allowGain[b]);
+          if (k < 1.0) {
+            ++result.limitedExchanges;
+            result.minLimitFactor = std::min(result.minLimitFactor, k);
+            q *= k;
+          }
+        }
+        accumulatePairContribution(elementIncrements[a * fieldCount + f],
+                                   elementIncrements[b * fieldCount + f], q, field.symmetry);
+      }
     }
   }
 

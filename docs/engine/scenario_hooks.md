@@ -934,6 +934,25 @@ load. Changing either after startup requires a restart.
   `Trech.Methods.PairInteraction.capacity_receipts_preserve_weighted_sum`
   ([formal laws](formal_laws.md)).
 
+  **Bounds that keep the exchange** (2026-12-16). By default a field's `min`/`max` clamp each
+  member after the exchange. On an exchanged field the clamp destroys or creates whatever it cuts
+  off: a 0.1 L cell holding 0.1 mol of solute that drains 0.3 mol into each of two neighbours is
+  clamped at 0 mol/L, and the population ends with 0.6 mol. `bounds: "limit"` on an antisymmetric
+  field limits the exchange instead, with a *flux limiter* (Zalesak's): each member gets the
+  fraction of its incoming exchange that fits below `max` and the fraction of its outgoing exchange
+  that fits above `min`, counted in the exchanged quantity (with the capacity, if declared). Each
+  pair's exchange is scaled by the smaller of its giver's and receiver's fractions, the same factor
+  for both members. So the exchange stays equal and opposite, `Σ capacity × field` is kept, and a
+  member inside its bounds stays inside them. In the example each exchange is scaled by 1/6:
+  the cell gives exactly its 0.1 mol, 0.05 mol to each neighbour.
+  `{ name: "concentration_mol_l", symmetry: "antisymmetric", capacity: "volume_l", min: 0, bounds: "limit" }`.
+  The result then carries `limitedExchanges` (pair exchanges scaled below their full value) and
+  `minLimitFactor` (the smallest factor, 1 when nothing was limited). Within the bounds the result
+  equals the clamped one to rounding. `bounds` must be `"clamp"` or `"limit"`, and `"limit"` an
+  antisymmetric field (`TypeError` otherwise). The limiter keeps bounds; it adds no transport law,
+  and a step limited often is a step too long for its operator. Lean pair:
+  `limited_receipts_sum_zero` and `limited_gain_within_room` in `Trech.Methods.PairInteraction`.
+
   Self-pairs/out-of-range links (`invalidLinks`), repeats (`duplicateLinks`) and a
   budget-truncated search (`neighborPairsSkipped`, `neighborPairsTruncated`) are reported rather
   than dropped quietly. Honest accounting: **pairs × stages** inferences are added to

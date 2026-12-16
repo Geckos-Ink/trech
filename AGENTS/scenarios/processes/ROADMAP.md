@@ -20,8 +20,33 @@ dated record below, and queue its residuals in the same change.
 - **P2** · R3 · Contract extensions: persistent-link/pair-state bindings, process pins for separate loaders, artifact signatures. ([detail](#deep-reusable-js-process-libraries))
 - **P2** · R3 · Spatial process completion: empty populations for per-kind/spatial bindings and per-domain evidence that "no neighbour" means "no change". ([detail](#deep-reusable-js-process-libraries))
 - **P2** · R2 · Train composition/concentration-conditioned dissolution, thermal and phase-change operators from particle-derived context with labelled independent anchors. ([detail](#deep-reusable-js-process-libraries))
-- **P3** · R3 · Coupled thermal/latent energy, mass transport and 3D solution state; the `energy_balance` contract (2026-11-28) refuses steps whose sensible and latent energy do not balance, `react` bindings account reaction enthalpy per channel and pass their heat to a thermal binding through an aux power source (2026-12-08; the engine names each element's fired channel since 2026-12-09), and `interact` bindings transport a capacity-weighted quantity between elements, keeping energy or solute amount between members of unequal capacity (2026-12-16). Still open: no recipe or furnace binding declares any of these contracts; only synthetic maps emit a heat or molar flow for a capacity-weighted field (no trained transport operator, no particle-derived conductance); a bound that clips a carried exchange breaks the balance and is refused rather than redistributed; supersaturation, nucleation and reversible faceted growth; generalize the domain libraries across families. ([detail](#2026-12-16-energy-transport-between-elements))
+- **P3** · R3 · Coupled thermal/latent energy, mass transport and 3D solution state; the `energy_balance` contract (2026-11-28) refuses steps whose sensible and latent energy do not balance, `react` bindings account reaction enthalpy per channel and pass their heat to a thermal binding through an aux power source (2026-12-08; the engine names each element's fired channel since 2026-12-09), and `interact` bindings transport a capacity-weighted quantity between elements, keeping energy or solute amount between members of unequal capacity (2026-12-16). Still open: no recipe or furnace binding declares any of these contracts; only synthetic maps emit a heat or molar flow for a capacity-weighted field (no trained transport operator, no particle-derived conductance); a bound that clips a carried exchange is limited rather than refused since 2026-12-16 (`bounds: "limit"`, [detail](#2026-12-16-bounds-that-keep-the-exchange)), but no binding chooses a step short enough that it rarely bites; supersaturation, nucleation and reversible faceted growth; generalize the domain libraries across families. ([detail](#2026-12-16-energy-transport-between-elements))
 - **gated** · R5 · Calibrated microscope-scale interface data (no calibrated 3D sequence is bundled; external data needed). ([detail](#deep-reusable-js-process-libraries))
+
+## 2026-12-16 bounds that keep the exchange
+
+- [x] Engine: `PairElementField::limit` (`ctx.interact` field `bounds: "limit"`, default
+  `"clamp"`). Each pair's exchange on a limited field is recorded (increment + rate × dt) and
+  scaled before the members' totals are formed: member `e` may take the fraction `R⁺ₑ` of its
+  incoming exchange that fits below `max` and give `R⁻ₑ` of its outgoing that fits above `min`
+  (with its capacity, when declared); a pair is scaled by `min(R⁺ receiver, R⁻ giver)`. Same factor
+  for both members, so the exchange is still antisymmetric. `limitedExchanges`, `minLimitFactor`
+  and `invalidLimits` (a limit on a shared field refuses the request; `TypeError` at the JS
+  boundary). Additive: existing calls, emits and config hashes are unchanged.
+- [x] Binding: `trech_process_operators.js` accepts `bounds: "clamp" | "limit"` on writable fields,
+  `"limit"` only on antisymmetric `interact` fields, and an accepted step reports
+  `limited: {exchanges, min_factor}`.
+- [x] Validation: `trech_pair_interaction` (a 0.1 L cell holding 0.1 mol drains 0.3 mol into each
+  of two neighbours: clamped, the population ends with 0.6 mol; limited, each exchange is scaled
+  by 1/6 and the amount is kept to 1e-15; receivers capped at an upper bound; no change inside the
+  bounds; an unweighted field; refusal), `trech_process_energy` (a 10 J/K cell at 400 K against a
+  1000 J/K cell at 300 K over 30 s at 2 W/K: clamped at 0 K the step is `energy_imbalance`; limited
+  it ends at 0 K and 304 K, moves 4000 J, factor 2/3, and strict mode limits nothing),
+  `trech_formal_laws` (`pair.limited_exchange_keeps_bounds`, `pair.limited_exchange_conserves_total`)
+  and the Lean pair in [the formal roadmap](../../engine/formal/ROADMAP.md#limited-exchange-2026-12-16).
+- Not covered: the engine clamps after limiting, so a member can move by rounding; the limiter
+  only redistributes within a step (a binding that needs it often is stepping too long for its
+  operator, and nothing yet chooses a shorter step); no scenario declares it.
 
 ## 2026-12-16 energy transport between elements
 

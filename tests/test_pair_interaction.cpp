@@ -823,6 +823,95 @@ int main() {
     expect(op.interact(shared).invalidCapacities == 1, "a capacity on a shared field refuses the request");
   }
 
+  // --- bounds "limit": a Zalesak exchange limiter (2026-12-16) ---------------
+  // A small cell holding 0.1 mol drains into two empty neighbours at 0.3 mol/s
+  // each over a 1 s step. Clamping its concentration at 0 creates 0.5 mol of
+  // solute; limiting the exchange moves exactly the 0.1 mol it holds.
+  {
+    auto molar = makeLinear("pi_limit_flow.json", {"a_concentration_mol_l", "b_concentration_mol_l"},
+                            {"d_concentration_mol_l_dt"}, {{-0.3, 0.3}}, {0.0});
+    PairInteraction op;
+    op.addStage("molar_flow", DimensionScale::kMicro, molar.get());
+    PairInteractionRequest req;
+    req.elementCount = 3;
+    req.fields.push_back({"concentration_mol_l", PairSymmetry::kAntisymmetric, 0.0, 1e9});
+    req.fields[0].capacity = "volume_l";
+    req.auxNames = {"volume_l"};
+    req.aux = {1.0, 0.1, 1.0};
+    req.state = {0.0, 1.0, 0.0};
+    req.positions = {0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 2.0, 0.0, 0.0};
+    req.cutoff = 1.5;  // pairs (0,1) and (1,2)
+    req.dt = 1.0;
+    auto amount = [&](const std::vector<double>& state) {
+      return req.aux[0] * state[0] + req.aux[1] * state[1] + req.aux[2] * state[2];
+    };
+    const PairInteractionResult clamped = op.interact(req);
+    expect(clamped.ran && clamped.state[1] == 0.0 && approx(amount(clamped.state), 0.6),
+           "clamping the drained cell at zero creates solute (0.1 mol becomes 0.6)");
+    expect(clamped.limitedExchanges == 0 && clamped.minLimitFactor == 1.0,
+           "a clamped field reports no limiting");
+
+    req.fields[0].limit = true;
+    const PairInteractionResult limited = op.interact(req);
+    expect(limited.ran && limited.invalidLimits == 0, "a limited exchange ran");
+    expect(approx(limited.state[0], 0.05) && approx(limited.state[2], 0.05) &&
+               std::abs(limited.state[1]) <= 1e-15,
+           "the limiter moves the 0.1 mol the cell holds, half to each neighbour");
+    expect(std::abs(amount(limited.state) - amount(req.state)) <= 1e-15,
+           "the limited exchange keeps the amount of solute");
+    expect(limited.limitedExchanges == 2 && approx(limited.minLimitFactor, 0.1 / 0.6),
+           "both exchanges are scaled by the drained cell's allowed fraction (1/6)");
+
+    // An upper bound limits the receivers instead: each may rise to 0.04 mol/L.
+    PairInteractionRequest capped = req;
+    capped.fields[0].maxValue = 0.04;
+    capped.state = {0.0, 0.04, 0.0};
+    capped.aux = {1.0, 10.0, 1.0};  // 0.4 mol, 0.012 mol/s out per pair at dt 10
+    capped.dt = 10.0;
+    const PairInteractionResult upper = op.interact(capped);
+    double before = 0.0, after = 0.0;
+    for (std::size_t e = 0; e < 3; ++e) {
+      before += capped.aux[e] * capped.state[e];
+      after += capped.aux[e] * upper.state[e];
+    }
+    expect(upper.ran && approx(upper.state[0], 0.04) && approx(upper.state[2], 0.04) &&
+               std::abs(after - before) <= 1e-15 && upper.state[1] >= 0.0,
+           "receivers stop at their upper bound and the sender keeps the rest");
+
+    // Inside the bounds the limiter changes nothing beyond rounding.
+    PairInteractionRequest gentle = req;
+    gentle.dt = 0.01;
+    gentle.fields[0].limit = false;
+    const PairInteractionResult plain = op.interact(gentle);
+    gentle.fields[0].limit = true;
+    const PairInteractionResult same = op.interact(gentle);
+    expect(same.limitedExchanges == 0 && approx(same.state[0], plain.state[0], 1e-15) &&
+               approx(same.state[1], plain.state[1], 1e-15) && approx(same.state[2], plain.state[2], 1e-15),
+           "where no bound is reached, limit and clamp agree");
+
+    // A plain (capacity-free) exchanged field is limited the same way: sum(field) is kept.
+    PairInteractionRequest bare = req;
+    bare.fields[0].capacity.clear();
+    bare.aux = {1.0, 1.0, 1.0};
+    const PairInteractionResult bareLimited = op.interact(bare);
+    expect(bareLimited.ran && approx(bareLimited.state[0] + bareLimited.state[1] + bareLimited.state[2], 1.0) &&
+               bareLimited.state[1] >= 0.0 && bareLimited.limitedExchanges == 0,
+           "an unweighted exchange within its bounds needs no limiting (0.3 + 0.3 of 1.0)");
+    bare.dt = 5.0;
+    const PairInteractionResult bareDrained = op.interact(bare);
+    expect(approx(bareDrained.state[0] + bareDrained.state[1] + bareDrained.state[2], 1.0) &&
+               std::abs(bareDrained.state[1]) <= 1e-15 && bareDrained.limitedExchanges == 2,
+           "an unweighted drained cell is limited and sum(field) is kept");
+
+    // Refusal: a shared (symmetric) field cannot be limited.
+    PairInteractionRequest shared = req;
+    shared.fields[0].capacity.clear();
+    shared.fields[0].symmetry = PairSymmetry::kSymmetric;
+    const PairInteractionResult refused = op.interact(shared);
+    expect(!refused.ran && refused.invalidLimits == 1 && refused.state == shared.state,
+           "a limit on a shared field refuses the request");
+  }
+
   if (failures == 0) {
     std::printf("test_pair_interaction: OK\n");
   }

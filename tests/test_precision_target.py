@@ -110,10 +110,15 @@ def main() -> int:
         same = (out / "trech_scores.jsonl").read_bytes() == (again / "trech_scores.jsonl").read_bytes()
         prov = [json.loads(l) for l in (out / "trech_provenance.jsonl").read_text().splitlines()]
         prov2 = [json.loads(l) for l in (again / "trech_provenance.jsonl").read_text().splitlines()]
+        # The replay runs the same config from a script of another name, so the scenario_sources
+        # entry path and file names differ by design; the scripts' contents must not.
+        contents = [[f.get("sha256") for f in (record.pop("scenario_sources", None) or {}).get("sources", [])]
+                    for record in prov + prov2]
         for record in prov + prov2:
             record.pop("cli_args", None)
             record.pop("output_dir", None)
-        expect(same and prov == prov2, "strict replay is identical (score bytes, provenance)")
+        expect(same and prov == prov2 and contents[:len(prov)] == contents[len(prov):] and all(contents),
+               "strict replay is identical (score bytes, provenance, script contents)")
         end = prov[-1]
         expect(end.get("stop_reason") == "precision_target" and end.get("precision_target", {}).get("reached")
                and prov[0].get("precision_target") == {"relative_stderr": 0.05, "min_events": 30},

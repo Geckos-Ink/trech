@@ -58,7 +58,11 @@ total-scope `energy_balance` term whose `per_unit` is the field's capacity is re
 `carried: true`, and an accepted step reports `transported` (half the gross exchange: each joule
 leaves one member and enters another). A zero or negative capacity is `invalid_binding` before the
 engine runs. Without a capacity, a temperature exchange between unequal capacities creates energy
-and the total-scope balance refuses it (`energy_imbalance`, CTest `trech_process_energy`). It is
+and the total-scope balance refuses it (`energy_imbalance`, CTest `trech_process_energy`). A
+bound that bites (a cell drained below 0 K, a concentration below 0) is clamped by default, which
+also breaks the balance and is refused. A field declared `bounds: "limit"` (2026-12-16,
+antisymmetric `interact` fields only) has the engine scale the exchange instead, so the step keeps
+its energy and is accepted, and reports `limited: {exchanges, min_factor}`. It is
 accounting and transport bookkeeping, not a heat-transport law; no scenario declares it yet. C++ `ctx.operatorCatalog()`
 exposes detached role/kind/IO/load/training metadata without inference or RNG, including strict mode;
 catalog presence is not proof of compatible inputs or physical validity. Solution plans record

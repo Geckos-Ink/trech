@@ -113,6 +113,19 @@ struct PairElementField {
   // finite and positive, or the request is malformed (`invalidCapacities`).
   // Empty: the field itself is exchanged, as before.
   std::string capacity;
+  // How the bounds are kept (2026-12-16). false (default): each member's new
+  // value is clamped to [minValue, maxValue], which on an exchanged field
+  // destroys or creates whatever the clamp removes, so sum(capacity * field) is
+  // no longer kept once a bound bites. true: the exchange is LIMITED instead --
+  // a Zalesak flux limiter. Each member e gets the fraction R+_e of its
+  // incoming exchange that fits below maxValue and R-_e of its outgoing
+  // exchange that fits above minValue (in the exchanged quantity, so with the
+  // capacity when one is declared); a pair moving q from b to a is scaled by
+  // min(R+_a, R-_b) (or min(R-_a, R+_b) when q flows the other way). The
+  // scaled exchange is still antisymmetric, so the weighted sum is kept to
+  // rounding, and a member that starts inside its bounds ends inside them.
+  // Antisymmetric fields only (`invalidLimits` otherwise).
+  bool limit = false;
 };
 
 // One named state field carried by a persistent pair (a bond's rest length, its
@@ -280,6 +293,13 @@ struct PairInteractionResult {
   // are not antisymmetric, or where some element's capacity is not finite and
   // positive. Any nonzero count makes the request malformed: nothing runs.
   std::size_t invalidCapacities = 0;
+  // Fields declared `limit` that are not antisymmetric: malformed, nothing runs.
+  std::size_t invalidLimits = 0;
+  // Pair exchanges on limited fields that the limiter scaled below their
+  // full value (one count per pair and field); 0 when no bound was reached.
+  std::size_t limitedExchanges = 0;
+  // The smallest factor the limiter applied (1 when nothing was limited).
+  double minLimitFactor = 1.0;
 
   int stagesRun = 0;
   int stagesExtrapolating = 0;

@@ -2048,6 +2048,23 @@ void pairConservation() {
   const auto clipped = interaction.interact(request);
   expect(formal::checkConservedTotal("pair.clipped_exchange_negative_control", "", request.state, clipped.state, 1e-15),
          false);
+  // Limited exchange (2026-12-16): the same bound with `limit` scales the exchange instead. Element 0
+  // sits at its upper bound, so it has no room to gain: link (0,1) is scaled to 0 and link (1,2)
+  // moves its full 0.59. The total is kept and every member stays within its bound.
+  {
+    auto bounded = request;
+    bounded.fields[0].limit = true;
+    const auto limited = interaction.interact(bounded);
+    expect(formal::checkAgreement("pair.limited_exchange_keeps_bounds",
+                                  "Trech.Methods.PairInteraction.limited_gain_within_room",
+                                  limited.state, {4.0, 3.59, 1.41}, 2e-15, 0.0));
+    expect(formal::checkConservedTotal("pair.limited_exchange_conserves_total",
+                                       "Trech.Methods.PairInteraction.limited_receipts_sum_zero",
+                                       request.state, limited.state, 1e-15));
+    if (limited.limitedExchanges != 1 || limited.minLimitFactor != 0.0) {
+      throw std::runtime_error("The limiter must report the one exchange it stopped");
+    }
+  }
   // A rate whose increment overflows (1e308 x dt 10) is counted where it lands and goes to the
   // bound it points to. The middle element receives +1e308 and -1e308, which cancel exactly
   // before dt multiplies them, so its step is finite and it keeps its value. Finite calls count none.

@@ -521,12 +521,24 @@
         if (carrier.min !== undefined && carrier.min < 0)
           throw new Error("Pair field capacity cannot be declared negative: " + field.capacity);
       }
+      // Optional per-field `bounds` (2026-12-16): "clamp" (default) clamps each member to its
+      // min/max, which destroys or creates whatever the clamp cuts off an exchange, so a carried
+      // energy_balance refuses the step. "limit" asks the engine to scale the exchange instead
+      // (a Zalesak limiter): no member crosses a bound and the exchanged quantity is kept.
+      for (const field of writable)
+        if (field.bounds === "limit" && field.symmetry !== "antisymmetric")
+          throw new Error("Pair field bounds \"limit\" applies to an antisymmetric (exchanged) field: " + field.name);
       // Persistent topology has a distinct pair-state commit contract; do not silently ignore it.
       for (const name of ["links", "pair_fields", "pair_state"])
         if (contract[name] !== undefined) throw new Error("Spatial process binding does not support " + name);
     } else if (contract.spatial !== undefined) throw new Error("Spatial declaration requires interact");
     if (!spatial && writable.some(f => f.capacity !== undefined))
       throw new Error("Field capacity applies to interact (pair exchange) bindings");
+    for (const field of writable)
+      if (field.bounds !== undefined && !["clamp", "limit"].includes(field.bounds))
+        throw new Error("Field bounds must be \"clamp\" or \"limit\": " + field.name);
+    if (!spatial && writable.some(f => f.bounds === "limit"))
+      throw new Error("Field bounds \"limit\" applies to interact (pair exchange) bindings");
     // Whether an EMPTY population (every state array has zero elements) means
     // "nothing to change" is domain knowledge, so it is declared: "block"
     // (default) keeps the empty step invalid; "complete" commits a recorded no-op
@@ -708,8 +720,9 @@
         ...(kinds || spatial || emptyStep ? {require_complete_selection: true} : {}),
         ...(emptyStep ? {report_empty_population: true} : {})};
       if (contract.operation !== "react")
-        spec.fields = writable.map(({name, min, max, symmetry, capacity}) => ({name,
+        spec.fields = writable.map(({name, min, max, symmetry, capacity, bounds}) => ({name,
           ...(spatial ? {symmetry} : {}), ...(capacity !== undefined ? {capacity} : {}),
+          ...(bounds === "limit" ? {bounds} : {}),
           ...(min !== undefined ? {min} : {}), ...(max !== undefined ? {max} : {})}));
       else Object.assign(spec, {species: writable.map(f => f.name),
         channels: copy(contract.channels), conservation: copy(contract.conservation),
@@ -774,6 +787,9 @@
           gross_exchange: balance.gross,
           // Between elements, every joule moved is lost by one member and gained by another.
           ...(spatial ? {transported: balance.gross / 2} : {})}} : {}),
+        // How much the engine's limiter held back a `bounds: "limit"` exchange this step.
+        ...(engine.limitedExchanges !== undefined ? {limited: {exchanges: engine.limitedExchanges,
+          min_factor: engine.minLimitFactor}} : {}),
         ...(reaction ? {energy: {scope: energy.scope, unit: energy.unit, absorbed: reaction.absorbed,
           net_absorbed: reaction.total, uptake: reaction.uptake, released: reaction.released,
           per_channel: reaction.perChannel, supplied: reaction.supplied, max_excess: reaction.excess,

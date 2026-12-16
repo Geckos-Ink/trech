@@ -58,6 +58,12 @@ Read the root principles and the parent handbook first; then open only the subca
   A field's declared `capacity` (2026-12-16) makes the exchanged quantity `capacity × field`:
   members divide their net receipt by their own capacity, which keeps energy between cells of
   unequal heat capacity. It is declared by the caller like the symmetry, never inferred.
+  `bounds: "limit"` (2026-12-16, `PairElementField::limit`) keeps an antisymmetric field's
+  `min`/`max` by scaling each pair's exchange (a Zalesak flux limiter: the smaller of the
+  receiver's gain and the giver's loss allowance, in the exchanged quantity) instead of clamping
+  members, so the total is kept where a clamp would create or destroy it. Default `"clamp"` is
+  unchanged. The limiter keeps bounds, it is no transport law: Lean pair `limited_*` in
+  `Trech.Methods.PairInteraction`.
 
 #### [`src/ml/StateEvolution.cpp`](../../../src/ml/StateEvolution.cpp) · [`StateEvolution.hpp`](../../../include/trech/ml/StateEvolution.hpp)
 
@@ -132,7 +138,8 @@ same accumulator for ordinary outputs and arbitration corrections. The
   (`unappliedFieldOutputs`) — many pairs cannot assign one element one value.
 - **Key symbols:** `PairElementField` (name + caller-declared `PairSymmetry` + bounds + optional
   `capacity` aux name; an unknown, non-positive or shared-field capacity refuses the request and
-  counts `invalidCapacities`),
+  counts `invalidCapacities`; `limit` on a shared field counts `invalidLimits`; the result reports
+  `limitedExchanges` and `minLimitFactor`),
   `PairStateField`, `PairLink`, `PairInteractionRequest` (element-major state/aux, positions,
   `cutoff`, `maxNeighborPairs`, links + pair state, shared, `dt`), `PairInteractionResult`
   (`pairCount`/`linkPairCount`/`neighborPairCount`, `neighborPairsSkipped`, `noPairs` for a

@@ -168,6 +168,23 @@
       "conformance": {"test": "tests/test_formal_laws.cpp", "checks": ["pair.capacity_weighted_exchange", "pair.capacity_conserves_weighted_total"]}
     },
     {
+      "id": "pair.limited_exchange_keeps_bounds_and_total",
+      "role": "invariant",
+      "statement": "Over the reals, a pair field declared bounds \"limit\" scales each pair's exchange by one nonnegative factor for both members, so the receipts still sum to zero (the weighted total is kept), and a factor no larger than each member's gain or loss allowance keeps every member's net receipt within its room, so a member of positive capacity that starts within its bounds ends within them.",
+      "lean": {
+        "file": "formal/Trech/Methods/PairInteraction.lean",
+        "declarations": [
+          "Trech.Methods.PairInteraction.limited_receipts_sum_zero",
+          "Trech.Methods.PairInteraction.limited_gain_within_room",
+          "Trech.Methods.PairInteraction.limited_loss_within_room",
+          "Trech.Methods.PairInteraction.within_upper_bound",
+          "Trech.Methods.PairInteraction.within_lower_bound"
+        ]
+      },
+      "classic": [{"path": "src/ml/PairInteraction.cpp", "cites": "Trech.Methods.PairInteraction"}],
+      "conformance": {"test": "tests/test_formal_laws.cpp", "checks": ["pair.limited_exchange_keeps_bounds", "pair.limited_exchange_conserves_total"]}
+    },
+    {
       "id": "arbiter.squared_score_proper",
       "role": "method_property",
       "statement": "Over any weighted sample the squared score sum w (x - p)^2 equals the mean's score plus (sum w)(m - p)^2, so the weighted mean minimises it (strictly for positive weight); log(error + floor) with floor > 0 keeps the order of nonnegative errors.",
