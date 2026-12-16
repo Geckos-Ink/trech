@@ -161,7 +161,8 @@ choice is statistical); strict mode returns `null`. The arbiter persists across 
   engine's current field are not carried: they restart from the declared values. Where every
   candidate's restored error law is remote from the context (a regime the earlier run never
   reached), the restored arbiter uses the median prior there, as before any evidence, and the
-  summary reports `unseen_context_share`. `options.record_transitions: true` (since
+  summary reports `unseen_context_share` (stated in Lean as `Trech.Methods.Unseen`, see
+  [formal laws](formal_laws.md)). `options.record_transitions: true` (since
   2026-12-05) makes every later call return its training rows for an offline field surrogate
   (see below); it changes no prediction or selection.
 

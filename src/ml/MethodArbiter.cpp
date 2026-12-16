@@ -236,6 +236,8 @@ MethodArbiterResult MethodArbiter::stepUntraced(const MethodArbiterBatch& b) {
     // is remote here) meets a regime its evidence says nothing about: the same position as
     // before any evidence, so the same prior. Within the run that learned them, remote laws
     // still extrapolate this system's own evidence and are kept (unchanged behaviour).
+    // Trech.Methods.Unseen (formal/Trech/Methods/Unseen.lean): an unseen element's choice is
+    // the prior under either policy, the choice of an arbiter with no evidence.
     const bool unseen = s.restored && laws[e] > 0 && remoteLaws[e] == laws[e];
     // The lower median of the candidates' distinct predictions (first output), a prior that
     // privileges no method. Trech.Methods.Prior (formal/Trech/Methods/Prior.lean): it is one

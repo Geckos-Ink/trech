@@ -3873,6 +3873,103 @@ void frozenArbiterPairs() {
          false);
 }
 
+void unseenPriorPairs() {
+  // Trech.Methods.Unseen on the classic MethodArbiter. The frozen test's arbiter learns 50 calls
+  // on x in [0, 1]; restored, it meets held-out calls reaching x = 1.6 with "mid" abstaining on
+  // part of every third call. On every element a restore flags unseen, the choice is the lower
+  // median of the finite predictions (computed here independently), never a learned selection,
+  // and the same as an arbiter with no evidence on that batch (choice_unseen_fresh), for the
+  // frozen and the learning restore alike. The trained arbiter itself (not restored) flags
+  // nothing unseen (unseen_needs_restore); on those elements it keeps choosing by its remote
+  // laws, so its choices differ from the prior (negative control, rule_changes_choice).
+  trech::ml::MethodArbiterOptions o;
+  o.methods = {"left", "mid", "right"};
+  o.features = {"x"};
+  std::uint64_t state = 0x7F4A7C159E3779B9ULL;
+  auto noise = [&]() {
+    state = state * 6364136223846793005ULL + 1442695040888963407ULL;
+    return 2.0 * (static_cast<double>(state >> 11) / 9007199254740992.0) - 1.0;
+  };
+  const double nan = std::numeric_limits<double>::quiet_NaN();
+  const std::size_t n = 96, M = 3;
+  auto batchOf = [&](int call, double hi, bool swapped, bool abstain) {
+    trech::ml::MethodArbiterBatch b;
+    b.time = call;
+    b.count = n;
+    for (std::size_t e = 0; e < n; ++e) {
+      const double x = hi * (static_cast<double>(e) + 0.5) / static_cast<double>(n);
+      const double truth = std::sin(4.0 * x);
+      double sl = std::max(0.01, 0.01 + 0.2 * x), sr = std::max(0.01, 0.01 + 0.2 * (1.0 - x));
+      if (swapped) std::swap(sl, sr);
+      const double mid = abstain && x > 0.4 && x < 0.6 ? nan : truth + 0.08 * noise();
+      b.features.push_back(x);
+      b.predictions.insert(b.predictions.end(), {truth + sl * noise(), mid, truth + sr * noise()});
+      b.reference.push_back(truth);
+    }
+    return b;
+  };
+  trech::ml::MethodArbiter trainer(o);
+  for (int call = 0; call < 50; ++call) trainer.step(batchOf(call, 1.0, false, false));
+  const auto restored = trainer.exportState();
+  auto frozen = trech::ml::MethodArbiter::fromState(restored, true);
+  auto learning = trech::ml::MethodArbiter::fromState(restored, false);
+  // The lower median of the distinct finite predictions, the first method among equal values.
+  auto lowerMedian = [&](const trech::ml::MethodArbiterBatch& b, std::size_t e) {
+    std::vector<std::pair<double, int>> values;
+    for (std::size_t m = 0; m < M; ++m)
+      if (std::isfinite(b.predictions[e * M + m])) values.push_back({b.predictions[e * M + m], static_cast<int>(m)});
+    std::sort(values.begin(), values.end());
+    values.erase(std::unique(values.begin(), values.end(), [](const auto& a, const auto& c) { return a.first == c.first; }),
+                 values.end());
+    return values.empty() ? -1 : values[(values.size() - 1) / 2].second;
+  };
+  std::vector<double> medianGot, medianWant, learnedGot, freshGot, freshWant, trainerUnseen, trainerGot, trainerWant;
+  std::size_t unseenFrozen = 0, unseenLearning = 0, unseenInSupport = 0, elements = 0;
+  std::string policy;
+  for (int call = 0; call < 12; ++call) {
+    const auto b = batchOf(50 + call, 1.6, true, call % 3 == 0);
+    const auto rf = frozen.step(b), rl = learning.step(b), rt = trainer.step(b);
+    trech::ml::MethodArbiter fresh(o);  // no evidence: the candidate-median policy
+    const auto r0 = fresh.step(b);
+    if (call == 0) policy = rf.policy;
+    elements += n;
+    for (std::size_t e = 0; e < n; ++e) {
+      trainerUnseen.push_back(static_cast<double>(rt.unseen[e]));
+      for (const auto* r : {&rf, &rl}) {
+        if (!r->unseen[e]) continue;
+        (r == &rf ? unseenFrozen : unseenLearning) += 1;
+        if (b.features[e] <= 1.0) ++unseenInSupport;
+        medianGot.push_back(static_cast<double>(r->selection[e]));
+        medianWant.push_back(static_cast<double>(lowerMedian(b, e)));
+        learnedGot.push_back(static_cast<double>(r->learned[e]));
+        freshGot.push_back(static_cast<double>(r->selection[e]));
+        freshWant.push_back(static_cast<double>(r0.selection[e]));
+        if (r == &rf) {
+          trainerGot.push_back(static_cast<double>(rt.selection[e]));
+          trainerWant.push_back(static_cast<double>(lowerMedian(b, e)));
+        }
+      }
+    }
+  }
+  std::printf("unseen prior: policy %s; unseen %zu (frozen) and %zu (learning) of %zu elements, %zu inside the "
+              "learned support\n", policy.c_str(), unseenFrozen, unseenLearning, elements, unseenInSupport);
+  if (policy != "learned_domains" || !unseenFrozen || !unseenLearning) {
+    std::fprintf(stderr, "unseenPriorPairs: the restores must use their learned policy and meet unseen contexts\n");
+    ++failures;
+  }
+  const std::vector<double> zeros(medianGot.size(), 0.0);
+  expect(formal::checkAgreement("unseen.lower_median", "Trech.Methods.Unseen.unseen_selects_lower_median", medianGot,
+                                medianWant, 0.0, 0.0));
+  expect(formal::checkAgreement("unseen.not_learned", "Trech.Methods.Unseen.choice_unseen", learnedGot, zeros, 0.0, 0.0));
+  expect(formal::checkAgreement("unseen.fresh_choice", "Trech.Methods.Unseen.choice_unseen_fresh", freshGot, freshWant,
+                                0.0, 0.0));
+  expect(formal::checkAgreement("unseen.needs_restore", "Trech.Methods.Unseen.unseen_needs_restore", trainerUnseen,
+                                std::vector<double>(trainerUnseen.size(), 0.0), 0.0, 0.0));
+  expect(formal::checkAgreement("unseen.rule_negative_control", "Trech.Methods.Unseen.rule_changes_choice", trainerGot,
+                                trainerWant, 0.0, 0.0),
+         false);
+}
+
 void hysteresisPairs() {
   // Trech.Methods.Hysteresis on the classic MethodArbiter. (1) arbiterLeavesLeader against
   // `select` on random inputs: it leaves exactly when best + sqrt(vb + vl) < leader, keeps the
@@ -4468,6 +4565,7 @@ int main(int argc, char** argv) {
     hysteresisPairs();
     policyGatePairs();
     frozenArbiterPairs();
+    unseenPriorPairs();
     decayPairs();
     javascriptPairs();
     reactionEnergyPairs();
